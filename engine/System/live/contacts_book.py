@@ -204,7 +204,7 @@ def _details(con, chosen, people, key_to, owner, last):
     out = []
     for pid in chosen:
         p = people[pid]
-        lv = contact_strength._words(p["name"] or "", p["weeks_written"], p["strength"])[1]
+        lv = contact_strength._words(p["name"] or "", p["weeks_written"], p["strength"], p["received_90"], p["received"])[1]
         often = (f"You wrote {p['sent']} and they wrote {p['received']}"
                  + (f"; {p['sent_90'] + p['received_90']} in the last 90 days" if p["sent_90"] or p["received_90"] else "; none in the last 90 days")
                  + ".")

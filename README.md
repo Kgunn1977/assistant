@@ -7,6 +7,8 @@ A Claude plugin for Windows. It gives you:
 1. **An assistant** that runs on your own computer, reads your mail, messages and calendar every 15 minutes, and keeps one private page of what needs you, where you answer it.
 2. **Roadmaps** for your projects: a live page per project that Claude keeps up to date while you work, which the assistant also shows on its page.
 
+A layout made for the phone is not part of this release; it comes with version 2.0.
+
 ## What you need
 
 - Windows 10 or 11.
@@ -37,7 +39,7 @@ Setup is an interview of about 30 minutes. Nothing runs in the background until 
 | Command | What it does |
 |---|---|
 | `/assistant:setup` | First-time setup, as an interview |
-| `/assistant:change` | Change a setting, or ask for a change to how your assistant works (also from Start beside Change in Settings, Tools, on your page) |
+| `/assistant:change` | Change your accounts, where your page opens, what may be sent, how far back it reads, or switch it on. A change to how your assistant works is asked for in Talk to your assistant (or a Claude session that joined it) and comes back as a card with Approve, Disapprove and Discuss |
 | `/assistant:introduce` | Introduce a project to the assistant |
 | `/assistant:undo` | Undo a change you asked for to how your assistant works |
 | `/assistant:adopt` | Move an assistant you already run onto the plugin, keeping everything it knows |

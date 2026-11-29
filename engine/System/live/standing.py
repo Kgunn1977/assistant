@@ -44,7 +44,7 @@ KINDS = {
 SEND_KIND = "send_reply"
 LEVEL_LABELS = {"level": "Done on my own at a learning level", "level_send": "Reply sent on my own at a learning level"}
 SEND_CAPS = (3, 1, 5, 10)           # sends a day under standing approvals; the first is the default
-SKIP = ("rule:", "live:standing-", "live:review-", "live:old-cards", "live:newsender-", "live:setup-", "improve:", "built:", "live:rsi-",
+SKIP = ("rule:", "live:sendlist-", "live:standing-", "live:review-", "live:old-cards", "live:newsender-", "live:setup-", "improve:", "built:", "live:rsi-",
         "live:level-")
 
 

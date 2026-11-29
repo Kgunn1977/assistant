@@ -459,6 +459,7 @@ footer .health .dot{align-self:center}
 .feed article.card::before{display:block;width:max-content;align-self:flex-start;font-size:.7rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;padding:1px 7px;border-radius:4px;margin:0 0 6px;background:var(--sunk);color:var(--fg-2)}
 #sec-decide article.card::before,#sec-small article.card::before{content:"Needs you";background:var(--accent);color:#fff}
 #sec-tracked article.card::before{content:"Waiting on others"}
+#sec-waiting article.card::before{content:"Waiting"}
 #sec-someday article.card::before{content:"Someday"}
 #sec-fyi article.card::before{content:"FYI"}
 #sec-handled article.card::before,#sec-saidso article.card::before{content:"Done"}
@@ -556,6 +557,8 @@ footer .health .dot{align-self:center}
 .cp-acts.ov{position:absolute;top:-15px;right:8px;z-index:1;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:2px 10px;opacity:0;pointer-events:none}
 .cp-m:hover .cp-acts.ov,.cp-m:focus-within .cp-acts.ov{opacity:1;pointer-events:auto}
 @media (hover:none){.cp-acts.ov{position:static;opacity:1;pointer-events:auto;border:0;padding:0 6px}}
+.cp-mk{flex:none;align-self:center;font-size:.75rem;padding:2px 6px;opacity:.6}.cp-m:hover .cp-mk,.cp-mk:focus{opacity:1}.cp-m.out .cp-mk{order:-1}
+@media (hover:none){.cp-mk{opacity:1}}
 .cp-new{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:3;border-radius:999px}.cp-new[hidden]{display:none}
 .cp-comp{flex:none;max-height:45%;overflow-y:auto;padding:8px 16px 14px}.cp-comp:empty{display:none}
 .cp-pill{display:flex;gap:10px;align-items:flex-end}
@@ -588,8 +591,12 @@ html.popout #mail{height:auto;min-height:0;max-height:none;overflow:visible}
 .mail-acct{position:relative}
 .mail-ah{display:flex;align-items:flex-start;gap:2px}
 .mail-ah .mail-fold.head{flex:1;min-width:0}
-.mail-acct > ul{padding-left:10px}
-.mail-acct.shut > ul{display:none}
+.mail-acct > ul{padding-left:16px}
+.mail-acct.shut > ul,.mail-acct.shut > .fold-line{display:none}
+/* a mailbox folds in the page's own line style (as the sections do): shut, a line under its heading across the column;
+   open, the thin side line down its folders, which shuts it from anywhere along them */
+.mail-acct.shut > .mail-ah{border-bottom:2px solid var(--fg-3);padding-bottom:6px}
+.mail-acct > .fold-line.in{top:30px}
 .mail-grip{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;flex:none;width:22px;height:26px;padding:6px 6px;background:radial-gradient(circle,var(--fg-3) 1.5px,transparent 2px) 0 0/6px 6px;background-origin:content-box;background-clip:content-box;border:0}
 .mail-grip[aria-pressed="true"]{background-color:var(--accent-soft);outline:2px solid var(--accent)}
 .mail-acct.lifted{outline:2px solid var(--accent);outline-offset:1px;border-radius:4px}
@@ -1560,16 +1567,18 @@ html #pinbar .mast h1{order:0;flex:0 1 auto;margin:0;font-size:1.3rem;line-heigh
 #pinbar .find .shown,#pinbar .find .link{flex:none}
 #pinbar .mast-r{order:2;margin-left:auto;gap:10px}
 #pinbar .mast .who{font-size:.8rem}
-#stack{border-bottom:1px solid var(--line);margin-bottom:12px;padding:0 0 8px}
-.st-row-list{display:flex;flex-wrap:wrap;gap:6px;padding:1px}
-#pinbar,#stack{box-shadow:-16px 0 0 var(--bg),16px 0 0 var(--bg)}
-.st-row-list::-webkit-scrollbar{display:none}
-#stack .st-row{flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;line-height:1;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-family:var(--f-body);font-size:.84rem;font-weight:500;text-transform:none;letter-spacing:0;color:var(--fg-2);white-space:nowrap;overflow:visible}
-#stack .st-row:hover{color:var(--fg);border-color:var(--field-line);background:var(--surface)}
-#stack .st-row.on{background:var(--accent-soft);border-color:var(--accent);color:var(--fg)}
-#stack .st-row.shut{background:transparent;border-style:dashed}
-#stack .st-row:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.st-n{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--sunk);color:var(--fg-2);font-size:.72rem;font-weight:600;font-variant-numeric:tabular-nums}
+/* the stack: each section heading you scroll past stays as its own line tight under the title and search, left and right
+   columns side by side; it takes no room in the page, so nothing below it jumps as headings join */
+html:root #stack{height:0;margin:0;padding:0;border:0;overflow:visible;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+#stack .st-in{background:var(--bg);border-bottom:1px solid var(--line);box-shadow:-16px 0 0 var(--bg),16px 0 0 var(--bg)}
+#stack .st-cols{column-gap:var(--grid-gap,28px)}
+#pinbar{box-shadow:-16px 0 0 var(--bg),16px 0 0 var(--bg)}
+#stack .st-row{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;height:28px;line-height:1;padding:0 4px;border:0;border-bottom:1px solid var(--line-soft);border-radius:0;background:var(--bg);font-family:var(--f-display);font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stack .st-row:hover{color:var(--fg);background:var(--sunk)}
+#stack .st-row.on{color:var(--fg)}
+#stack .st-row.shut{color:var(--fg-3)}
+#stack .st-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.st-n{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--sunk);color:var(--fg-2);font-size:.72rem;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:0}
 #stack .st-row.on .st-n{background:var(--accent);color:var(--accent-fg)}
 @media (max-width:700px){
   #pinbar{gap:6px 10px;padding:8px 0 6px}
@@ -1579,8 +1588,7 @@ html #pinbar .mast h1{order:0;flex:0 1 auto;margin:0;font-size:1.3rem;line-heigh
   #pinbar .find{order:3;flex:1 1 100%;gap:6px}
   #pinbar .find input[type=search]{flex:1 1 0;min-width:0}
   #pinbar .find select{flex:0 1 38%;min-width:0;max-width:38%}
-  #stack .st-row{height:36px}
-  .st-row-list{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  #stack .st-row{height:30px}
 }
 /* section headings: counts as small badges; the folding lines stay (no arrows), lighter until pointed at */
 .sec-h .n,details summary .cnt{font-family:var(--f-body);font-variant-numeric:tabular-nums;font-size:.76rem;font-weight:600;color:var(--fg-2);background:var(--sunk);border-radius:999px;padding:2px 9px;align-self:center;letter-spacing:0}
@@ -1603,12 +1611,10 @@ html :is(.find input[type=search],.find select,.talk-form textarea,.ask-box text
   .link{padding-block:10px;margin-block:-10px}
   .cp-pin{opacity:.55}
 }
-/* Settings: its bar stays pinned while you scroll, Back on the left and Save on the right */
+/* Settings: its heading line stays pinned while you scroll, with Save, Back and Assistant Manual side by side */
 .settings .set-top{position:sticky;top:0;z-index:6;background:var(--surface);margin:-12px -14px 10px;padding:12px 14px 10px;border-bottom:1px solid var(--line)}
 html[data-look] .settings .set-top{border-radius:var(--r) var(--r) 0 0}
 .set-top .set-acts{gap:8px;align-items:center}
-.set-top .set-acts [data-s="discard-all"]{order:-1}
-.set-top .set-acts [data-s="save-all"]{order:2;margin-left:10px}
 .settings details.fold > summary{font-size:1rem;font-weight:600;color:var(--fg);padding:12px 16px}
 /* the toolbars of Mail and Texts: search first and full width on a phone */
 @media (max-width:700px){

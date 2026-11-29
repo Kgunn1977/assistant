@@ -90,6 +90,9 @@ class Refused(Exception):
 OFF = ("Sending email from your page is switched off. To turn it on, type /assistant:change sending in Claude on your computer.")
 NO_ACCOUNT = ("No connected account can send yet. To connect a mail account, type /assistant:change accounts in Claude on your computer; "
               "a connected mail account can send unless you turned that off.")
+# With sending switched off no email is started (Kevin 11/29, "1b"): no draft is made, this is said, and the page offers to
+# turn sending on (Turn it on, Leave it off) beside it
+NOT_STARTED = "I didn't start the email because sending email from your page is switched off."
 
 
 def switched_on():

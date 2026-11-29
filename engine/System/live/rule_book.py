@@ -256,15 +256,13 @@ def _important(item):
 
 
 def _pick_fields(item, press, choice, words, pick, took_pick):
-    """The pick, what he did and the outcome, for a row; and what he did is kept for the next card like it when it
-    differed (picks.remember). {} when no pick was given."""
+    """The pick, what he did and the outcome, for a row (the record rules are checked against; the learning itself is
+    lesson_rules.py). {} when no pick was given."""
     if pick is None:
         return {}
     import picks
     did = picks.did_of(press, choice, words)
     out = picks.outcome(pick, did, took_pick)
-    if out == "differed":
-        picks.remember(item, did)
     return {"pick": {k: v for k, v in pick.items() if k != "label"}, "did": did, "pick_outcome": out}
 
 

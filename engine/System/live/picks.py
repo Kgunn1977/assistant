@@ -11,17 +11,13 @@ Learning level 1 only: nothing is done until he presses.
     shown(it)                     the pick as the page draws it: {do, label, press|text|gist, by}
     did_of(press, choice, words)  what he did, in the pick's own shape
     outcome(pick, did)            matched, differed, or None when what he did decides nothing (Undo, Read, Bring back)
-    remember(item, did)           what he did when it was not the pick, kept for the next card like it ("the choices grow")
-    habit(it)                     what he did instead of the pick on the last card like this one, as a button's words
-    last_time(it)                 that, for a card like this one; None when he has always taken the pick
-    grow(entry, like)             that, made one of a written card's own choices ("the choices grow")
     note_written(n_writer, chars) the card writer's picks this pass, for the pass log's cost line
     cost_line()                   that line
+
+What he did is learned as rules about kinds of matter (lesson_rules.py), never kept here by sender.
 """
 import json
 import os
-import re
-import threading
 
 import common
 
@@ -33,12 +29,9 @@ NOT_DECISIONS = ("undo", "read", "bring_back", "old_card", "update_not_now", "ru
 SAME = {}       # Done (a task finished), Got it (read, nothing asked) and Drop (not to be considered) are three answers
 TEXT_MAX = 60
 GIST_MAX = 200
-HABITS = os.path.join(common.PERSONAL, "pick_habits.json")      # what he did instead of the pick, by kind of card
-HABITS_MOST = 500
 PROGRAM_CARDS = ("live:rsi-", "live:level-", "rule:", "live:standing-", "live:projwrite-", "live:newsender-", "live:setup-",
-                 "live:wouldhide-",
+                 "live:wouldhide-", "live:sendlist-",
                  "live:old-cards", "live:review-", "task:system::")     # their own fixed buttons: the first one is the pick
-_lock = threading.Lock()
 _written = {"picks": 0, "chars": 0, "cards": 0}
 
 
@@ -187,38 +180,6 @@ def outcome(pick, did, took_pick=False):
     return "differed"
 
 
-def habit_key(it):
-    """A card like this one: the same sender, else the same area and kind."""
-    it = it or {}
-    who = it.get("sender") if isinstance(it.get("sender"), dict) else _extra(it).get("sender")
-    who = who if isinstance(who, dict) else {}
-    if who.get("key"):
-        return "sender:" + str(who["key"]).lower()
-    return "kind:" + str(it.get("area") or "").strip().lower() + "|" + str(it.get("kind") or "").strip().lower()
-
-
-def remember(it, did):
-    """He did something other than the pick: kept as what he did last time for cards like this one, with how often. Never
-    raises. A replay day keeps nothing."""
-    try:
-        if os.environ.get("ASSISTANT_REPLAY") == "1" or not did or did.get("do") not in ("choice", "press", "words", "reply", "none"):
-            return False
-        k = habit_key(it)
-        with _lock:
-            got = common.read_json(HABITS, {}) or {}
-            was = got.get(k) or {}
-            same = {x: was.get("did", {}).get(x) for x in did} == did
-            got[k] = {"did": did, "count": (int(was.get("count") or 0) + 1) if same else 1,
-                      "at": common.now().isoformat(timespec="seconds"), "card": (it or {}).get("id")}
-            for old in sorted(got, key=lambda x: got[x].get("at", ""))[:-HABITS_MOST]:
-                got.pop(old)
-            common.write_json(HABITS, got)
-        return True
-    except Exception as e:  # noqa: BLE001
-        common.log_line(os.path.join(common.LOGS, "errors.log"), f"pick habit: {type(e).__name__}: {e}")
-        return False
-
-
 def _habit_label(did):
     if did.get("do") == "choice":
         return did.get("text") or ""
@@ -230,52 +191,6 @@ def _habit_label(did):
     if did.get("do") == "reply":
         return "Draft a reply: " + (did.get("gist") or "") if did.get("gist") else ""
     return "Leave it as it is"
-
-
-def habit(it):
-    """What he did instead of the pick on the last card like this one (habit_key), with its button's words: {do, label,
-    text|press|gist|words, count}; None when nothing is kept or it has no words a button could carry."""
-    try:
-        h = (common.read_json(HABITS, {}) or {}).get(habit_key(it))
-    except Exception:  # noqa: BLE001
-        return None
-    if not h or not isinstance(h.get("did"), dict):
-        return None
-    lab = _habit_label(h["did"])
-    return dict(h["did"], label=lab, count=int(h.get("count") or 1)) if lab else None
-
-
-def last_time(it):
-    """What he did on the last card like this one when it was not the pick, as a button the page can offer: {do, label,
-    text|press|gist|words, count}; None when nothing is kept, it is the pick now, or it is already one of the card's choices."""
-    h, p = habit(it), of(it)
-    if not h or not p:
-        return None
-    did = {k: v for k, v in h.items() if k not in ("label", "count")}
-    if outcome(p, did) == "matched":
-        return None
-    if did.get("do") in ("choice", "words") and h["label"].lower() in {str(c.get("text") if isinstance(c, dict) else c).strip().lower() for c in _choices(it)}:
-        return None
-    return h
-
-
-def grow(entry, like):
-    """The choices grow (the judgment rebuild, "The new loop" point 5): what he did instead of the pick on the last card like
-    this one (like: {"sender", "area", "kind"}) becomes one of this card's own choices, when the card asks him something it
-    answers (state question or yours, with asks) and it is a choice or a few words of his. entry: the written card, changed in
-    place. Returns the words added, or None. A press (Drop, Snooze...) is a standard button already; a reply stays the Last
-    time button (last_time)."""
-    h = habit(like)
-    if not h or h.get("do") not in ("choice", "words") or entry.get("state") not in ("question", "yours") or not entry.get("asks"):
-        return None
-    lab = h["label"]
-    if not lab or len(lab) > TEXT_MAX:
-        return None
-    have = [c for c in entry.get("choices") or [] if c]
-    if lab.lower() in {str(c.get("text") if isinstance(c, dict) else c).strip().lower() for c in have}:
-        return None
-    entry["choices"] = [{"text": lab, "meaning": "other"}] + have
-    return lab
 
 
 # --- cost ----------------------------------------------------------------------------------------------------------

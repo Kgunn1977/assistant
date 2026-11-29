@@ -148,6 +148,17 @@ def check_card(card, context=None):
             out.append(_broke(rules, "A7", "messages", more="its messages must be ids from the loose messages given"))
     if not isinstance(c.get("asks", []), list):
         out.append(_broke(rules, "A18", "asks"))
+    elif "A20" in rules and c.get("state") in ("question", "yours") and [a for a in c.get("asks") or [] if str(a or "").strip()]:
+        lim20 = rules["A20"].get("limits") or {}
+        bare = {str(w).lower() for w in lim20.get("not") or []}
+        seen = set()
+        for ch in c.get("choices") or [] if isinstance(c.get("choices"), list) else []:
+            t = " ".join(str((ch.get("text") or ch.get("label")) if isinstance(ch, dict) else ch or "").split())
+            if t and len(t) <= int(lim20.get("most_chars") or 60) and t.lower().rstrip(".!") not in bare:
+                seen.add(t.lower())
+        if len(seen) < int(lim20.get("fewest") or 2):
+            out.append(_broke(rules, "A20", "choices", more=f"it has {len(seen)} usable choice(s); write at least "
+                              f"{int(lim20.get('fewest') or 2)} different actions for the first of its asks"))
     if "message_ids" in ctx:
         lo, hi = (rules["A5"].get("limits") or {}).get("id_digits") or [4, 6]
         cited = set(re.findall(r"\b\d{%d,%d}\b" % (lo, hi), str(c.get("evidence") or "")))

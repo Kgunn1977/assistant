@@ -11,7 +11,7 @@ whatever wrote it.
              no rule decides a message behind it ("uncovered", its best guess, put there by items.read), the line
              starts "My rules don't cover this; my best guess: ..."
     pick     what I predict the owner will do, drawn as the card's first button (picks.shown); None on a closed card
-    last_time what he did instead of the pick on the last card like this one, offered as a button (picks.last_time)
+    lesson   the rule his answer on this card taught, or the question about it, after he answers (lesson_rules.on_card)
 """
 import datetime as dt
 import re
@@ -169,7 +169,9 @@ def fill(it):
     extra = it.get("extra") if isinstance(it.get("extra"), dict) else {}
     for k in ("rule", "came_back", "old_cards", "offer", "review", "write", "project", "update", "ready", "waiting_on",     # a rule proposal, a card back from waiting, the old cards, an offer, the review
               "rule_offer", "rule_scan",            # a rule proposed from his words on this card, and what an approved rule did to other cards
-              "rsi"):                               # a rule change card: the one change, its scores, Promote or Apply (rsi_loop.py)
+              "rsi",                                # a rule change card: the one change, its scores, Promote or Apply (rsi_loop.py)
+              "rules_used",                         # the learned rules the card follows (lesson_rules.py), read at his answer
+              "send_offer"):                        # an email his words asked for was not written, sending being off (chat.py)
         it[k] = extra.get(k) or None
     if not it.get("choices") and extra.get("choices"):
         it["choices"] = extra["choices"]          # the writer's answers to the first question, as buttons
@@ -191,9 +193,10 @@ def fill(it):
     it["answered"] = [{k: a.get(k) for k in ("ask", "answer", "did", "at")} for a in extra.get("answered") or []
                       if isinstance(a, dict) and a.get("ask") and whole(a["ask"]).lower() not in open_now] \
         if it.get("state") not in ("done",) else []
-    import picks        # what I predict he will do, his first button; and what he did instead on the last card like it
+    import picks        # what I predict he will do, his first button
     it["pick"] = picks.shown(it)
-    it["last_time"] = picks.last_time(it) if it["pick"] else None
+    import lesson_rules  # what his answer here taught: the rule, my guess at his reason, or my question about it
+    it["lesson"] = lesson_rules.on_card(it)
     import dates
     return dates.show_card(it)      # every day marker becomes today, tomorrow, yesterday or the date, as of now
 
@@ -227,7 +230,7 @@ def switches(it):
 def teach(it):
     """The teaching choices the page may offer on this card, in order (ITEMS.md, "Design round 2")."""
     key = str(it.get("source_key") or "")
-    if it.get("state") == "done" or key.startswith(("rule:", "live:old-cards", "live:newsender-", "live:setup-", "live:standing-", "live:review-", "live:projwrite-", "live:rsi-", "live:wouldhide-", "task:system::")):
+    if it.get("state") == "done" or key.startswith(("rule:", "live:old-cards", "live:newsender-", "live:setup-", "live:standing-", "live:review-", "live:projwrite-", "live:rsi-", "live:wouldhide-", "live:sendlist-", "task:system::")):
         return []
     who = it.get("sender") if isinstance(it.get("sender"), dict) else None
     if not who:

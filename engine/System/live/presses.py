@@ -16,6 +16,7 @@ Nothing here sends anything, and nothing here opens the database except record()
 """
 import datetime as dt
 import json
+import re
 import os
 import sys
 import threading
@@ -85,6 +86,17 @@ WHENS = ("today", "tomorrow", "next_week", "date", "someday")
 ALL_KEY = "press"               # the key and id a press on no single card arrives on (got_it_all, and its undo)
 BACK_HOUR = 6                   # a card put off to a day returns at 6:00 AM that day
 LATER_TODAY_HOURS = 3
+PART_TIMES = {"morning": "08:00", "afternoon": "13:00", "evening": "18:00", "night": "20:00"}   # a snooze to a part of a day returns then
+AT_TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+def snooze_at(v):
+    """A snooze's time of day as HH:MM: a part of the day (PART_TIMES) or a time given as HH:MM; '' when none or unreadable."""
+    v = str(v or "").strip().lower()
+    if v in PART_TIMES:
+        return PART_TIMES[v]
+    m = AT_TIME.match(v)
+    return f"{int(m.group(1)):02d}:{m.group(2)}" if m else ""
 JUNK_ASK = "task:system::noise rule proposals"      # the card that asks about senders judged junk three times
 
 
@@ -200,6 +212,8 @@ def _parse(item, rec):
             if out["name"] == "later":
                 out["when"] = got.get("when") if got.get("when") in WHENS else "tomorrow"
                 out["until"] = str(got.get("until") or "")[:10]
+                if snooze_at(got.get("at")):
+                    out["at"] = snooze_at(got.get("at"))
             if out["name"] == "got_it_all" and isinstance(got.get("ids"), list):
                 out["ids"] = [str(i) for i in got["ids"] if isinstance(i, str)][:2000]
             if out["name"] == "someday":
@@ -321,9 +335,16 @@ def _was(item):
 def later_until(press, when):
     """(when the card returns or None for someday, the day it returns, problem or None)."""
     kind = press.get("when") or "tomorrow"
-    six = lambda d: dt.datetime.combine(d, dt.time(BACK_HOUR, 0))  # noqa: E731
+    at = snooze_at(press.get("at"))
+    hh, mm = (int(x) for x in at.split(":")) if at else (BACK_HOUR, 0)
+    six = lambda d: dt.datetime.combine(d, dt.time(hh, mm))  # noqa: E731
     if kind == "someday":
         return None, None, None
+    if kind == "today" and at:
+        back = six(when.date())
+        if back <= when:
+            return None, None, "That time today has passed, so nothing was snoozed."
+        return back, back.date(), None
     if kind == "today":
         back = when + dt.timedelta(hours=LATER_TODAY_HOURS)
         return back.replace(microsecond=0), back.date(), None
@@ -361,10 +382,6 @@ def fields(item, press, when, legacy):
         return refusal(press.get("said") or "press", when, "I do not know that button, so nothing was changed.")
     if name == "got_it_all":
         return refusal(name, when, "That button marks several cards Done at once and was sent to one card. Nothing was changed.")
-    if str(item.get("source_key") or "").startswith("live:rsi-") and item.get("state") != "done"             and name in ("done", "got_it", "later", "drop", "not_needed"):
-        # a rule change or setting card closes only by its own Promote, Apply or Reject, so no proposal is left holding its section
-        return refusal(name, when, "This card closes only with Approve, Apply or Reject (Reject leaves everything as it is). "
-                                   "Nothing was changed.")
     if name == "drop":         # he doesn't want this card considered: closed, not a task done and not a hide (that is Not needed);
         if item.get("state") == "done":     # a new message on the matter reopens it, as for any closed card
             return {"last_press": _mark(name, when, "It was already closed.")}
@@ -398,14 +415,15 @@ def fields(item, press, when, legacy):
             return {"shelf": "someday", "later_until": None, "status": "Someday", "checkback_date": None,
                     "assistant_did": _add(did, f"You snoozed it to Someday {_stamp(when)}."),
                     "last_press": _mark(name, when, "Snoozed to Someday, under Waiting, until you bring it back.", was=_was(item))}
-        if press.get("when") == "today":
+        timed = press.get("when") == "today" or bool(snooze_at(press.get("at")))
+        if timed:
             to = back.strftime("%I:%M %p").lstrip("0")
             said, status = f"Snoozed until {to} {_token(day)}. It comes back by itself.", f"Snoozed until {to} {_token(day)}"
         else:
             said, status = f"Snoozed until {_token(day)}. It comes back by itself.", f"Snoozed until {_token(day)}"
         return {"shelf": "later", "later_until": back, "status": status, "checkback_date": day,
                 "assistant_did": _add(did, f"You snoozed it {_stamp(when)}: back {_day_words(day)}"
-                                           + (f" at {back.strftime('%I:%M %p').lstrip('0')}." if press.get("when") == "today" else ".")),
+                                           + (f" at {back.strftime('%I:%M %p').lstrip('0')}." if timed else ".")),
                 "last_press": _mark(name, when, said, was=_was(item))}
     if name == "bring_back":
         if not item.get("shelf"):
@@ -504,7 +522,7 @@ def fields(item, press, when, legacy):
     if name in ("rsi_promote", "rsi_apply", "rsi_reject"):
         # a rule change card (rsi_loop.py): the coach's promote, apply or reject is done by answers.py before this lands
         r = extra.get("rsi") if isinstance(extra.get("rsi"), dict) else None
-        fits = r and (name == "rsi_reject" or (name == "rsi_promote") == (r.get("kind") == "rule"))
+        fits = r and (name == "rsi_reject" or (name == "rsi_apply") == (r.get("kind") == "setting"))
         if not key.startswith("live:rsi-") or not fits or item.get("state") == "done" or press.get("proposal") != r.get("id"):
             return refusal(name, when, "That answer is for another rule change card. Nothing was changed.")
         if press.get("undecided"):
@@ -515,11 +533,13 @@ def fields(item, press, when, legacy):
                                                + (f": \"{press['words']}\"." if press.get("words") else ". Nothing was changed.")),
                     "last_press": _mark(name, when, "Rejected. Nothing was changed, and the reason is kept.")}
         if name == "rsi_promote":
-            return {"state": "done", "status": "Rule changed", "answer": "Approve", "answered_at": when,
-                    "assistant_did": _add(did, f"You approved this rule change {_stamp(when)}. It is in your rules in Settings."),
-                    "last_press": _mark(name, when, "Done. I changed the rule. It starts the next time I check for messages.")}
-        return {"state": "done", "status": "Setting changed", "answer": "Apply", "answered_at": when,
-                "assistant_did": _add(did, f"You applied this change {_stamp(when)}. It is in Settings."),
+            work = r.get("kind") == "work"
+            return {"state": "done", "status": "Promoted", "answer": "Promote", "answered_at": when,
+                    "assistant_did": _add(did, f"You promoted this change {_stamp(when)}. "
+                                               + ("My picks use it now." if work else "It is in your rules in Settings.")),
+                    "last_press": _mark(name, when, "Done. I promoted the change. It starts the next time I check for messages.")}
+        return {"state": "done", "status": "Promoted", "answer": "Promote", "answered_at": when,
+                "assistant_did": _add(did, f"You promoted this change {_stamp(when)}. It is in Settings."),
                 "last_press": _mark(name, when, "Done. I changed it in Settings. It starts the next time I check for messages.")}
     if name == "standing":
         # the only way a standing approval is made from a card: the owner's answer to the offer that earned it

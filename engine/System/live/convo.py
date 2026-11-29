@@ -94,7 +94,7 @@ def run(kind, words, flags, model, timeout, key=None):
         t0 = time.time()
         settings_page.count_run()       # every Claude run counts toward the owner's daily limit
         for attempt in (0, 1):
-            cmd = [ai_steps.claude_exe(), "-p", "--model", model, "--output-format", "json"] + list(flags)
+            cmd = ai_steps.add_voice([ai_steps.claude_exe(), "-p", "--model", model, "--output-format", "json"] + list(flags))   # every job here writes words people read
             if s.get("id"):
                 cmd += ["--resume", s["id"]]
             try:
@@ -117,6 +117,7 @@ def run(kind, words, flags, model, timeout, key=None):
         if r.returncode or j.get("is_error"):
             return None, str(j.get("result") or j.get("subtype"))[:200], secs, j
         reply = j.get("result") or ""
+        ai_steps.check_voice(kind, reply)
         made = j.get("session_id") or s.get("id")
         rec = {"day": s["day"], "id": made, "jobs": int(s.get("jobs") or 0) + 1, "chars": int(s.get("chars") or 0) + len(words) + len(reply),
                "started": s.get("started") or common.now().isoformat(timespec="seconds"), "last": kind,

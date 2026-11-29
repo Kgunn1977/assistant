@@ -268,6 +268,7 @@ def act(lines):
     chat._batch[0] = "desk-" + when.strftime("%Y%m%d-%H%M%S-%f")
     chat._scan_note[0] = None
     chat._made_now.clear()
+    chat._held_off.clear()
     chat._sent_now.clear()
     chat._typed[0] = at         # his words count only while fresh (rule B11), timed from when the hook recorded them
     import tools
@@ -281,7 +282,7 @@ def act(lines):
     rest = [a for a in acts if a not in asides and a not in setups]
     changed, extra = chat._do_all(rest, text, when) if rest else ([], "")
     made = [i for i in changed if str(i.get("source_key") or "").startswith("live:ready-")]
-    gone = {x.get("id") for x in chat._sent_now if x.get("what") == "email" and x.get("ok")}
+    gone = {x.get("id") for x in chat._sent_now if x.get("what") == "email" and x.get("ok")} | set(chat._listed.get(chat._batch[0], []))
     waiting = [i for i in made if i.get("id") not in gone]
     drafts = [a for a in rest if (a or {}).get("type") == "draft"]
     if sid:             # what this message's ACTIONs did, for the box's checks on the reply (said)

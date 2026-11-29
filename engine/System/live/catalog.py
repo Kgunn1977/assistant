@@ -16,7 +16,7 @@ A type without envelopes() reaches back only as far as it downloads (texts and o
     building()              True while a catalog was started and is not built yet
     step(pass_id, end)      build a portion until time end; returns a plain line
     progress()              {"accounts": [...], "total", "done", "left_minutes" (an estimate), ...}
-    search(from_key=, words=, most=)   envelopes, newest first
+    search(from_key=, words=, most=, since=)   envelopes, newest first
     full_text(env_id)       the message's text, fetched once when a look-back needs it
 """
 import datetime as dt
@@ -231,9 +231,12 @@ def progress():
             "left_minutes": 0 if built() else max(1, round(left_min))}
 
 
-def search(from_key=None, words=None, most=20, con=None, kind=None):
-    """Envelopes from or to this person, or whose subject holds these words, newest first: [dict]."""
+def search(from_key=None, words=None, most=20, con=None, kind=None, since=None):
+    """Envelopes from or to this person, or whose subject holds these words, newest first, from since on when given: [dict]."""
     where, args = [], []
+    if since:
+        where.append("ts >= ?")
+        args.append(since)
     if from_key:
         k = str(from_key).lower()
         bare = k.split(":", 1)[1] if ":" in k else k

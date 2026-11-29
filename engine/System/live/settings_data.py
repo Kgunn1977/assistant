@@ -100,6 +100,12 @@ def defs(now=None):
         _one("watch", "texts_browser", "Google Messages in a browser", "choice", w.get("texts_browser") or "take_back",
              choices=_c((("take_back", "Reconnect right away"), ("let_browser", "Let the browser keep it until I check again"))),
              explain="Only one place at a time can hold your Google Messages sign-in. Reconnect right away (the default): I take it back as soon as a browser takes it. Let the browser keep it: texts pause here until I check again, then I take it back and catch up; this takes effect at once."),
+        _one("watch", "card_button", "Card button on messages", "choice", w.get("card_button", True) is not False,
+             choices=_c(((True, "On"), (False, "Off"))),
+             explain="On (the default): every message in Email, Texts and any other channel you've connected has a Card button that turns it into a card at once, and I learn from each press that this kind of message should get a card. While it's on, a card once a week asks whether to keep it. Off hides the button everywhere. Takes effect at once."),
+        _one("watch", "lookback_days", "Look back for each new card", "choice", w.get("lookback_days") or 365,
+             choices=_c(((30, "30 days"), (90, "90 days"), (180, "6 months"), (365, "1 year"), (730, "2 years"))),
+             explain="For every new card I search your older messages from the same people and on the same subject, this far back (1 year by default), and note on the card what I found. There's no daily limit. Once I've been set up for longer than this, I've seen all of it myself and the look-back stops. Starts the next time I check for messages."),
 
         _one("calendar", "calendars", "Calendars on Today", "checks", [c["name"] for c in cals if c.get("on")],
              "" if cals else "No calendar connected. On your computer, type /assistant:change accounts in Claude.",
@@ -156,9 +162,9 @@ def defs(now=None):
              explain="On (the default) shows pictures in email. Off hides them until you press Show pictures on that email, because senders can tell when their images load. Takes effect at once."),
 
         _one("page", "later_offers", "Snooze options", "checks", pg.get("later_offers") or [],
-             choices=_c((("today", "Later today"), ("tomorrow", "Tomorrow"), ("next_week", "Next week"), ("date", "A date"),
+             choices=_c((("today", "Later today"), ("tomorrow", "Tomorrow"), ("date", "A date"),
                          ("someday", "Someday"))),
-             explain="Which choices the Snooze button offers: Later today, Tomorrow, Next week, A date and Someday. All five are on by default and at least one must stay on. Takes effect at once."),
+             explain="Which other choices the Snooze button offers beside Next week (back on Monday), which is always there: Later today, Tomorrow, A date and Someday. All are on by default. Takes effect at once."),
 
         _one("page", "group_by", "Group cards by", "choice", pg.get("group_by"),
              choices=_c((("nothing", "None"), ("sender", "Sender"), ("area", "Area"), ("conversation", "Conversation"))),
@@ -231,7 +237,7 @@ def defs(now=None):
              choices=_c((("choose", "Automatic"), ("casual", "Casual"), ("everyday", "Everyday"), ("formal", "Formal"))),
              explain="How formal drafted emails are. Automatic (the default) picks for each recipient: everyday for people you write to often, formal for someone new. Casual, Everyday and Formal fix it for every draft and change the greeting and sign-off that drafts start and end with. Used the next time a draft is written."),
         _one("voice", "learned", "Learned style", "words", vo.get("learned"),
-             explain="How many of your sent messages I learned your style from, and when. You can't edit it here: I learn it again by myself once a day, or you can press Learn style now or use the Writing style builder in Tools. Drafts use the saved style until I learn it again."),
+             explain="How many of your sent messages I learned your style from, and when. You can't edit it here: I learn it only when you run it: press Learn style now or use the Writing style builder in Tools. Drafts use the saved voice file until you run it again; what your edits to my drafts taught goes into it then."),
         _one("voice", "greetings", "Greetings", "list", vo.get("greetings") or [],
              explain="How your drafts open, one per line. Only the first line is used, at every tone. If this is empty, I use the greeting I learned from your sent mail. Used the next time a draft is written."),
         _one("voice", "signoffs", "Sign-offs", "list", vo.get("signoffs") or [],
@@ -267,7 +273,7 @@ def defs(now=None):
     except Exception:  # noqa: BLE001  a mod's section never costs the page its settings
         groups = list(GROUPS)
     return {"groups": [{"id": g, "label": w_, "can_save": save} for g, w_, save in groups], "settings": out, "commands": commands(pc),
-            "rule_book": rule_book(), "contacts": contacts()}
+            "rule_book": rule_book(), "lesson_rules": lesson_rules(), "contacts": contacts()}
 
 
 CONTACTS_EXPLAIN = ("Everyone you ever wrote to or heard from, in mail, texts and any other channel you connected, one-time senders "
@@ -304,12 +310,26 @@ def rule_book():
     return dict(got, label="Rule book", explain=RULE_BOOK_EXPLAIN)
 
 
-LEVEL_WORDS = ((1, "1 - I suggest, you press"), (2, "2 - I do it and tell you"), (3, "3 - I do it quietly"))
+def lesson_rules():
+    """Settings, Your rules: every rule learned from his answers as a sentence, with its weight and strength in plain words
+    (lesson_rules.for_settings). Never costs the page its settings."""
+    try:
+        import lesson_rules as lr
+        return lr.for_settings()
+    except Exception:  # noqa: BLE001
+        return {"label": "Your rules", "explain": "", "rules": [], "count": 0}
+
+
+LEVEL_WORDS = ((1, "1 - You teach me on the cards"), (2, "2 - I propose, you promote or reject"), (3, "3 - Automatic, up to 10 tries"))
 NO_SCORE = "Not enough of your answers yet"
-LEARNING_EXPLAIN = ("How much I do on my own in each kind of work. Level 1 (where everything starts): I show my pick on each "
-                    "card and you press. Level 2: what I'm good at, I do myself and tell you, with Undo. Level 3: I do it "
-                    "quietly and list it in one summary card each morning. Under each one I say exactly what that level does "
-                    "before you save it, sending included. The line under it is how often my picks matched what you did, "
+LEARNING_EXPLAIN = ("How I learn and how much I do on my own in each kind of work. Every kind starts at Level 1: I show my "
+                    "pick on each card, you press, and you teach me on the cards. Level 2: when I miss, I write one change "
+                    "in a draft beside your live rules and show it to you on a card with both scores, the change, and one "
+                    "choice: Promote or Reject. I never promote one on my own. What I'm good at, or what a rule you've "
+                    "confirmed many times says, I also do myself and tell you, with Undo. Level 3 is automatic: I try one "
+                    "change at a time and promote it only when it scores higher and breaks nothing that passed before, and "
+                    "I stop after 10 tries; what I do on my own is listed in one summary card each morning. Under each one "
+                    "I say exactly what that level does before you save it, sending included. The line under it is how often my picks matched what you did, "
                     "and how often my show or hide calls did. Under Reply drafts it also says how much of my drafts you kept, once you have sent one: each sent draft is compared with what went out and kept in the rule book.")
 
 

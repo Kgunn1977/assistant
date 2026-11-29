@@ -224,7 +224,7 @@ def apply(ss, rec, q, value):
     return value
 
 
-# --- the audit: what is already on this computer ------------------------------------------------------------
+# --- the audit: what is already in this install's own places --------------------------------------------------
 def audit_path(ss):
     return os.path.join(ss.common.PERSONAL, "audit.json")
 
@@ -232,10 +232,8 @@ def audit_path(ss):
 def audit_ctx(ss):
     import setup_audit
     s = ss.common.settings()
-    roots = [p for p in (os.environ.get("ASSISTANT_AUDIT_ROOTS") or "").split(os.pathsep) if p] or None
     return setup_audit.Ctx(os.path.dirname(ss.common.HOME), ss.common.HOME, own_jobs=ss.job_names(),
-                           port=s.get("page_port") or getattr(ss, "FIRST_PORT", 47815),
-                           claude_dir=os.environ.get("ASSISTANT_AUDIT_CLAUDE") or None, project_roots=roots)
+                           port=s.get("page_port") or getattr(ss, "FIRST_PORT", 47815))
 
 
 def audit_scan(ss, **more):
@@ -279,35 +277,18 @@ def audit_decide(ss, fid, choice):
         raise Refused(f"For this one the choices are: {', '.join(f['choices'])}.")
     done = "Left as it is."
     if choice == "remove":
-        if f["kind"] in ("skill", "older"):
-            import inuse
-            try:
-                inuse.refuse_if_used(f["where"])
-            except inuse.InUse as e:
-                raise Refused(str(e))
-            where = f["where"]
-            if os.path.isdir(where):
-                shutil.rmtree(where)
-            elif os.path.exists(where):
-                os.remove(where)
-            done = f"Deleted {where}."
-        elif f["kind"] == "job":
+        if f["kind"] == "job":
             (getattr(ss, "audit_remove_job", None) or setup_audit.remove_job)(f["where"])
             done = f"Deleted the scheduled job \"{f['where']}\"."
-        elif f["kind"] == "plugin":
-            done = f"To be taken off by the person: /plugin uninstall {f['where']}."
         elif f["kind"] == "home":
             shutil.rmtree(ss.common.HOME)
             ss.make_home()
             done = "The earlier data was deleted; a fresh, empty one was made."
-    elif choice == "change":
-        if f["kind"] == "port":
-            s = ss.common.settings()
-            s["page_port"] = _free_port(int(f["where"]))
-            ss.common.write_json(ss.common.SETTINGS, s)
-            done = f"Your page now uses spot {s['page_port']}."
-        else:
-            done = "To be changed by the person, as shown."
+    elif choice == "change" and f["kind"] == "port":
+        s = ss.common.settings()
+        s["page_port"] = _free_port(int(f["where"]))
+        ss.common.write_json(ss.common.SETTINGS, s)
+        done = f"Your page now uses spot {s['page_port']}."
     got = ss.common.read_json(audit_path(ss), None) or got     # a fresh home after "start fresh" has none
     if not any(x["id"] == fid for x in got.get("findings") or []):
         got = {"looked": now(), "findings": [f]}
@@ -344,7 +325,13 @@ def change_command(ss, a):
         if c == "change-edited":
             return dict(book.edited(a.id, a.result == "ok", a.why, change_runner(ss)), ok=True)
         if c == "change-check":
-            return dict(book.check(a.id, change_runner(ss, a.expect)), ok=True)
+            got = book.check(a.id, change_runner(ss, a.expect))
+            try:        # the change's check cards go up on the page now, as for a change made from the page (spec 8.2)
+                import mod_checks
+                mod_checks.after_change(book.get(a.id), got.get("state") == "done")
+            except Exception:  # noqa: BLE001  the next pass puts them up
+                pass
+            return dict(got, ok=True)
         if c == "change-abandon":
             return dict(book.abandon(a.id, a.why, change_runner(ss)), ok=True)
         if c == "change-drop":
@@ -619,6 +606,15 @@ def cards(ss):
     return dict(progress(ss), cards=onboard.state().get("begun"))
 
 
+def catalog_back(ss, since):
+    """The look-back: catalog the envelopes of past messages back to `since` (catalog.py), and nothing more. Nothing is read or
+    made into cards; new messages are then given context from it. The voice guide is built from it as on the setup cards."""
+    ss.make_home()
+    import catalog
+    catalog.start(dt.date.fromisoformat(since))
+    return {"since": since, "catalog": "started"}
+
+
 def readback(ss, since, estimate_only):
     fn = getattr(ss, "read_back", None)
     if fn is None:
@@ -688,6 +684,7 @@ def main(argv=None):
     s = sub.add_parser("project-intro"); s.add_argument("name"); s.add_argument("on", choices=("show", "on", "off"))
     s = sub.add_parser("project-line"); s.add_argument("name"); s.add_argument("on", choices=("show", "on", "off"))
     s = sub.add_parser("project-remove"); s.add_argument("name")
+    s = sub.add_parser("catalog"); s.add_argument("since")
     s = sub.add_parser("readback-estimate"); s.add_argument("since")
     s = sub.add_parser("readback"); s.add_argument("since")
     sub.add_parser("reach-status")
@@ -823,6 +820,8 @@ def run(ss, a):
         return dict(project_line(ss, a.name, a.on == "on", show_only=a.on == "show"), ok=True)
     if c == "project-remove":
         return {"ok": True, "removed": project_remove(ss, a.name)}
+    if c == "catalog":
+        return dict(catalog_back(ss, _since(a.since)), ok=True)
     if c in ("readback-estimate", "readback"):
         return dict(readback(ss, _since(a.since), c == "readback-estimate"), ok=True)
     if c == "reach-status":

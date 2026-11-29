@@ -466,6 +466,22 @@ def messages_for(con, message_ids, most=10):
     return out
 
 
+def junk_judged(con, it, most=10):
+    """The emails a one-sender Junk or never junk card is about: the ones from that sender the judge called junk, newest
+    first (spec 3.9: the card shows every message judged junk, not one sample). [] for any other card."""
+    import presses
+    rid = presses.junk_ask_rule(it) if presses.is_junk_ask(it) else None
+    if rid is None:
+        return []
+    e = next((x for x in presses._rules().parse("senders") if x["id"] == rid and x.get("pattern")), None)
+    if not e:
+        return []
+    rows = con.execute("""SELECT m.id FROM messages m JOIN answered a ON a.domain = 'judged' AND a.key = 'msg:' || m.id
+                          WHERE m.direction = 'in' AND m.channel = 'email' AND a.verdict = 'noise'
+                          AND m.from_key ILIKE ? ESCAPE '\\' ORDER BY m.ts DESC LIMIT ?""", [e["pattern"], most]).fetchall()
+    return [r[0] for r in rows]
+
+
 def last_at(con, message_ids):
     """When the newest message behind a card came, to the minute, or None. The newest is picked here, not in the
     query: a max() over such a list once failed inside the database engine (comeback.py)."""
@@ -631,6 +647,15 @@ def _extras(con, it):
             extra["messages"] = messages_for(con, it["source_messages"])
         except (duckdb.Error, ValueError, TypeError):
             pass
+    if it.get("state") != "done":
+        try:        # a junk question card: every email judged junk from its sender, each one he can open and read, with any
+            # message the judge tied to the card since (it cited one as evidence for the open question); never only that one
+            judged = junk_judged(con, it)
+            if judged:
+                own = [int(m) for m in (it["source_messages"] or []) if str(m).isdigit()]
+                extra["messages"] = messages_for(con, judged + [m for m in own if m not in judged])
+        except Exception:  # noqa: BLE001  the emails never cost the card the rest
+            pass
         try:        # the latest message on the card, of all of them: what Recently active goes by (order.py)
             last = last_at(con, it["source_messages"])
             if last:
@@ -776,7 +801,8 @@ def card_extras(entry, extra=None, answered=False):
       not "other"; any other meaning is dropped, and the page then records the press as other;
     - the card's old come-back note is dropped when his answer settles it, or when the card is written afresh
       (answered: both, since either way the card now says what it waits on);
-    - pick: what the writer predicts he will do (picks.from_writer), replaced only when the entry carries one."""
+    - pick: what the writer predicts he will do (picks.from_writer), replaced only when the entry carries one;
+    - rules_used: the learned rules the writer followed (lesson_rules.clean_used), replaced each time the card is written."""
     try:
         ex = extra if isinstance(extra, dict) else (json.loads(extra) if extra else {})
     except ValueError:
@@ -838,6 +864,16 @@ def card_extras(entry, extra=None, answered=False):
         p = picks.from_writer(entry.get("pick"), ex.get("choices") or [])
         if p:
             ex["pick"] = dict(p, at=common.now().isoformat(timespec="seconds"))
+    if "rules_used" in entry or "pick" in entry:     # the rules the writer followed (lesson_rules.clean_used), with each one's use then
+        ex.pop("rules_used", None)
+        try:
+            import lesson_rules
+            used = lesson_rules.clean_used(entry.get("rules_used"), ex.get("choices") or [])
+        except Exception as e:  # noqa: BLE001  a card never fails for its rules
+            common.log_line(os.path.join(common.LOGS, "errors.log"), f"rules used: {type(e).__name__}: {e}")
+            used = []
+        if used:
+            ex["rules_used"] = used
     if json.dumps(ex, sort_keys=True) != before:
         out["extra"] = json.dumps(ex)
     return out
@@ -882,9 +918,17 @@ def lift(it):
         it["choices"] = ["Yes, do it and notify me", "Yes, do it quietly"]      # the no is the card's own No press
     elif it.get("source_key") == "live:test-seen":
         it["choices"] = ["Yes", "No"]
+    elif (it.get("source_key") or "").startswith("live:sendlist-"):   # several emails to send at once: his yes first (send_list.py)
+        import send_list
+        it["choices"] = send_list.choices(it)
+    elif (it.get("source_key") or "").startswith("live:cardbutton-"):  # the weekly card about the Card button (card_button.py)
+        import card_button
+        it["choices"] = card_button.choices(it)
     elif (it.get("source_key") or "").startswith("live:setup-"):     # a setup card: its buttons follow where setup stands (onboard.py)
         import onboard
         it["choices"] = onboard.choices(it)
+        if onboard.own_buttons_only(it):
+            it["own_buttons_only"] = True       # the page shows only its own buttons: no Done, Drop or Snooze
     return it
 
 

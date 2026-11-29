@@ -36,11 +36,11 @@ def _label(c):
 
 def buttons(it):
     """The buttons the card shows besides the page's standard ones: its pick, its answers to each question, its switches (Hide
-    mailings like this, Hide things like this, Keep showing...) and what he did last time."""
+    mailings like this, Hide things like this, Keep showing...)."""
     out = []
-    for p in (it.get("pick"), it.get("last_time")):
-        if isinstance(p, dict) and p.get("label"):
-            out.append(str(p["label"]))
+    p = it.get("pick")
+    if isinstance(p, dict) and p.get("label"):
+        out.append(str(p["label"]))
     for c in it.get("choices") or []:
         out.append(_label(c))
     for q in it.get("questions") or []:

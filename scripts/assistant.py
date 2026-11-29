@@ -1,8 +1,8 @@
 r"""The assistant's own program in the plugin: lay it down, turn it on and off, update it, take it off.
 
     python assistant.py lay-down  --root <folder> [--port N] [--sending yes|no]
-    python assistant.py turn-on   --root <folder>       make the two hidden jobs (only after the person said yes)
-    python assistant.py turn-off  --root <folder>       stop the listener, remove the two jobs
+    python assistant.py turn-on   --root <folder>       make the one hidden job, the listener that also runs the checks (only after the person said yes)
+    python assistant.py turn-off  --root <folder>       stop the listener, remove its job (and an older home's pass job)
     python assistant.py status    --root <folder>
     python assistant.py update-plan  --root <folder>    what an update would do to each general file
     python assistant.py update-apply --root <folder> [--choices <file>] [--wait <minutes>]
@@ -780,7 +780,7 @@ def lay_down(c, port=None, sending=None):
     if sending is not None:
         s.allow(sending == "yes")
     version = plugin_version()
-    write_json(c.install, {"root": c.root, "version": version, "repo": repo(), "jobs": c.jobs(),
+    write_json(c.install, {"root": c.root, "version": version, "repo": repo(), "jobs": [],      # no job is made here (turn-on makes them)
                            "page_port": s.common.settings().get("page_port"),
                            "laid_down": dt.datetime.now().isoformat(timespec="seconds")})
     register_root(c)
@@ -793,10 +793,11 @@ def lay_down(c, port=None, sending=None):
 def turn_on(c):
     s = c.engine()
     made = s.turn_on(say=say)
+    on = c.jobs_on()
     rec = read_json(c.install, {}) or {}
-    rec["jobs"] = c.jobs()
+    rec["jobs"] = on                # only the jobs Windows really has
     write_json(c.install, rec)
-    say("Jobs on: " + ", ".join(c.jobs_on()))
+    say("Jobs on: " + ", ".join(on))
     return made
 
 
@@ -813,6 +814,10 @@ def turn_off(c):
     except Exception as e:                       # a copy that never set up its page reach has nothing to switch off
         say(f"Reach from anywhere: not switched off ({type(e).__name__}); it was not set up by this copy.")
     left = c.jobs_on()
+    if os.path.isfile(c.install):
+        rec = read_json(c.install, {}) or {}
+        rec["jobs"] = left
+        write_json(c.install, rec)
     say(f"Stopped {len(pids)} running program(s).", "Jobs left: " + (", ".join(left) if left else "none"))
     return not left
 
@@ -1292,7 +1297,7 @@ def adopt(old, c, choices_file=None, jobs=True):
         jobs_json = os.path.join(c.home, "personal", "jobs.json")
         if os.path.exists(jobs_json):
             os.remove(jobs_json)                     # the new names come from the new home (job_names)
-        write_json(c.install, {"root": c.root, "version": plan["version"], "repo": repo(), "jobs": c.jobs(),
+        write_json(c.install, {"root": c.root, "version": plan["version"], "repo": repo(), "jobs": [],    # named once made, below
                                "page_port": (read_json(os.path.join(c.home, "personal", "settings.json"), {}) or {}).get("page_port"),
                                "laid_down": dt.datetime.now().isoformat(timespec="seconds"),
                                "adopted": {"from": old.root, "at": t0.isoformat(timespec="seconds"), "old_jobs": had_jobs,
@@ -1321,6 +1326,9 @@ def adopt(old, c, choices_file=None, jobs=True):
         if jobs:
             step = "making the hidden jobs"
             made = c.engine().turn_on(say=say) or []
+            rec = read_json(c.install, {}) or {}
+            rec["jobs"] = c.jobs_on()
+            write_json(c.install, rec)
             _schtasks("/Run", "/TN", c.jobs()[1])
     except Exception as e:  # noqa: BLE001 - any failed step puts everything back
         os.chdir(c.home if os.path.isdir(c.home) else os.path.dirname(c.root))   # out of the program folder, so it can be put back
@@ -1389,7 +1397,7 @@ def adopt_in_place(c, plan, choices):
         keep_shipped(c)
         put_docs(c)
         step = "recording the copy"
-        write_json(c.install, {"root": c.root, "version": plan["version"], "repo": repo(), "jobs": jobs,
+        write_json(c.install, {"root": c.root, "version": plan["version"], "repo": repo(), "jobs": had_jobs,
                                "page_port": (read_json(os.path.join(c.home, "personal", "settings.json"), {}) or {}).get("page_port"),
                                "laid_down": now.isoformat(timespec="seconds"),
                                "adopted": {"from": c.root, "at": now.isoformat(timespec="seconds"), "in_place": True,

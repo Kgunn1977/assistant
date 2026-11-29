@@ -149,6 +149,42 @@ def settings():
         return json.load(f)
 
 
+def setup_at():
+    """When this assistant was set up: kept in the settings file as {"setup": {"at": "<ISO time>"}}, written once. A home that
+    has none yet gets it from what it holds: when its setup cards began (onboard.json), else when its first message was
+    stored, else now; it is written then, so it never moves. A checker may write its own date there (or run
+    lookback.py setup-date <date>)."""
+    s = settings()
+    got = (s.get("setup") or {}).get("at") if isinstance(s.get("setup"), dict) else None
+    try:
+        return dt.datetime.fromisoformat(str(got)[:19])
+    except (TypeError, ValueError):
+        pass
+    when = None
+    begun = (read_json(os.path.join(PERSONAL, "onboard.json"), {}) or {}).get("begun")
+    try:
+        when = dt.datetime.fromisoformat(str(begun)[:19]) if begun else None
+    except ValueError:
+        when = None
+    if when is None:
+        try:
+            import db
+            row = db.query("SELECT min(ingested_at) FROM messages")
+            when = row[0][0] if row and row[0][0] else None
+        except Exception:  # noqa: BLE001  no database yet: set up now
+            when = None
+    when = when if isinstance(when, dt.datetime) else now()
+    record_setup(when)
+    return when
+
+
+def record_setup(when=None):
+    """Write the setup date (now, or the one given); the settings file's other parts are kept."""
+    s = settings()
+    s["setup"] = {"at": (when or now()).isoformat(timespec="seconds")}
+    write_json(SETTINGS, s)
+
+
 def important_lines():
     """The owner's list of what deserves a notification, one line per kind of thing. Empty when they have none."""
     try:

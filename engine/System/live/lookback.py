@@ -1,17 +1,26 @@
-r"""Look back only at what today brings up: for each new sender or topic in the mail that just came in, search the envelope
-catalog (catalog.py) for that sender and subject, read that history, and build context and first rules from it, instead of
-studying months of mail up front (the owner's idea, 11/25).
+r"""Look back for every new card (Kevin 2026-11-28: "It should look back a settings changeable time for every new card until
+the look back time is least than the time since the assistant was set up."; defaults "no limit. 1 year default."): for each
+new card, the history of its senders and its subject over the span (Settings, Sources, "Look back for each new card", one
+year by default) is searched, read and kept as context, and what was found is said on the card. There is no daily cap.
+Once the assistant has been set up for longer than the span (common.setup_at), it has seen that history itself, and the
+look-back stops.
 
-It runs inside the 15-minute pass, after the gathering and before the judge, so the judge sees the context with the
-message. A daily cap on lookups, like the learning cap, keeps its cost known; what the cap leaves waits for the next day.
+It runs inside the 15-minute pass, after the cards are written (pass.py); a card made by a Card press waits for it there
+(queue). What a pass has no time left for waits for the next one.
 
-    run(pass_id, new_ids, end)      look back for each new sender or topic among these messages; returns a plain line
+    run(pass_id, end)               look back for each card made since the last run (and those queued); a plain line
+    queue(card_ids)                 cards to look back for at the next run
+    span_days() / running(now)      the span; whether the look-back still runs (the span is not yet shorter than the time
+                                    since setup)
     context(key)                    what was learned about one sender ("email:...") or topic ("topic:..."), or None
     words_for(con, message_id)      one plain line for the judge about this message's sender, or None
-    daily_cap() / used_today()
 
-Context is kept in the database (sender_context). A first rule it proposes is never saved on its own: it becomes a
-"here's what I noticed" card (onboard.noticed_card), and only his yes there makes it his rule.
+One lookup searches the envelope catalog (catalog.py) when it was built, else the stored messages, over the span, and
+reads the newest few texts; when it read any, one small Claude run (haiku, no tools, 120 s) sums them up. Context is kept
+in the database (sender_context). A first rule it proposes is never saved on its own: it becomes a "here's what I noticed"
+card (onboard.noticed_card), and only his yes there makes it his rule.
+
+    python lookback.py setup-date [YYYY-MM-DD]     the setup date, or set it (for a checker)
 """
 import datetime as dt
 import json
@@ -21,8 +30,7 @@ import re
 import common
 import db
 
-DAILY_CAP = 40              # lookups a day, unless settings "lookback": {"daily_lookups": n}
-COUNT = os.path.join(common.paths.STATE, "lookback.json")
+COUNT = os.path.join(common.paths.STATE, "lookback.json")      # {"since": last run, "cards": [queued card ids]}
 MOST_ENVELOPES = 30         # envelopes read for one sender
 MOST_TEXTS = 3              # full texts fetched for one lookup (the newest), only when the account can give them
 MIN_FOR_RULE = 3            # envelopes needed before a habit is proposed as a first rule
@@ -51,20 +59,32 @@ def ensure(con=None):
     (con.execute if con is not None else db.execute)(DDL)
 
 
-def daily_cap():
-    got = ((common.read_json(common.SETTINGS, {}) or {}).get("lookback") or {}).get("daily_lookups")
-    return got if isinstance(got, int) and not isinstance(got, bool) and got >= 0 else DAILY_CAP
+def span_days():
+    import settings_page
+    return settings_page.lookback_days()
+
+
+def running(now=None):
+    """True while the look-back still runs: the span is not shorter than the time since the assistant was set up."""
+    now = now or common.now()
+    return dt.timedelta(days=span_days()) >= now - common.setup_at()
+
+
+def _since_span(now=None):
+    return (now or common.now()) - dt.timedelta(days=span_days())
 
 
 def _count():
-    got = common.read_json(COUNT, {}) or {}
-    if got.get("day") != common.now().date().isoformat():
-        got = {"day": common.now().date().isoformat(), "n": 0, "waiting": got.get("waiting") or []}
-    return got
+    return common.read_json(COUNT, {}) or {}
 
 
-def used_today():
-    return int(_count().get("n") or 0)
+def queue(card_ids):
+    """Cards to look back for at the next run (a Card press makes its card outside the pass)."""
+    if not card_ids:
+        return
+    c = _count()
+    c["cards"] = list(dict.fromkeys((c.get("cards") or []) + [str(i) for i in card_ids]))[-500:]
+    common.write_json(COUNT, c)
 
 
 def topic_of(subject):
@@ -72,26 +92,55 @@ def topic_of(subject):
     return s[:120] if len(re.findall(r"[a-z0-9]{3,}", s)) >= 2 else ""
 
 
-def _candidates(new_ids):
-    """(key, kind, message id, from_key, subject) for each new sender and each new topic in these incoming messages, one per
-    key, that has no context yet and was not seen before today in the stored mail."""
-    if not new_ids:
+def _own_keys():
+    """The owner's own senders, never looked back for: his connected addresses and the contacts marked as himself."""
+    own = set()
+    try:
+        for a in common.paths.accounts():
+            own |= {a.lower(), "email:" + a.lower()}
+    except Exception:  # noqa: BLE001  no connections file: the contacts below still say
+        pass
+    try:
+        own |= {str(r[0]).lower() for r in db.query("SELECT key FROM contacts WHERE person_id IN "
+                                                    "(SELECT person_id FROM contacts WHERE name_source = 'self')") if r[0]}
+    except Exception:  # noqa: BLE001  no contacts table yet
+        pass
+    return own
+
+
+def _contact_name(who):
+    """The contact's name for this sender key, when one is known and is not only a number; else None."""
+    try:
+        got = db.query("SELECT min(name) FROM contacts WHERE lower(key) = ? AND name IS NOT NULL AND name <> ''", (who,))
+    except Exception:  # noqa: BLE001  no contacts table yet
+        return None
+    nm = str((got[0][0] if got else "") or "").strip()
+    return nm if nm and not re.fullmatch(r"[\d\s()+.-]{3,}", nm) else None
+
+
+def _candidates(card):
+    """(key, kind, message id, from_key, subject) for each sender and each topic of this card's messages, one per key: what
+    its look-back searches for. The owner himself is never a sender looked back for, and a subject that is only the sender's
+    name (a text's subject is its sender) is no topic of its own."""
+    ids = [int(i) for i in (card.get("source_messages") or []) if str(i).isdigit()][:25]
+    if not ids:
         return []
-    ids = [int(i) for i in new_ids]
-    rows = db.query("SELECT id, from_key, subject, ts FROM messages WHERE direction='in' AND from_key IS NOT NULL AND id IN ("
-                    + ",".join("?" * len(ids)) + ") ORDER BY id", tuple(ids))
-    have = {r[0] for r in db.query("SELECT key FROM sender_context")}
+    rows = db.query("SELECT id, from_key, subject, direction, channel FROM messages WHERE from_key IS NOT NULL AND id IN ("
+                    + ",".join("?" * len(ids)) + ") ORDER BY direction = 'in' DESC, ts DESC", tuple(ids))
+    own = _own_keys()
     out, seen = [], set()
-    for mid, fk, subj, ts in rows:
+    for mid, fk, subj, direction, channel in rows:
         k = str(fk).lower()
-        if k not in have and k not in seen:
-            before = db.query("SELECT count(*) FROM messages WHERE lower(from_key)=? AND id < ?", (k, mid))[0][0]
-            if not before:
-                out.append((k, "sender", mid, k, subj))
+        if direction == "out" or k in own or k.split(":", 1)[-1] in own or k == "assistant":
+            continue
+        if k not in seen:
+            out.append((k, "sender", mid, k, subj))
             seen.add(k)
         t = topic_of(subj)
-        tk = "topic:" + t if t else ""
-        if t and tk not in have and tk not in seen:
+        names = {" ".join(str(x).lower().split()) for x in (k, k.split(":", 1)[-1], _contact_name(k)) if x}
+        # a text's subject is the name its backup gives the sender (texts._names), never a topic of its own
+        tk = "topic:" + t if t and t not in names and channel != "sms" else ""
+        if tk and tk not in seen:
             out.append((tk, "topic", mid, k, subj))
             seen.add(tk)
     return out
@@ -120,11 +169,39 @@ def _name(envs, who):
         or who.split(":", 1)[-1]
 
 
-def _facts(kind, who, subject):
-    """What the catalog holds for this sender or topic, read as code: counts, dates, subjects, the reply habit."""
+def _stored(kind, who, subject, since, skip_id=None):
+    """The stored messages from or to this sender, or on this subject, since the span began, newest first, in the
+    catalog's shape (with the text itself): the history when no catalog was built."""
+    where, args = ["ts >= ?"], [since]
+    if kind == "sender":
+        bare = who.split(":", 1)[1] if ":" in who else who
+        where.append("(lower(from_key) = ? OR to_keys LIKE ?)")
+        args += [who, f"%{bare}%"]
+    else:
+        ws = re.findall(r"[a-z0-9']{4,}", topic_of(subject))[:6]
+        if not ws:
+            return []
+        where += ["lower(subject) LIKE ?"] * len(ws)
+        args += [f"%{w}%" for w in ws]
+    if skip_id:
+        where.append("id <> ?")
+        args.append(int(skip_id))
+    rows = db.query("SELECT id, channel, account, provider_id, ts, direction, from_key, NULL, to_keys, subject, thread_id, body"
+                    " FROM messages WHERE " + " AND ".join(where) + " ORDER BY ts DESC LIMIT ?", tuple(args) + (MOST_ENVELOPES,))
+    keys = ("id", "kind", "account", "provider_id", "ts", "direction", "from_key", "from_name", "to_keys", "subject", "thread_id", "text")
+    return [dict(zip(keys, r)) for r in rows]
+
+
+def _facts(kind, who, subject, since=None, mid=None):
+    """What the history holds for this sender or topic since the span began, read as code: counts, dates, subjects, the
+    reply habit. The envelope catalog when one was built, else the stored messages."""
     import catalog
-    envs = catalog.search(from_key=who, most=MOST_ENVELOPES) if kind == "sender" else \
-        catalog.search(words=topic_of(subject), most=MOST_ENVELOPES)
+    since = since or _since_span()
+    if catalog.started():
+        envs = catalog.search(from_key=who, most=MOST_ENVELOPES, since=since) if kind == "sender" else \
+            catalog.search(words=topic_of(subject), most=MOST_ENVELOPES, since=since)
+    else:
+        envs = _stored(kind, who, subject, since, mid)
     ins = [e for e in envs if e["direction"] == "in"]
     outs = [e for e in envs if e["direction"] == "out"]
     subjects = list(dict.fromkeys(" ".join(RE_PREFIX.sub("", str(e["subject"] or "")).split()) for e in envs if e["subject"]))[:8]
@@ -139,6 +216,10 @@ def _read(envs):
     import catalog
     texts = []
     for e in envs[:MOST_TEXTS]:
+        if "text" in e:         # a stored message: its text is here
+            if e["text"]:
+                texts.append({"when": str(e["ts"])[:16], "direction": e["direction"], "subject": e["subject"], "text": str(e["text"])[:3000]})
+            continue
         try:
             t = catalog.full_text(e["id"])
         except Exception:  # noqa: BLE001  an account that cannot give a text: the envelope still counts
@@ -207,8 +288,8 @@ PROMPT = ("You help a personal assistant learn context. Below is what the owner'
 
 
 def look(key, kind, mid, who, subject):
-    """One lookup: search the catalog, read the history, keep the context. Returns the row written."""
-    envs, f = _facts(kind, who, subject)
+    """One lookup: search the history over the span, read it, keep the context. Returns the row written."""
+    envs, f = _facts(kind, who, subject, mid=mid)
     texts = _read(envs) if envs else []
     summary = _summary(kind, f)
     if texts:
@@ -232,34 +313,73 @@ def look(key, kind, mid, who, subject):
     return {"key": key, "summary": summary, "rules": rules, "found": f["found"], "read_texts": len(texts)}
 
 
-def run(pass_id, new_ids, end=None):
-    """Look back for each new sender or topic in these messages, up to today's cap; what the cap leaves waits for tomorrow
-    (kept in the count file). Never before a catalog exists. Returns a plain line, or "" when nothing was looked up."""
+def _say_on_card(card, found):
+    """What the look-back found, said on the card's history."""
+    import items
+    import presses
+    lines = list(dict.fromkeys(f["summary"] for f in found if f.get("summary")))
+    since = _since_span()
+    when = f"{since:%B} {since.day}, {since.year}"
+    line = (f"I looked back through your messages to {when}: " + " ".join(lines))[:1200] if lines else \
+        f"I looked back through your messages to {when} and found nothing earlier about this."
+    items.update(card["id"], "look-back", assistant_did=presses._add(card.get("assistant_did") or "", line))
+
+
+def run(pass_id, end=None):
+    """Look back for every card made since the last run, and those queued, while the look-back still runs (running). No
+    daily cap; what this pass has no time for waits for the next. Returns a plain line, or "" when nothing was looked up."""
     import time
-    import catalog
-    if not catalog.started():
-        return ""
+    import items
     ensure()
     c = _count()
-    waiting = [tuple(w) for w in c.get("waiting") or []]
-    todo = waiting + [x for x in _candidates(new_ids) if x[0] not in {w[0] for w in waiting}]
-    done, left = [], []
-    for cand in todo:
-        if c["n"] >= daily_cap() or (end and time.time() >= end):
-            left.append(list(cand))
+    now = common.now()
+    if not c.get("since"):         # the first run: from now on, never every card that already was
+        c["since"] = now.isoformat()
+        common.write_json(COUNT, c)
+        return ""
+    if not running(now):
+        c.update(since=now.isoformat(), cards=[])
+        common.write_json(COUNT, c)
+        return ""
+    try:
+        since = dt.datetime.fromisoformat(str(c["since"]))       # full precision: a card made in the same second is never new again
+    except ValueError:
+        since = now
+    new = [r["id"] for r in items.rows("created_at > ? AND created_at <= ? AND starts_with(source_key, 'task:')", (since, now))]
+    todo = list(dict.fromkeys([str(x) for x in c.get("cards") or []] + new))
+    done, left, looked = [], [], 0
+    have = {r[0]: r[1] for r in db.query("SELECT key, summary FROM sender_context")}
+    for cid in todo:
+        if end and time.time() >= end:
+            left.append(cid)
             continue
+        card = next(iter(items.rows("id = ?", (cid,))), None)
+        if not card:
+            continue
+        found = []
+        for cand in _candidates(card):
+            if cand[0] in have:         # this sender or topic was looked up for an earlier card: what was found stands
+                found.append({"summary": have[cand[0]]})
+                continue
+            try:
+                got = look(*cand)
+                have[cand[0]] = got["summary"]
+                found.append(got)
+                looked += 1
+            except Exception as e:  # noqa: BLE001  one lookup's trouble never stops the pass
+                common.log_line(os.path.join(common.LOGS, "errors.log"), f"{pass_id} look-back {cand[0]}: {type(e).__name__}: {e}")
         try:
-            look(*cand)
-            done.append(cand[0])
-        except Exception as e:  # noqa: BLE001  one lookup's trouble never stops the pass
-            common.log_line(os.path.join(common.LOGS, "errors.log"), f"{pass_id} look-back {cand[0]}: {type(e).__name__}: {e}")
-        c["n"] += 1
-    c["waiting"] = left[-500:]
+            _say_on_card(card, found)
+        except Exception as e:  # noqa: BLE001
+            common.log_line(os.path.join(common.LOGS, "errors.log"), f"{pass_id} look-back on {cid} not said: {type(e).__name__}: {e}")
+        done.append(cid)
+    c.update(since=now.isoformat(), cards=left[-500:])
+    c.pop("waiting", None)
     common.write_json(COUNT, c)
     if not done and not left:
         return ""
-    return (f"look-back: {len(done)} new sender(s) or topic(s) looked up in your history"
-            + (f", {len(left)} waiting (today's cap of {daily_cap()} lookups reached)" if left else ""))
+    return (f"look-back: {len(done)} new card(s) looked back {span_days()} days in your history ({looked} new lookup(s))"
+            + (f", {len(left)} waiting for the next check" if left else ""))
 
 
 def context(key):
@@ -291,3 +411,14 @@ def words_for(con, mid):
         return " ".join(got)[:900] or None
     except Exception:  # noqa: BLE001  no context table yet: one fact less
         return None
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "setup-date":
+        if len(sys.argv) > 2:
+            common.record_setup(dt.datetime.fromisoformat(sys.argv[2]))
+        at = common.setup_at()
+        print(f"set up {at:%Y-%m-%d %H:%M}; span {span_days()} days; look-back " + ("runs" if running() else "has stopped"))
+    else:
+        print("python lookback.py setup-date [YYYY-MM-DD]")

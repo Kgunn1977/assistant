@@ -9,7 +9,7 @@ For each entry, open the file with the Read tool (for a PDF, read only that page
 - Copy every piece of text that matters exactly: codes and numbers of any kind, quantities, sizes, names, dates, amounts, reference numbers, handwritten notes. For a list or table, one line per row.
 - Say what kind of page it is in the first line (a hand-written list, a form, a receipt, a letter, a photo of an object, and so on).
 - What you cannot read, say is unreadable. Never guess a number or a word.
-- {OWNER} may read this on a card: around the copied text, use short whole sentences in plain words, never your own file names or ids.
+- {OWNER} may read this on a card; the copied text stays as it is.
 - A logo, signature banner or decoration with no content: write exactly `no content: ` followed by what it is.
 - If a file will not open, leave that page out.
 

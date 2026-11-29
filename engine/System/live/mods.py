@@ -17,9 +17,15 @@ mod.json: {"name": "receipts", "title": "Receipts", "on": true,
            "settings": {"title": "...", "fields": [{"id", "label", "control", "help", "choices", "explain"}]},   "explain":
                                                             what the field is for, shown by the (i) beside its name; none, no (i)
            "hold_reasons": {"room": "the plain line for a message it held this way"},
-           "page": {"id": "chat", "title": "Chat", "script": "page.js", "style": "page.css"},    a part of the page of its own
+           "page": {"id": "chat", "title": "Chat", "script": "page.js", "style": "page.css",
+                    "channel": "chat"},                     a part of the page of its own
                                                             (its Tools entries, drawn by tools(), put lib.info(name, words)
-                                                            beside a name for the same (i); none, no (i))
+                                                            beside a name for the same (i); none, no (i)). "channel": the
+                                                            channel its messages are stored under (the part's id when
+                                                            none): every message it draws with the page's lib.cpItems
+                                                            gets the page's Card button, keyed by that item's k (the
+                                                            message's provider id in that channel); a part drawing its
+                                                            own messages puts lib.cardBtn(channel, provider id) beside each
            "loosens": [{"rule": "B9", "yes": "the owner's words, and when"}]}     a core rule it loosens, with his yes
 
 mod.py may define:
@@ -275,7 +281,8 @@ def page_parts():
         except OSError:
             continue
         out.append({"mod": m["name"], "id": str(p["id"]), "title": str(p.get("title") or m.get("title") or m["name"]),
-                    "script": str(p["script"]), "style": str(p.get("style") or ""), "mark": mark})
+                    "script": str(p["script"]), "style": str(p.get("style") or ""), "mark": mark,
+                    "channel": str(p.get("channel") or p["id"])[:30]})
     return out
 
 

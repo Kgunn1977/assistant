@@ -14,7 +14,7 @@ import common
 import filters
 
 OLD_KEY = "live:old-cards"
-NOT_THESE = ("rule:", "live:old-cards", "live:newsender-", "live:setup-", "improve:", "built:", "live:rsi-")
+NOT_THESE = ("rule:", "live:sendlist-", "live:old-cards", "live:newsender-", "live:setup-", "improve:", "built:", "live:rsi-")
 
 
 def add_working_days(day, n):

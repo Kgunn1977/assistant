@@ -68,13 +68,16 @@ KEEP = ("id", "kind", "area", "title", "detail", "state", "importance", "importa
         "header", "needs", "wants", "why", "shelf", "later_until",      # the card's own (ITEMS.md, "Design round 1")
         "teach", "rule", "came_back", "old_cards",                      # "Design round 2"
         "rule_offer", "rule_scan",      # a rule proposed from his words on a card, and what an approved rule did to other cards
-        "rank", "group", "offer", "review", "update", "ready",          # "Design round 3"; the weekly update card; Ready to send
+        "rank", "stale", "group", "offer", "review", "update", "ready",          # "Design round 3"; the weekly update card; Ready to send
         "facts", "table", "tags",      # plain extras a card may carry: label and value pairs, one small table, short tags
         "choices", "best_guess", "waiting_on", "age_days", "days",
         "questions", "rec_front", "messages", "contact",      # contact: how often he is in touch with its sender     # each question with its own buttons; the recommendation; the messages Context links
         "rsi", "switches", "source_key",    # a rule change card's change, scores and Promote or Apply; the switchable buttons; the card's
                                             # own key, by which the page gives a rule card, an offer and a project write their No
-        "pick", "last_time")                # what I predict he will do (its first button); what he did instead on the last card like it
+        "pick", "last_time",                # what I predict he will do (its first button); what he did instead on the last card like it
+        "lesson",                           # what his answer taught: my guess at his reason, or my question about it (lesson_rules.on_card)
+        "own_buttons_only",                 # only the card's own buttons, no Done, Drop or Snooze (the setup welcome card)
+        "send_offer")                       # his words asked for an email not written, sending being off: Turn it on / Leave it off
 MESSAGE_IDS = re.compile(r"\s*\(\d{4,6}(?:, ?\d{4,6})*\)")     # the engine's own message numbers
 # What each page button becomes in the engine's answer file (ITEMS.md).
 ENGINE_ACTION = {"approve": "answer", "change": "answer", "answer": "answer", "done": "done",
@@ -302,11 +305,11 @@ PAGE_NOT_UPDATED = "I couldn't update your page after checking for messages."
 PAGE_NOT_UPDATED_WAS = "The live page could not be updated from the scheduled job"      # the same line as older checks saved it
 
 
-def pass_job_off():
-    """True when this home's scheduled pass (its 15-minute check) is set up but switched off. False when it is on, when
-    there is none (a home with no jobs) or when it cannot be asked."""
+def _pass_job():
+    """This home's scheduled pass (its 15-minute check) as Windows has it: "on", "off", "none" (never made), or None when
+    it cannot be asked."""
     if os.name != "nt":
-        return False
+        return None
     import subprocess
     jobs = read_json(os.path.join(HOME, "personal", "jobs.json"))
     name = jobs.get("pass") if isinstance(jobs, dict) else None
@@ -317,32 +320,45 @@ def pass_job_off():
         r = subprocess.run(["schtasks", "/Query", "/TN", name, "/FO", "LIST"], capture_output=True, text=True, timeout=20,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):
-        return False
-    return r.returncode == 0 and "disabled" in (r.stdout or "").lower()
+        return None
+    if r.returncode:
+        return "none"
+    return "off" if "disabled" in (r.stdout or "").lower() else "on"
+
+
+def pass_job_off():
+    """True when this home's scheduled pass (its 15-minute check) is set up but switched off. False when it is on, when
+    there is none (a home with no jobs) or when it cannot be asked."""
+    return _pass_job() == "off"
 
 
 def health_lines(health, items_written, job_off=None):
     """The plain sentences the page prints, and when gathering last ran. While the scheduled pass is switched off, the
     page's own "Sync is off" line says so (about() marks it paused), so no sentence here repeats it."""
-    problems = listener_problems()
+    problems, gm_now = listener_problems(), False
     try:        # texts: the texts link's own word (connected says nothing; disconnected says to sign in again)
         engine = os.path.join(os.path.dirname(HERE), "live")
         if engine not in sys.path:
             sys.path.append(engine)
         import textlink
         problems += textlink.problems()
+        gm_now = True
     except Exception:  # noqa: BLE001  the status line never fails over this
         pass
     gathered = items_written
     if not health:
-        problems.append("My regular check for messages hasn't reported how it went yet.")
+        if _pass_job() != "none":       # a new home whose regular check was never switched on has nothing to report yet
+            problems.append("My regular check for messages hasn't reported how it went yet.")
         return gathered, problems
     last = health.get("last_pass") or {}
     gathered = last.get("started") or health.get("written_at") or items_written
     if pass_job_off() if job_off is None else job_off:      # no pass runs: what the last one found is not news; only what is true right now
         return gathered, problems
     # a page that receives this was updated now: the last pass's "could not be updated" is no longer true
-    problems += [str(p) for p in (health.get("problems") or []) if p and str(p) not in (PAGE_NOT_UPDATED, PAGE_NOT_UPDATED_WAS)]
+    # the last pass's Google Messages line is as old as that pass: the one asked above, as of now, stands alone (two worded
+    # differently would both count in Errors until the page asks the computer, then both drop: the count flickered)
+    problems += [str(p) for p in (health.get("problems") or []) if p and str(p) not in (PAGE_NOT_UPDATED, PAGE_NOT_UPDATED_WAS)
+                 and not (gm_now and str(p).startswith("Google Messages") and "missing from this computer" not in str(p))]
     if last.get("outcome") not in (None, "", "ok") and not problems:
         problems.append(f"The last time I checked for messages, it ended as: {last.get('outcome')}.")
     for name, src in (health.get("sources") or {}).items():
@@ -464,7 +480,8 @@ def build(items_path, changed=None):
             "people": address_book(read_json(PEOPLE_JSON)),
             # the short running conversation of the box at the top of the page
             # (a turn said in a Claude desktop session that joined it is marked "desktop")
-            "chat": {"turns": [{k: t.get(k) for k in ("who", "text", "source", "at", "change", "scan", "desktop") if k not in ("change", "scan", "desktop") or t.get(k)}
+            "chat": {"turns": [{k: t.get(k) for k in ("who", "text", "source", "at", "change", "scan", "desktop", "send_offer")
+                                if k not in ("change", "scan", "desktop", "send_offer") or t.get(k)}
                                for t in [t for t in ((read_json(os.path.join(HOME, "chat.json")) or {}).get("turns") or [])
                                          if not t.get("card")][-12:]]},      # a card's talk is that card's own, never shown here
             # the Open in the Claude app button: a new Claude Code session in the assistant's folder, asked in plain words to join
@@ -494,7 +511,7 @@ def build(items_path, changed=None):
         pass
     meta["about"] = about(health, gathered, problems, meta.get("settings") or {}, job_off)
     if hosting() in ("own_pc", "both") and os.path.exists(os.path.join(os.path.dirname(os.path.dirname(HERE)), "docs", "Assistant manual.html")):
-        meta["manual"] = {"url": "/manual", "label": "How your page works"}      # the page links to it at the top of Settings and in its footer
+        meta["manual"] = {"url": "/manual", "label": "Assistant Manual"}      # the Assistant Manual button at the top of Settings
     try:        # the optional roadmap piece: one entry per project it is applied to; no key at all when it is not applied
         import roadmaps
         applied = roadmaps.for_page()
@@ -503,11 +520,6 @@ def build(items_path, changed=None):
     except Exception:  # noqa: BLE001  a roadmap that cannot be read never stops the page
         pass
     standing = read_json(os.path.join(HOME, "standing_feed.json"))         # what standing approvals did, and the ladder (standing.py)
-    try:        # the one line at the top of the page (order.py)
-        import order
-        meta["top"] = order.top(shown, (standing or {}).get("today") or 0)
-    except Exception:  # noqa: BLE001
-        pass
     held = read_json(os.path.join(HOME, "held.json"))      # what was kept off the page, by day, with why (held.py)
     try:        # a day stored as a date is worded for today each time the page is built (dates.py)
         import dates

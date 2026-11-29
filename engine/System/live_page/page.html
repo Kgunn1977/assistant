@@ -461,6 +461,7 @@ footer .health .dot{align-self:center}
 .feed article.card::before{display:block;width:max-content;align-self:flex-start;font-size:.7rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;padding:1px 7px;border-radius:4px;margin:0 0 6px;background:var(--sunk);color:var(--fg-2)}
 #sec-decide article.card::before,#sec-small article.card::before{content:"Needs you";background:var(--accent);color:#fff}
 #sec-tracked article.card::before{content:"Waiting on others"}
+#sec-waiting article.card::before{content:"Waiting"}
 #sec-someday article.card::before{content:"Someday"}
 #sec-fyi article.card::before{content:"FYI"}
 #sec-handled article.card::before,#sec-saidso article.card::before{content:"Done"}
@@ -558,6 +559,8 @@ footer .health .dot{align-self:center}
 .cp-acts.ov{position:absolute;top:-15px;right:8px;z-index:1;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:2px 10px;opacity:0;pointer-events:none}
 .cp-m:hover .cp-acts.ov,.cp-m:focus-within .cp-acts.ov{opacity:1;pointer-events:auto}
 @media (hover:none){.cp-acts.ov{position:static;opacity:1;pointer-events:auto;border:0;padding:0 6px}}
+.cp-mk{flex:none;align-self:center;font-size:.75rem;padding:2px 6px;opacity:.6}.cp-m:hover .cp-mk,.cp-mk:focus{opacity:1}.cp-m.out .cp-mk{order:-1}
+@media (hover:none){.cp-mk{opacity:1}}
 .cp-new{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:3;border-radius:999px}.cp-new[hidden]{display:none}
 .cp-comp{flex:none;max-height:45%;overflow-y:auto;padding:8px 16px 14px}.cp-comp:empty{display:none}
 .cp-pill{display:flex;gap:10px;align-items:flex-end}
@@ -590,8 +593,12 @@ html.popout #mail{height:auto;min-height:0;max-height:none;overflow:visible}
 .mail-acct{position:relative}
 .mail-ah{display:flex;align-items:flex-start;gap:2px}
 .mail-ah .mail-fold.head{flex:1;min-width:0}
-.mail-acct > ul{padding-left:10px}
-.mail-acct.shut > ul{display:none}
+.mail-acct > ul{padding-left:16px}
+.mail-acct.shut > ul,.mail-acct.shut > .fold-line{display:none}
+/* a mailbox folds in the page's own line style (as the sections do): shut, a line under its heading across the column;
+   open, the thin side line down its folders, which shuts it from anywhere along them */
+.mail-acct.shut > .mail-ah{border-bottom:2px solid var(--fg-3);padding-bottom:6px}
+.mail-acct > .fold-line.in{top:30px}
 .mail-grip{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;flex:none;width:22px;height:26px;padding:6px 6px;background:radial-gradient(circle,var(--fg-3) 1.5px,transparent 2px) 0 0/6px 6px;background-origin:content-box;background-clip:content-box;border:0}
 .mail-grip[aria-pressed="true"]{background-color:var(--accent-soft);outline:2px solid var(--accent)}
 .mail-acct.lifted{outline:2px solid var(--accent);outline-offset:1px;border-radius:4px}
@@ -1562,16 +1569,18 @@ html #pinbar .mast h1{order:0;flex:0 1 auto;margin:0;font-size:1.3rem;line-heigh
 #pinbar .find .shown,#pinbar .find .link{flex:none}
 #pinbar .mast-r{order:2;margin-left:auto;gap:10px}
 #pinbar .mast .who{font-size:.8rem}
-#stack{border-bottom:1px solid var(--line);margin-bottom:12px;padding:0 0 8px}
-.st-row-list{display:flex;flex-wrap:wrap;gap:6px;padding:1px}
-#pinbar,#stack{box-shadow:-16px 0 0 var(--bg),16px 0 0 var(--bg)}
-.st-row-list::-webkit-scrollbar{display:none}
-#stack .st-row{flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;line-height:1;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-family:var(--f-body);font-size:.84rem;font-weight:500;text-transform:none;letter-spacing:0;color:var(--fg-2);white-space:nowrap;overflow:visible}
-#stack .st-row:hover{color:var(--fg);border-color:var(--field-line);background:var(--surface)}
-#stack .st-row.on{background:var(--accent-soft);border-color:var(--accent);color:var(--fg)}
-#stack .st-row.shut{background:transparent;border-style:dashed}
-#stack .st-row:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.st-n{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--sunk);color:var(--fg-2);font-size:.72rem;font-weight:600;font-variant-numeric:tabular-nums}
+/* the stack: each section heading you scroll past stays as its own line tight under the title and search, left and right
+   columns side by side; it takes no room in the page, so nothing below it jumps as headings join */
+html:root #stack{height:0;margin:0;padding:0;border:0;overflow:visible;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+#stack .st-in{background:var(--bg);border-bottom:1px solid var(--line);box-shadow:-16px 0 0 var(--bg),16px 0 0 var(--bg)}
+#stack .st-cols{column-gap:var(--grid-gap,28px)}
+#pinbar{box-shadow:-16px 0 0 var(--bg),16px 0 0 var(--bg)}
+#stack .st-row{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;height:28px;line-height:1;padding:0 4px;border:0;border-bottom:1px solid var(--line-soft);border-radius:0;background:var(--bg);font-family:var(--f-display);font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stack .st-row:hover{color:var(--fg);background:var(--sunk)}
+#stack .st-row.on{color:var(--fg)}
+#stack .st-row.shut{color:var(--fg-3)}
+#stack .st-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.st-n{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--sunk);color:var(--fg-2);font-size:.72rem;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:0}
 #stack .st-row.on .st-n{background:var(--accent);color:var(--accent-fg)}
 @media (max-width:700px){
   #pinbar{gap:6px 10px;padding:8px 0 6px}
@@ -1581,8 +1590,7 @@ html #pinbar .mast h1{order:0;flex:0 1 auto;margin:0;font-size:1.3rem;line-heigh
   #pinbar .find{order:3;flex:1 1 100%;gap:6px}
   #pinbar .find input[type=search]{flex:1 1 0;min-width:0}
   #pinbar .find select{flex:0 1 38%;min-width:0;max-width:38%}
-  #stack .st-row{height:36px}
-  .st-row-list{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  #stack .st-row{height:30px}
 }
 /* section headings: counts as small badges; the folding lines stay (no arrows), lighter until pointed at */
 .sec-h .n,details summary .cnt{font-family:var(--f-body);font-variant-numeric:tabular-nums;font-size:.76rem;font-weight:600;color:var(--fg-2);background:var(--sunk);border-radius:999px;padding:2px 9px;align-self:center;letter-spacing:0}
@@ -1605,12 +1613,10 @@ html :is(.find input[type=search],.find select,.talk-form textarea,.ask-box text
   .link{padding-block:10px;margin-block:-10px}
   .cp-pin{opacity:.55}
 }
-/* Settings: its bar stays pinned while you scroll, Back on the left and Save on the right */
+/* Settings: its heading line stays pinned while you scroll, with Save, Back and Assistant Manual side by side */
 .settings .set-top{position:sticky;top:0;z-index:6;background:var(--surface);margin:-12px -14px 10px;padding:12px 14px 10px;border-bottom:1px solid var(--line)}
 html[data-look] .settings .set-top{border-radius:var(--r) var(--r) 0 0}
 .set-top .set-acts{gap:8px;align-items:center}
-.set-top .set-acts [data-s="discard-all"]{order:-1}
-.set-top .set-acts [data-s="save-all"]{order:2;margin-left:10px}
 .settings details.fold > summary{font-size:1rem;font-weight:600;color:var(--fg);padding:12px 16px}
 /* the toolbars of Mail and Texts: search first and full width on a phone */
 @media (max-width:700px){
@@ -1682,35 +1688,39 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
         <div class="none" id="feed-none" hidden></div>
         <div class="feed" id="feed">
       <section aria-labelledby="dec-h" id="sec-decide">
-        <div class="sec-h" data-fold="decide" role="button" tabindex="0" aria-expanded="true"><h2 id="dec-h">Needs you</h2><span class="n" id="n-decide"></span><span class="note" id="nt-decide">Most urgent first</span></div>
+        <div class="sec-h"><h2 id="dec-h">Needs you</h2><span class="n" id="n-decide"></span><span class="note" id="nt-decide">Most urgent first</span></div>
         <div id="decide"><div class="none">Decisions that are yours will show here.</div></div>
       </section>
       <section aria-labelledby="sm-h" id="sec-small" hidden>
-        <div class="sec-h" data-fold="small" role="button" tabindex="0" aria-expanded="true"><h2 id="sm-h">Needs you, quick answers</h2><span class="n" id="n-small"></span></div>
+        <div class="sec-h"><h2 id="sm-h">Needs you, quick answers</h2><span class="n" id="n-small"></span></div>
         <div id="small"></div>
       </section>
       <section aria-labelledby="tr-h" id="sec-tracked">
-        <div class="sec-h" data-fold="tracked" role="button" tabindex="0" aria-expanded="true"><h2 id="tr-h">Waiting on others</h2><span class="n" id="n-tracked"></span><span class="note" id="nt-tracked">Oldest first</span></div>
+        <div class="sec-h"><h2 id="tr-h">Waiting on others</h2><span class="n" id="n-tracked"></span><span class="note" id="nt-tracked">Oldest first</span></div>
         <div id="tracked"><div class="none">Things someone else is working on will show here.</div></div>
       </section>
+      <section aria-labelledby="wt-h" id="sec-waiting" hidden>
+        <div class="sec-h"><h2 id="wt-h">Waiting</h2><span class="n" id="n-waiting"></span><span class="note">Snoozed, back on its day</span></div>
+        <div id="waiting"></div>
+      </section>
       <section aria-labelledby="fy-h" id="sec-fyi" hidden>
-        <div class="sec-h" data-fold="fyi" role="button" tabindex="0" aria-expanded="false"><h2 id="fy-h">FYI</h2><span class="n" id="n-fyi"></span><span class="note">Nothing is asked of you</span></div>
+        <div class="sec-h"><h2 id="fy-h">FYI</h2><span class="n" id="n-fyi"></span><span class="note">Nothing is asked of you</span></div>
         <div id="fyi"></div>
       </section>
       <section aria-labelledby="sd-h" id="sec-someday" hidden>
-        <div class="sec-h" data-fold="someday" role="button" tabindex="0" aria-expanded="false"><h2 id="sd-h">Someday</h2><span class="n" id="n-someday"></span><span class="note">Someday, no date</span></div>
+        <div class="sec-h"><h2 id="sd-h">Someday</h2><span class="n" id="n-someday"></span><span class="note">Someday, no date</span></div>
         <div id="someday"></div>
       </section>
       <section aria-labelledby="hf-h" id="sec-handled">
-        <div class="sec-h" data-fold="handled" role="button" tabindex="0" aria-expanded="true"><h2 id="hf-h">Done</h2><span class="n" id="n-handled"></span></div>
+        <div class="sec-h"><h2 id="hf-h">Done</h2><span class="n" id="n-handled"></span></div>
         <div id="handled"><div class="none">What you answered and what is done will show here.</div></div>
       </section>
       <section aria-labelledby="ss-h" id="sec-saidso" hidden>
-        <div class="sec-h" data-fold="saidso" role="button" tabindex="0" aria-expanded="false"><h2 id="ss-h">Done under your approvals</h2><span class="n" id="n-saidso"></span></div>
+        <div class="sec-h"><h2 id="ss-h">Done under your approvals</h2><span class="n" id="n-saidso"></span></div>
         <div id="saidso"></div>
       </section>
       <section aria-labelledby="hd-h" id="sec-held">
-        <div class="sec-h" data-fold="held" role="button" tabindex="0" aria-expanded="false"><h2 id="hd-h">Hidden</h2><span class="n" id="n-held"></span></div>
+        <div class="sec-h"><h2 id="hd-h">Hidden</h2><span class="n" id="n-held"></span></div>
         <div id="held"></div>
       </section>
         </div>
@@ -1718,7 +1728,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     </div>
     <aside class="col rail" id="area-right">
       <section aria-labelledby="td-h" id="sec-today">
-        <div class="sec-h" data-fold="today" role="button" tabindex="0" aria-expanded="true"><h2 id="td-h">Today</h2><button class="link" type="button" data-s="cal-set">Choose calendars</button><span class="note" id="td-note"></span></div>
+        <div class="sec-h" data-fold="today" role="button" tabindex="0" aria-expanded="true"><h2 id="td-h">Today</h2><span class="note" id="td-note"></span></div>
         <div class="panel"><ul class="agenda" id="agenda"><li class="quiet">Your calendar will show here.</li></ul></div>
       </section>
     </aside>
@@ -1743,6 +1753,10 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   <section aria-labelledby="cl-h" id="sec-calendar">
     <div class="sec-h" data-fold="calendar" role="button" tabindex="0" aria-expanded="true"><h2 id="cl-h">Calendar</h2></div>
     <div id="calendar"></div>
+  </section>
+  <section aria-labelledby="ct-h" id="sec-contacts">
+    <div class="sec-h" data-fold="contacts" role="button" tabindex="0" aria-expanded="true"><h2 id="ct-h">Contacts</h2><span class="note" id="ct-note"></span></div>
+    <div id="contacts"></div>
   </section>
   </div>
 
@@ -1769,7 +1783,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   var S = {
     db: null, meta: null, parts: {}, items: [], ans: {}, err: {}, panel: {}, drafts: {}, open: {},
     q: '', by: keepGet('by') || '', age: '', baseline: keepGet('seen') || '',
-    live: 'wait', ansLive: false, note: '', mine: {}, was: {}, think: {}, read: {}, reading: null, rmDocs: {}, chg: null, chgAsk: {}, chgSent: {}, rdGone: {}, rdAsk: {}, rdAll: {}, kept: {}, wup: {}, wo: {}, mail: mailNew(), tx: txNew(), sample: {}, box: {}, view: null, useUndone: {}, revDone: {}, standing: null, oldDone: {}, oldBack: {}, held: null
+    live: 'wait', ansLive: false, note: '', mine: {}, was: {}, think: {}, read: {}, reading: null, rmDocs: {}, chg: null, chgAsk: {}, chgSent: {}, rdGone: {}, rdAsk: {}, rdAll: {}, kept: {}, wup: {}, wo: {}, mail: mailNew(), tx: txNew(), sample: {}, box: {}, view: null, useUndone: {}, revDone: {}, standing: null, oldDone: {}, oldBack: {}, held: null, lessonSent: {}, lessonSay: {}, lessonFin: {}, lessonOp: {}
   };
 
   function $(id) { return document.getElementById(id); }
@@ -1781,6 +1795,13 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   /* Every time on the page is written here: 12 hour form, or 24 hour form when the owner chose it in Settings.
      clk() does the same for a time inside words the assistant wrote (a card's history, a result). */
   function setts() { return (S.meta && S.meta.settings) || null; }
+  /* the Card button on every message in every channel: Settings, Sources, "Card button on messages" (on unless turned off) */
+  function cardBtnOn() { var st = setts(); return !(st && st.watch && st.watch.card_button === false); }
+  function cardBtn(ch, pid, mid) {
+    if (!cardBtnOn() || !ch || (pid == null && mid == null)) return '';
+    return '<button class="link cp-mk" type="button" data-a="msg-card" data-ch="' + h(ch) + '"' + (mid != null ? ' data-mid="' + h(mid) + '"' : ' data-pid="' + h(pid) + '"') +
+      ' title="Make a card from this message" aria-label="Make a card from this message">Card</button>';
+  }
   function clock24() { var st = setts(); return !!(st && st.page && st.page.clock === '24'); }
   function fmtT(d) { if (!d) return ''; var hh = d.getHours(), m = d.getMinutes(); if (clock24()) return (hh < 10 ? '0' : '') + hh + ':' + (m < 10 ? '0' : '') + m; return ((hh + 11) % 12 + 1) + ':' + (m < 10 ? '0' : '') + m + (hh < 12 ? ' AM' : ' PM'); }
   function clk(s) {
@@ -1816,6 +1837,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   /* The self-improvement parts are gone from the page. Such an item is never drawn, whatever the data carries. */
   var OLD_SELF = {'Improvement': 1, 'Built': 1, 'Build failed': 1, 'Putting it back': 1, 'Put back': 1, 'Could not put back': 1, 'Reading your change': 1};
   function oldSelf(it) {
+    if (/^live:setup-/.test(String(it.source_key || ''))) return false;   /* a setup step's card is always drawn, whatever its status */
     if (/^(improve|built):/.test(String(it.source_key || '')) || /^Improvement:/.test(String(it.title || ''))) return true;
     return it.area === 'System' && (OLD_SELF[it.status] === 1 || it.status === 'Needs you');
   }
@@ -1830,7 +1852,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (it.wants) return String(it.wants);
     var cal = it.calendar && typeof it.calendar === 'object' && s !== 'done' ? it.calendar : null;
     if (cal && cal.certain && cal.date && (cal.all_day || cal.start)) return 'Put this on your calendar: ' + (cal.title ? cal.title + ', ' : '') + whenWords(cal) + '?';
-    var asks = asksOf(it), did = lastDid(it), guess = it.best_guess || it.recommended;
+    var asks = asksOf(it), did = faceDid(it), guess = it.best_guess || it.recommended;
     if (s === 'fyi') return '';
     if (s === 'done') return closedOnly(it) ? 'Nothing was done. Bring it back if it still needs doing.' : did || 'Finished.';
     if (s === 'someday') return asks[0] || 'Snoozed to Someday. Bring it back when you want it.';
@@ -1906,7 +1928,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
                ['important_senders_first', 'Importance'], ['recently_active', 'Recently active']];
   var SORT_SAYS = 'How the cards are ordered. Due date (the default): the soonest due date first, so late cards lead, then important cards, then the oldest. ' +
     'Newest first and Oldest first: by the date at the top right of each card. Waiting longest: the card that has sat longest where it is now comes first. ' +
-    'Importance: the most important first, and among equals the newest; it gets better as I learn what matters to you. ' +
+    'Importance: the most important first; among cards that ask something of you, the people you are most often in touch with come first; then the newest. It gets better as I learn what matters to you. ' +
     'Recently active: the card with the latest message first. Saved at once, on every device.';
   var GROUP_SAYS = 'On (the default): the cards stay together by kind, in the order Card order in Settings gives (Needs you, Waiting and Someday, FYI, Done), and Sort by orders them within each kind. ' +
     'Off: every card the filter shows in one list, ordered by Sort by alone. Hidden is always last either way. Saved at once, on every device.';
@@ -1944,16 +1966,17 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   }
   /* One key per card for each sort, the same as the engine's (order.key_for, without its asks-first part); smaller comes first.
      Due date: the soonest due date first, then important, then how often he is in touch with the sender, then the oldest.
-     Waiting longest: since the card last moved (state_changed_at). Importance: importance, then the newest. Recently active: the latest message. */
+     Waiting longest: since the card last moved (state_changed_at). Importance: importance, then how often he is in touch with
+     whoever asks something of him on the card (order.key_for), then the newest. Recently active: the latest message. */
   function lastT(it) { var t = T(it.last_at); (it.messages || []).forEach(function (m) { t = Math.max(t, T(m.when)); }); return t || fromT(it); }
   function sortKey(it, mode) {
     if (mode === 'newest') return [-fromT(it)];
     if (mode === 'oldest') return [fromT(it)];
     if (mode === 'waiting') return [T(it.state_changed_at) || fromT(it)];
-    if (mode === 'important') return [-(+it.importance || 0), -fromT(it)];
+    if (mode === 'important') return [-(+it.importance || 0), /^(answer|approval|do)$/.test(String(it.needs || '')) ? -(+((it.contact || {}).level) || 0) : 0, -fromT(it)];
     if (mode === 'recent') return [-lastT(it)];
-    var due = it.due_date ? T(String(it.due_date).slice(0, 10)) : 0;
-    return [due ? 0 : 1, due, -(+it.importance || 0), -(+((it.contact || {}).level) || 0), T(it.source_when) || T(it.created_at) || T(it.updated_at)];
+    var due = it.due_date && !it.stale ? T(String(it.due_date).slice(0, 10)) : 0;
+    return [it.stale ? 1 : 0, due ? 0 : 1, due, it.stale ? 0 : -(+it.importance || 0), -(+((it.contact || {}).level) || 0), T(it.source_when) || T(it.created_at) || T(it.updated_at)];
   }
   function keyCmp(a, b) { for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; }
   /* Within a kind: the sort alone; an answered card takes its place by its date like any other. The engine's rank is its own
@@ -2017,6 +2040,9 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   function stays(it, a) {
     var n = pressName(a);
     if (!n && !isSend(a) && a && !a.calendar && (a.action === 'answer' || a.action === 'change') && a.label && a.question) return true;     /* one question's own answer button: the card stays */
+    /* a card of several questions works as nested cards (spec 4.7): answering one, by its button, the calendar or his own words
+       for it, closes that question alone; the card stays until every question is settled */
+    if (a && !isSend(a) && (a.question || a.calendar || n === 'approve') && questionsOf(it, sect(it)).length > 1) return true;
     if (n === 'rule_offer') return /^(discuss|cancel)$/.test(String(pressOf(a).do));      /* rewording or cancelling a proposed rule: the card stays */
     if (n === 'wait_longer') return a.status === 'done';             /* acted on: the card is waiting again, in its own place */
     return n === 'bring_back' || n === 'never_junk' || n === 'undo' || n === 'always_show' || n === 'write_them' || n === 'old_card' || n === 'old_keep' || (n === 'approve' && !!it.draft && !!sendCfg());
@@ -2092,6 +2118,13 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     'Standing approval made': 'You let me do this without asking', 'Not made': 'You said no', 'Holding their mail': 'Hiding their mail'};
   function statusSay(st) { st = String(st || ''); return /^Joined into /.test(st) ? 'Merged into another card' : STATUS_SAY[st] || st; }
   function lastDid(it) { return it.assistant_did ? String(it.assistant_did).split('\n').filter(Boolean).pop() : ''; }
+  /* The newest history line for the card's face, leaving out the lines its lesson box already says (lesson_rules.on_card
+     "lines"), so a rule is shown once on the card */
+  function faceDid(it) {
+    var l = it.lesson, skip = l && l.say && Array.isArray(l.lines) ? l.lines : [], all = String(it.assistant_did || '').split('\n').filter(Boolean);
+    for (var i = all.length - 1; i >= 0; i--) if (skip.indexOf(all[i].trim()) < 0) return all[i];
+    return '';
+  }
   /* A finished card nobody acted on: joined into another card, or closed by the assistant's own reading with no press,
      answer or outcome of his. It is not shown as handled: it has its own fold under Handled for you, named for what happened. */
   function closedOnly(it) {
@@ -2214,13 +2247,17 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       }
       story = parts.join('');
     }
+    /* Context is one narrative (spec 3.2): every message and paper it rests on is a link inside the story itself; one the story
+       does not name is told in the same story, as a link, never listed apart. There is no Evidence section. */
+    var tell = [];
+    if (unlinked.length) tell.push((msgs.length === 1 ? 'It came in ' : unlinked.length < msgs.length ? 'It also rests on ' : 'It rests on ') + unlinked.map(function (m) { return viewLink(h(msgWords(m)), {msg: m.id, name: m.subject || msgWords(m)}); }).join(', ') + '.');
+    else if (it.source_text && (it.source_ref || it.source_who) && !msgs.length) tell.push(viewLink('The message it came from', {msg: -1, name: it.source_ref || it.source_who}) + ' is where it started.');
+    if (left.length) tell.push((left.length === 1 ? 'The paper with it is ' : 'The papers with it are ') + (left.length > 1 ? left.slice(0, -1).join(', ') + ' and ' + left[left.length - 1] : left[0]) + '.');
+    if (tell.length) story = (story ? story + ' ' : '') + tell.join(' ');
     var o = lead.length ? '<p class="ctx-lead">' + lead.join(' ') + '</p>' : '';
     if (story) o += '<div class="detail story">' + story + '</div>';
     if (it.rule && it.rule.from) o += '<p>This rule came from what you pressed on the card <b>' + hc(it.rule.from) + '</b>.</p>';
     if (it.update && it.update.version) o += updHtml(it);
-    if (left.length) o += '<p>' + (left.length === 1 ? 'The paper: ' : 'The papers: ') + left.join(', ') + '.</p>';
-    if (unlinked.length) o += '<p>' + (msgs.length === 1 ? 'It came in ' : unlinked.length < msgs.length ? 'It also rests on ' : 'It rests on ') + unlinked.map(function (m) { return viewLink(h(msgWords(m)), {msg: m.id, name: m.subject || msgWords(m)}); }).join(', ') + '.</p>';
-    else if (it.source_text && (it.source_ref || it.source_who)) o += '<p>' + viewLink('The message it came from', {msg: -1, name: it.source_ref || it.source_who}) + '.</p>';
     if (it.sample && s !== 'done') o += '<p>' + viewLink('Their newest email', {sample: 1, name: 'Their newest email'}) + ' shows what this sender writes.</p>';
     if (it.roadmap && it.roadmap.key && rmCan() && rmDoc(it.roadmap.key)) o += '<p><button class="link" data-a="rm-card">Open it in the roadmap</button></p>';
     var a = ageDays(it), about = [statusSay(it.status), a < 1 ? 'arrived today' : plural(a, 'day') + ' old'].filter(Boolean);
@@ -2232,8 +2269,8 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   /* The marks beside the title: Due, Important and New only. */
   function tagsHtml(it) {
     var o = '';
-    if (it.due_date) { var late = it.due_date < today(); o += '<span class="tag ' + (it.due_date <= today() ? 'crit' : 'warn') + '">' + (late ? 'Was due ' : it.due_date === today() ? 'Due today' : 'Due ') + (it.due_date === today() ? '' : h(fmtD(D(it.due_date)))) + '</span>'; }
-    if (it.importance) o += '<span class="tag crit">Important</span>';
+    if (it.due_date) { var late = it.due_date < today(); o += '<span class="tag ' + (it.stale ? 'old' : it.due_date <= today() ? 'crit' : 'warn') + '">' + (late ? 'Was due ' : it.due_date === today() ? 'Due today' : 'Due ') + (it.due_date === today() ? '' : h(fmtD(D(it.due_date)))) + '</span>'; }
+    if (it.importance && !it.stale) o += '<span class="tag crit">Important</span>';      /* old news is never shown as urgent (spec 3.8) */
     if (isNew(it)) o += '<span class="tag new">New</span>';
     return o;
   }
@@ -2281,8 +2318,11 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   function questionsHtml(it, s) {
     var qs = questionsOf(it, s), first = leadOf(it, s, qs);
     if (!qs.length) return '';
+    var sent = S.ans[it.key], sentQ = sent && (sent.status === 'saved' || sent.status === 'working') && !isSend(sent) ? +(sent.question || (sent.calendar || pressName(sent) === 'approve' ? 1 : 0)) : 0;
     return '<ol class="qs">' + qs.map(function (q, i) {
       var rec = q.choices.filter(function (c) { return c.recommended; })[0];
+      /* the question just answered closes at once, a small closed card with his answer, while the others stay open */
+      if (qs.length > 1 && sentQ === i + 1) return '<li class="q-closed"><div class="q-ask">Answered: ' + hc(q.ask) + '</div><div class="q-said">Your answer: ' + hc(sent.label || saidOf(sent) || sent.text || '') + '</div></li>';
       var btns = i === 0 && first.length ? first : choiceBtns(q.choices, qs.length > 1 ? i + 1 : 0);
       return '<li><div class="q-ask">' + hc(q.ask) + (rec ? ' <span class="q-rec">Recommended: ' + hc(rec.label) + '</span>' : '') + '</div>' +
         '<div class="acts' + (btns.some(function (x) { return x[0] === 'choice' && x[1].length > 30; }) ? ' tall' : '') + '">' + btns.map(btnHtml).join('') + '</div></li>';
@@ -2303,7 +2343,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   function leadOf(it, s, qs) {
     var lead = [], cal = it.calendar && typeof it.calendar === 'object' && s !== 'done' && s !== 'fyi' && s !== 'someday' ? it.calendar : null;
     if (s === 'done' || s === 'someday') return lead;
-    if (it.rsi && it.rsi.id) return [['rsi-go', it.rsi.kind === 'setting' ? 'Apply' : 'Approve', 'primary'], ['rsi-no', 'Reject', '']];     /* a rule change card: its two buttons only */
+    if (it.rsi && it.rsi.id) return [['rsi-go', 'Promote', 'primary'], ['rsi-no', 'Reject', '']];     /* a rule change card: Promote or Reject only */
     if (cal) { lead.push(['cal-add', 'Add to calendar', 'primary']); lead.push(['cal-open', 'Pick another time', '']); }
     else if (it.update && it.update.version) lead.push(['upd-go', 'Update', 'primary']);
     else if (it.rule && (s === 'decide' || s === 'words' || s === 'small')) lead.push(['approve', 'Save this rule', 'primary']);
@@ -2317,43 +2357,43 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (qs.length && !lead.some(function (x) { return x[0] === 'other'; })) lead.push(['other', 'Other', '', null, qs.length > 1 ? {q: 1} : {}]);
     return lead;
   }
-  /* One row of buttons, one meaning each, in this order: the recommended action, the other choices, Other, Reply, Later, Done,
-     Not needed (B1-B9). A card shows only the ones that apply; a card that asks nothing leads with Done. No More. */
+  /* One row of buttons on the card's front, one meaning each, the same on every card: Done first and always at the top, then the
+     recommended action and the other choices, Reply, No or Drop, Snooze, each Not needed choice, Other. No More, no menus. */
   function buttons(it, s) {
     var lead = [], tail = [], ch = [], qs = questionsOf(it, s), cal = it.calendar && typeof it.calendar === 'object' && s !== 'done' && s !== 'fyi' && s !== 'someday' ? it.calendar : null;
     var p = S.panel[it.key], k = h(it.key), o = '', key = String(it.source_key || '');
     var teach = teachOf(it, s), nn = teach.filter(function (t) { return /^not_needed/.test(t); }), fromSender = !!(it.sender || (it.messages || []).length || it.source_text);
     var openCard = s !== 'done' && s !== 'someday';
     if (s === 'done') lead.push(['back', 'Bring it back', 'primary']);
-    else if (s === 'someday') { lead.push(['back', 'Bring it back', 'primary']); lead.push(['done', 'Done', '']); }
-    else if (it.rsi && it.rsi.id) { if (!qs.length) lead = leadOf(it, s, qs); }      /* a rule change card: Approve or Apply, and Reject; no Snooze or Done */
+    else if (s === 'someday') { lead.push(['done', 'Done', '']); lead.push(['back', 'Bring it back', 'primary']); }
+    else if (it.own_buttons_only) { if (!qs.length) lead = leadOf(it, s, qs); }      /* a card the engine marks so (the setup welcome card): its own buttons, no Done, Drop or Snooze */
     else {
+      /* Done is the first button on every open card and always means the task is done (spec 4.1, 3.4) */
+      var yesNo = !!(it.rule || /^(rule:|live:standing-|live:projwrite-)/.test(key));
       if (!qs.length) lead = leadOf(it, s, qs);         /* with a question, its buttons are under it (questionsHtml) */
-      if (sendCfg() && replyOf(it) && !it.draft && !cal && !it.rule && !(it.update && it.update.version) && !(it.roadmap && it.roadmap.key)) tail.push(['write', 'Reply', '']);
-      /* a card that asks yes or no (a proposed rule, a standing approval offer, a project write) has its own No in Done's place, and no Drop */
-      var yesNo = !!(it.rule || /^(rule:|live:standing-|live:projwrite-)/.test(key)), done = yesNo ? ['no', 'No', ''] : ['done', 'Done', ''];
-      /* on every open card: Done (a task finished), Drop (not to be considered), Snooze, Other; Got it only where nothing is asked */
-      if (!lead.length && !qs.length) {
-        if (!yesNo && it.needs === 'nothing') lead.push(['got-it', 'Got it', 'primary']); else done[2] = 'primary';
-        lead.push(done);
-      } else tail.push(done);
-      if (!yesNo) tail.push(['drop', 'Drop', '']);
-      tail.push(['later', 'Snooze', '']);
-      if (nn.length && fromSender) tail.push(['not-needed', 'Not needed', '']);
-      if (!qs.length && !lead.some(function (x) { return x[0] === 'other'; })) tail.push(['other', 'Other', '', null, {noq: '1'}]);
-      /* the switchable buttons the engine chose for this card (card.switches): each is its own press, its meaning the engine's */
-      (Array.isArray(it.switches) ? it.switches : []).forEach(function (w) { if (w && w.id && w.label) tail.push(['switch', h(w.label), '', null, {p: w.id}]); });
+      lead.unshift(['done', 'Done', lead.length || qs.length ? '' : 'primary']);
+      if (!(it.rsi && it.rsi.id)) {
+        if (sendCfg() && replyOf(it) && !it.draft && !cal && !it.rule && !(it.update && it.update.version) && !(it.roadmap && it.roadmap.key)) tail.push(['write', 'Reply', '']);
+        if (!yesNo && it.needs === 'nothing' && lead.length === 1) lead.push(['got-it', 'Got it', '']);
+        /* a card that asks yes or no (a proposed rule, a standing approval offer, a project write) has its own No beside Done */
+        if (yesNo) tail.push(['no', 'No', '']);
+        else tail.push(['drop', 'Drop', '']);
+        tail.push(['later', 'Snooze', '']);
+        /* Not needed: each of its choices is its own button on the front, no menu */
+        if (nn.length && fromSender) {
+          if (nn.indexOf('not_needed_this') >= 0) tail.push(['nn-go', 'Not needed', '', null, {t: 'this'}]);
+          if (nn.indexOf('not_needed_sender') >= 0) tail.push(['nn-go', 'Not needed: this sender', '', null, {t: 'sender'}]);
+          if (nn.indexOf('not_needed_kind') >= 0) tail.push(['nn-other', 'Not needed: other', '']);
+        }
+        if (!qs.length && !lead.some(function (x) { return x[0] === 'other'; })) tail.push(['other', 'Other', '', null, {noq: '1'}]);
+        /* the switchable buttons the engine chose for this card (card.switches): each is its own press, its meaning the engine's */
+        (Array.isArray(it.switches) ? it.switches : []).forEach(function (w) { if (w && w.id && w.label) tail.push(['switch', h(w.label), '', null, {p: w.id}]); });
+      }
     }
     var dup = pickShown(it, s) ? pickAct(it.pick) : '';      /* the pick's own button is first already: not twice */
-    var row = lead.concat(tail).filter(function (x) { return !dup || x[0] !== dup; }), tall = row.some(function (x) { return x[0] === 'choice' && x[1].length > 30; });
-    o += '<div class="acts row-main' + (tall ? ' tall' : '') + '">' + row.map(btnHtml).join('') + '</div>';
-    if (p === 'nn') {
-      o += '<div class="panel-box"><label>What did you not need?</label><div class="acts">' +
-        (nn.indexOf('not_needed_this') >= 0 ? btnHtml(['nn-go', 'Just this one', '', null, {t: 'this'}]) : '') +
-        (nn.indexOf('not_needed_sender') >= 0 ? btnHtml(['nn-go', 'Everything from this sender', '', null, {t: 'sender'}]) : '') +
-        (nn.indexOf('not_needed_kind') >= 0 ? btnHtml(['nn-other', 'Other', '']) : '') +
-        btnHtml(['cancel', 'Cancel', '']) + '</div></div>';
-    } else if (p === 'later') {
+    var row = lead.concat(tail).filter(function (x) { return !dup || x[0] !== dup || x[0] === 'done'; }), tall = row.some(function (x) { return x[0] === 'choice' && x[1].length > 30; });
+    if (row.length) o += '<div class="acts row-main' + (tall ? ' tall' : '') + '">' + row.map(btnHtml).join('') + '</div>';
+    if (p === 'later') {
       var offers = laterOffers();
       o += '<div class="panel-box"><label>Bring this back</label><div class="acts">' +
         LATER.filter(function (w) { return offers.indexOf(w[0]) >= 0; }).map(function (w) { return '<button class="btn" data-a="later-go" data-when="' + w[0] + '">' + w[1] + '</button>'; }).join('') + '</div>' +
@@ -2365,23 +2405,84 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     } else if ((p === 'write' || p === 'review') && (it.draft || replyOf(it))) {
       o += writerHtml(it);
     }
-    if (openCard) o += boxHtml(it);
-    if (S.err[it.key]) o += '<div class="err" role="alert">' + h(S.err[it.key]) + '</div>';
     return o;
   }
-  /* My pick (picks.py): what I predict he will do with this card, its first button; one press does it. What he did instead
-     on the last card like it sits beside it, so the choices grow from his habits. Not on a closed card or a rule change card. */
+  /* Below the questions: the box with Save beside it, on every card (spec 3.4, 4.5), then any error */
+  function boxEnd(it, s) {
+    return boxHtml(it) + (S.err[it.key] ? '<div class="err" role="alert">' + h(S.err[it.key]) + '</div>' : '');
+  }
+  /* My pick (picks.py): what I predict he will do with this card, its first button; one press does it. Not on a closed card
+     or a rule change card. */
   function pickShown(it, s) { return !!(it.pick && it.pick.label && s !== 'done' && s !== 'someday' && !(it.rsi && it.rsi.id)); }
   function pickAct(p) {
     return p && p.do === 'press' ? ({done: 'done', got_it: 'got-it', drop: 'drop', approve: 'approve', wait_longer: 'keep-waiting', no: 'no', not_needed: 'not-needed'})[p.press] || '' : '';
   }
   function pickHtml(it, s) {
     if (!pickShown(it, s)) return '';
-    var lt = it.last_time;
-    return '<div class="acts pick-row"><span class="pick-tag">My pick</span>' + btnHtml(['pick', hc(it.pick.label), 'primary']) +
-      (lt && lt.label ? btnHtml(['last-time', hc('Last time: ' + lt.label), '']) : '') + '</div>';
+    return '<div class="acts pick-row"><span class="pick-tag">My pick</span>' + btnHtml(['pick', hc(it.pick.label), 'primary']) + '</div>';
   }
-  /* The answer one press of a pick (or of what he did last time) sends: the same as pressing that choice or button. */
+  /* What his answer on this card taught (lesson_rules.py), shown after he answers: the rule it counted toward or my guess at
+     his reason, with Correct it and Don't learn from this; or my question (why he chose this, or what is different from a
+     rule of his), with a box. Each is sent at once; the card shows the outcome when the next update brings it. */
+  function lessonHtml(it) {
+    var l = it.lesson, k = h(it.key), sent = S.lessonSent[it.key], a = sent && S.ans[sent];
+    if (!l || !l.say) return '';
+    /* his words on the lesson are finished once their answer is done or failed, or once the card's lesson has changed since he
+       sent them: the card's own lesson then says the outcome, so neither the waiting line nor the outcome line shows again */
+    if (a && (a.status === 'done' || a.status === 'failed')) S.lessonFin[it.key] = sent;
+    var moved = !!sent && S.lessonSay[it.key] !== undefined && S.lessonSay[it.key] !== l.say;
+    if (moved) S.lessonFin[it.key] = sent;
+    if (a && (moved || (S.lessonFin[it.key] === sent && a.status !== 'done' && a.status !== 'failed'))) a = null;
+    if (l.state === 'working') return '<div class="rule-offer lesson" role="status"><div class="reading"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>' + hc(l.say) + '</div></div>';
+    var o = '<div class="rule-offer lesson" role="group" aria-label="What I learned"><div class="ro-said">' + hc(l.say) + '</div>';
+    if (a && a.status !== 'failed' && a.status !== 'done') return o + '<div class="reading" role="status"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>' + h(LESSON_WAIT[S.lessonOp[it.key]] || 'Got it. You\'re done with this card. I may add a note here.') + '</div></div>';
+    if (a && (a.outcome || a.result) && a.status === 'done' && (l.lines || []).indexOf(String(a.outcome || a.result).trim()) < 0) o += '<div class="ro-why">' + hc(a.outcome || a.result) + '</div>';      /* the box's own line already says it: once */
+    if (a && a.status === 'failed') o += '<div class="ro-why bad">' + hc(a.outcome || 'That did not go through. Try again.') + '</div>';
+    var asking = l.ask || S.panel[it.key] === 'ls-correct';
+    if (asking) {
+      var lab = l.ask === 'different' ? "What's different this time?" : l.clarify ? 'Which do you mean?' : l.ask === 'why' ? 'Why did you choose this?' : 'What was your reason?';
+      o += '<div class="ask-box marked"><label for="ls-' + k + '">' + h(lab) + '</label>' +
+        '<textarea autocomplete="off" id="ls-' + k + '" rows="1" maxlength="600" data-draft="ls:' + k + '" placeholder="' + h(lab) + '">' + h(S.drafts['ls:' + it.key] || '') + '</textarea>' +
+        '<button class="btn primary" data-a="ls-send">Save</button>' + (l.ask ? '' : '<button class="btn" data-a="ls-cancel">Cancel</button>') + '</div>';
+      if (S.err[it.key]) o += '<div class="ro-why bad" role="alert">' + hc(S.err[it.key]) + '</div>';
+    }
+    var dl = l.discuss || null, talking = !asking && l.can_discuss && (S.panel[it.key] === 'ls-discuss' || !!(dl && (dl.talk || []).length));
+    if (talking) o += lessonTalkHtml(it, l, dl || {});
+    o += '<div class="acts">' + (l.can_correct && !asking ? btnHtml(['ls-correct', 'Correct it', '']) : '') + (l.can_discuss && !asking && !talking ? btnHtml(['ls-discuss', 'Discuss', '']) : '') + btnHtml(['ls-forget', "Don't learn from this", '']) + '</div>';
+    return o + '</div>';
+  }
+  var LESSON_WAIT = {discuss: 'Thinking about the wording. Your rule is still in use as it reads.', use_wording: 'Rewording your rule.', keep_wording: 'Leaving your rule as it was.'};
+  /* Discuss on a rule's note (lesson_rules._discuss): the rule as it reads and is used now, the talk so far, a new wording
+     when I offered one (Use this wording rewords the same rule; Keep it as it was changes nothing), and a box for his words. */
+  function lessonTalkHtml(it, l, dl) {
+    var k = h(it.key), talk = (dl.talk || []).map(function (t) { return '<li class="' + (t.who === 'you' ? 'me' : 'it') + '">' + (t.who === 'you' ? 'You: ' : '') + hc(t.text) + '</li>'; }).join('');
+    var o = '<div class="ro-rule">Your rule, in use as it reads now: <b>' + hc(dl.rule || l.rule || '') + '</b></div>' + (talk ? '<ol class="ro-talk">' + talk + '</ol>' : '');
+    if (dl.proposed) o += '<div class="ro-rule">New wording: <b>' + hc(dl.proposed) + '</b></div><div class="acts">' + btnHtml(['ls-use', 'Use this wording', 'primary']) + btnHtml(['ls-keep', 'Keep it as it was', '']) + '</div>';
+    o += '<div class="ask-box marked"><label for="ld-' + k + '">How should the rule read?</label>' +
+      '<textarea autocomplete="off" id="ld-' + k + '" rows="1" maxlength="600" data-draft="ld:' + k + '" placeholder="How should the rule read?">' + h(S.drafts['ld:' + it.key] || '') + '</textarea>' +
+      '<button class="btn primary" data-a="ls-dsend">Send</button>' + (talk ? (dl.proposed ? '' : btnHtml(['ls-keep', 'Keep it as it was', ''])) : '<button class="btn" data-a="ls-dcancel">Cancel</button>') + '</div>';
+    if (S.err[it.key]) o += '<div class="ro-why bad" role="alert">' + hc(S.err[it.key]) + '</div>';
+    return o;
+  }
+  function lessonDiscuss(it, op) {
+    var w = op === 'discuss' ? String(S.drafts['ld:' + it.key] || '').replace(/\s+/g, ' ').trim() : '';
+    if (op === 'discuss' && !w) { S.err[it.key] = 'Write a few words first.'; render(); return; }
+    var key = 'lesson:' + it.id + ':' + Date.now();
+    if (!chgSend(key, JSON.stringify({lesson: {card: it.id, op: op, words: w.slice(0, 600)}}), 'What I learned', LESSON_WAIT[op])) return;
+    S.lessonSent[it.key] = key; S.lessonSay[it.key] = (it.lesson || {}).say || ''; S.lessonOp[it.key] = op; delete S.err[it.key];
+    if (op === 'discuss') delete S.drafts['ld:' + it.key]; else delete S.panel[it.key];
+    render();
+  }
+  function lessonSend(it, op) {
+    var w = String(S.drafts['ls:' + it.key] || '').replace(/\s+/g, ' ').trim();
+    if (op !== 'forget' && !w) { S.err[it.key] = 'Write a few words first.'; render(); return; }
+    var key = 'lesson:' + it.id + ':' + Date.now(), ask = (it.lesson || {}).ask;
+    var body = {card: it.id, op: op === 'forget' ? 'forget' : ask === 'different' ? 'different' : ask === 'why' ? 'why' : 'correct', words: w.slice(0, 600)};
+    if (!chgSend(key, JSON.stringify({lesson: body}), 'What I learned', op === 'forget' ? 'Leaving it out of what I learn from' : 'Saving your reason')) return;
+    S.lessonSent[it.key] = key; S.lessonSay[it.key] = (it.lesson || {}).say || ''; S.lessonOp[it.key] = op; delete S.drafts['ls:' + it.key]; delete S.panel[it.key]; delete S.err[it.key];
+    render();
+  }
+  /* The answer one press of a pick sends: the same as pressing that choice or button. */
   function pickRec(it, p) {
     if (!p) return null;
     if (p.do === 'choice') {
@@ -2448,7 +2549,8 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     render(); renderTalk();
   }
   /* Later offers five things, these four and a date, or only the ones the owner kept in Settings. */
-  function laterOffers() { var st = setts(), l = st && st.page && st.page.later_offers; return Array.isArray(l) && l.length ? l : ['today', 'tomorrow', 'next_week', 'date', 'someday']; }
+  /* Snooze's choices; Next week (back Monday) is always one of them, whatever Settings says (spec 4.10) */
+  function laterOffers() { var st = setts(), l = st && st.page && st.page.later_offers; l = Array.isArray(l) && l.length ? l.slice() : ['today', 'tomorrow', 'next_week', 'date', 'someday']; if (l.indexOf('next_week') < 0) l.push('next_week'); return l; }
   /* The teaching presses a card may offer (ITEMS.md "Teaching presses on a card"): the engine names them, in order. */
   var TEACH = {not_needed_sender: 'This sender', not_needed_kind: 'This kind of message', not_needed_this: 'Only this one', always_sender: 'This sender', always_kind: 'This kind of message'};
   function teachOf(it, s) {
@@ -2470,14 +2572,14 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     var rows = oldRows(it), k = h(it.key);
     return '<ul class="rows">' + rows.map(function (r) {
       return '<li><span class="t">' + hc(r.header || r.id) + '</span><span class="src">' + (r.days != null ? 'Has sat ' + plural(+r.days, 'day') : '') + '</span>' +
-        '<div class="acts">' + [['keep', 'Keep'], ['later', 'Snooze'], ['done', 'Done']].map(function (b) { return '<button class="btn" data-a="old-go" data-card="' + h(r.id) + '" data-do="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div>' +
+        '<div class="acts">' + [['done', 'Done'], ['keep', 'Keep'], ['later', 'Snooze']].map(function (b) { return '<button class="btn" data-a="old-go" data-card="' + h(r.id) + '" data-do="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div>' +
         (S.open['ol:' + it.key + ':' + r.id] ? '<div class="acts">' + LATER.map(function (w) { return '<button class="btn" data-a="old-later" data-card="' + h(r.id) + '" data-when="' + w[0] + '">' + w[1] + '</button>'; }).join('') + '</div>' : '') + '</li>';
     }).join('') + '</ul>' + (S.err[it.key] ? '<div class="err" role="alert">' + h(S.err[it.key]) + '</div>' : '');
   }
   /* The weekly review (ITEMS.md "Design round 3"): parts in three groups. A row is one of the owner's own cards; its buttons are
      the ordinary presses on that card, so each leaves the review at once and has the usual Undo. */
   var REV_GROUPS = {clear: 'Get clear', current: 'Get current', creative: 'Get creative'};
-  var REV_LABEL = {done: 'Done', later: 'Snooze', bring_back: 'Bring it back', wait_longer: 'Keep waiting', drop: 'Done', keep: 'Keep', old_keep: 'Keep'};
+  var REV_LABEL = {done: 'Done', later: 'Snooze', bring_back: 'Bring it back', wait_longer: 'Keep waiting', drop: 'Drop', keep: 'Keep', old_keep: 'Keep'};
   function revRowGone(rv, r) {
     var c = r.id ? find(r.id) : null, mark = (S.revDone[rv.key] || {})[r.id];
     if (mark && S.ans[r.id] && S.ans[r.id].at === mark) return true;
@@ -2535,7 +2637,9 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     return '<div class="answered-line"><span class="res">' + h(a.result || 'Answered') + '</span>' +
       (saidOf(a) ? '<span class="said">"' + h(saidOf(a)) + '"</span>' : '') +
       '<span class="rec-note">' + note + '</span>' +
-      (isSend(a) ? '' : '<button class="link" data-a="undo">Undo</button>') + '</div>';
+      (isSend(a) ? '' : '<button class="link" data-a="undo">Undo</button>') +
+      /* a snoozed card has Next week, which brings it back on Monday (spec 4.10) */
+      (isLater(a) && a.until !== 'someday' && st !== 'failed' ? '<button class="btn" data-a="later-go" data-when="next_week">Next week</button>' : '') + '</div>';
   }
   function stateAttr(a) { return a && a.action !== 'applied' ? ' data-state="' + h(a.action) + '"' : ''; }     /* an answer the engine holds never hides the buttons and box */
   /* The assistant rewrote the card from the owner's answer: the card itself now says it all. */
@@ -2576,11 +2680,21 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     var head = '<div class="q opener" data-a="open" role="button" tabindex="0" aria-expanded="' + isOpen + '">' + (bn ? '' : when) + title + tagsHtml(it) + '</div>' +
       (it.rule && it.rule.reason ? '<div class="why rule-why">Because: ' + hc(it.rule.reason) + '</div>' : '') +
       (it.rec_front && s !== 'done' ? '<div class="rec-front">Recommended: ' + hc(it.rec_front) + '</div>' : '') +
-      (why ? '<div class="why">' + hc(why) + '</div>' : '') + (s === 'done' && (closedOnly(it) || lastDid(it)) ? '<div class="why">' + hc(closedOnly(it) ? closedWhy(it) : lastDid(it)) + '</div>' : '') +
-      (it.tip && s !== 'done' ? '<div class="why tip">' + hc(it.tip) + '</div>' : '');      /* a one-time tip, the first time this thing appears (onboard.py) */
-    var rest = scanHtml(it.rule_scan) + '<div class="hide-on-answer stack">' + (old ? oldHtml(it) + boxHtml(it) : (it.review && s !== 'done' ? reviewHtml(it) : '') + (it.rsi && s !== 'done' ? rsiHtml(it) : '') + pickHtml(it, s) + answeredHtml(it, s) + questionsHtml(it, s) + buttons(it, s)) + '</div>' + answered(a) +
+      (why ? '<div class="why">' + hc(why) + '</div>' : '') + (s === 'done' && (closedOnly(it) || faceDid(it)) ? '<div class="why">' + hc(closedOnly(it) ? closedWhy(it) : faceDid(it)) + '</div>' : '') +
+      (it.tip && s !== 'done' ? '<div class="why tip">' + hc(it.tip) + '</div>' : '') +      /* a one-time tip, the first time this thing appears (onboard.py) */
+      junkMsgsHtml(it, s);
+    var rest = scanHtml(it.rule_scan) + '<div class="hide-on-answer stack">' + (old ? oldHtml(it) + boxHtml(it) : (it.review && s !== 'done' ? reviewHtml(it) : '') + (it.rsi && s !== 'done' ? rsiHtml(it) : '') + buttons(it, s) + pickHtml(it, s) + answeredHtml(it, s) + questionsHtml(it, s) + boxEnd(it, s)) + '</div>' + answered(a) +
+      (it.send_offer ? sendOfferHtml('c:' + it.key + ':' + String(it.send_offer.at || '')) : '') +
+      lessonHtml(it) +
       (isOpen ? '<div class="card-in">' + inside(it, s) + '</div>' : '');
-    return '<article class="card host' + (it.importance && !a ? ' urgent' : '') + '" data-key="' + h(it.key) + '"' + stateAttr(a) + '>' + bn + head + rest + '</article>';
+    return '<article class="card host' + (it.importance && !a && !it.stale ? ' urgent' : '') + '" data-key="' + h(it.key) + '"' + stateAttr(a) + '>' + bn + head + rest + '</article>';
+  }
+  /* A card asking Junk or Never junk about a sender: every email judged junk, each a link that opens it to read (spec 3.9) */
+  function junkMsgsHtml(it, s) {
+    var ms = it.sample && s !== 'done' ? (it.messages || []) : [];
+    if (!ms.length) return '';
+    return '<div class="why junk-msgs">' + (ms.length === 1 ? 'The email judged junk: ' : 'The ' + ms.length + ' emails judged junk: ') +
+      ms.map(function (m) { return viewLink(h(m.subject || msgWords(m)), {msg: m.id, name: m.subject || msgWords(m)}); }).join(', ') + '.</div>';
   }
   function cards(list, s) { return '<div class="cards">' + list.map(function (it) { return card(it, s); }).join('') + '</div>'; }
   /* Done: what he answered (each card drawn from its own place), what the assistant closed with nothing done (named so), what is finished */
@@ -2614,6 +2728,46 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       : 'Sending email from this page is switched off. To turn it on, type /assistant:change sending in Claude on your computer.';
   }
   function sendCfg() { var s = S.meta && S.meta.send; return s && s.on && (s.accounts || []).length ? s : null; }
+  /* Sending switched off (Kevin 11/29): a press that would start an email (New email, Reply, Reply all, Forward, Send reminder,
+     a card's Draft a reply pick) starts nothing and asks first, in a pop-up: Turn it on shows the same steps as Settings,
+     Sending email; Leave it off closes it and nothing is made. Words typed on a card or in the box that would make an email
+     get the same two buttons beside the reply (sendOfferHtml). Sending on, with or without an account, is never asked. */
+  var SOFF = {open: false, cmd: false};
+  function sendIsOff() { return !!S.meta && !(S.meta.send && S.meta.send.on); }
+  function sendOffAsk(cmd) { SOFF.open = true; SOFF.cmd = !!cmd; drawSendOff(); var f = document.querySelector('#send-off-pop .acts .btn'); if (f) f.focus(); }
+  function sendOffShut() { SOFF.open = false; SOFF.cmd = false; drawSendOff(); }
+  function drawSendOff() {
+    var host = $('send-off-pop');
+    if (!host) { host = document.createElement('div'); host.id = 'send-off-pop'; document.body.appendChild(host); }
+    var o = '';
+    if (SOFF.open && !SOFF.cmd) o = '<div class="cmd-pop" data-so="leave"><div class="cmd-box" role="dialog" aria-modal="true" aria-labelledby="so-t"><h3 id="so-t">Sending email is off</h3>' +
+      '<p class="say">' + h(SEND_OFF_SAYS) + ' Do you want to turn it on?</p>' +
+      '<div class="acts"><button class="btn primary" type="button" data-so="on">Turn it on</button><button class="btn" type="button" data-so="leave">Leave it off</button></div></div></div>';
+    else if (SOFF.open) {
+      var c = cmdList().filter(function (x) { return x.id === 'sending'; })[0] || {name: 'Sending email', command: '/assistant:change sending', where: 'Paste this into Claude on your computer.'};
+      o = '<div class="cmd-pop" data-so="leave"><div class="cmd-box" role="dialog" aria-modal="true" aria-labelledby="so-t"><h3 id="so-t">' + h(c.name) + '</h3>' +
+        '<div class="pt-cmd"><code>' + h(c.command) + '</code><button class="btn primary" type="button" data-s="cmd-copy" data-c="' + h(c.command) + '">Copy</button></div>' +
+        '<p class="say">' + h(c.where) + ' Once it\'s on, start the email again.</p><div class="acts"><button class="btn" type="button" data-so="leave">Close</button></div></div></div>';
+    }
+    if (host._html !== o) { host.innerHTML = o; host._html = o; }
+  }
+  var SEND_OFF_SAYS = "I didn't start the email because sending email from your page is switched off.";
+  /* the same offer beside a reply that would have made an email: once per reply, gone when sending is on or he leaves it off */
+  function sendOfferLeft() { try { return JSON.parse(keepGet('sendoffleft') || '[]') || []; } catch (e) { return []; } }
+  function sendOfferHtml(id) {
+    if (!id || !sendIsOff() || sendOfferLeft().indexOf(id) >= 0) return '';
+    return '<div class="acts send-offer" role="group" aria-label="Sending email is off"><button class="btn primary" type="button" data-so="on">Turn it on</button>' +
+      '<button class="btn" type="button" data-so="left" data-so-id="' + h(id) + '">Leave it off</button></div>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-so]');
+    if (!b) return;
+    var a = b.getAttribute('data-so');
+    if (a === 'leave') { if (b.classList.contains('cmd-pop') && e.target !== b) return; sendOffShut(); return; }
+    if (a === 'on') { sendOffAsk(true); var cb = document.querySelector('#send-off-pop [data-s="cmd-copy"]'); if (cb) cb.focus(); return; }
+    if (a === 'left') { keepSet('sendoffleft', JSON.stringify(sendOfferLeft().concat([b.getAttribute('data-so-id') || '']).slice(-80))); render(); renderTalk(); }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && SOFF.open) sendOffShut(); });
   /* who a reply by email goes to on a card whose newest message is an email (ITEMS.md `reply`), or null */
   function replyOf(it) {
     var r = it && it !== COMPOSE && it.reply;
@@ -2980,14 +3134,16 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   }
   function renderWrite() {
     var el = $('writebar'), k = 'compose', a = S.ans[k], o = '';
-    if (!sendCfg()) { setHtml(el, sendOff() ? '<div class="kv">' + h(sendOff()) + '</div>' : ''); return; }
+    /* sending switched off is his choice, not a fault: it is said where the send buttons would be (cards, Drafts), never at
+       the top of the page; sending on with no account to send from is said here */
+    if (!sendCfg()) { var on = S.meta && S.meta.send && S.meta.send.on; setHtml(el, on && sendOff() ? '<div class="kv">' + h(sendOff()) + '</div>' : ''); return; }
     if (S.panel[k] === 'write' || S.panel[k] === 'review') o += writerHtml(COMPOSE);
     if (isSend(a)) o += '<div class="kv rec-note"><b>' + h(saidOf(a)) + ':</b> ' + sendNote(a) + '</div>';
     if (S.err[k]) o += '<div class="err" role="alert">' + h(S.err[k]) + '</div>';
     setHtml(el, o ? '<div class="host" data-key="compose">' + o + '</div>' : '');
   }
   /* the Settings button sits on the title line, left of the date and time (the time is kept current each minute) */
-  var TITLE_ID = {about: 'ab-h', held: 'hd-h', decide: 'dec-h', small: 'sm-h', tracked: 'tr-h', fyi: 'fy-h', someday: 'sd-h', today: 'td-h', handled: 'hf-h', saidso: 'ss-h', changes: 'ch-h', mail: 'ml-h', texts: 'tx-h', calendar: 'cl-h', chat: 'tk-h', feed: 'fd-h'};
+  var TITLE_ID = {about: 'ab-h', held: 'hd-h', decide: 'dec-h', small: 'sm-h', tracked: 'tr-h', fyi: 'fy-h', someday: 'sd-h', today: 'td-h', handled: 'hf-h', saidso: 'ss-h', changes: 'ch-h', mail: 'ml-h', texts: 'tx-h', calendar: 'cl-h', contacts: 'ct-h', chat: 'tk-h', feed: 'fd-h'};
   function applyTitles() { Object.keys(TITLE_ID).forEach(function (nm) { var e = $(TITLE_ID[nm]); if (e) e.textContent = secName(nm); }); }
   function renderTop() {
     var b = $('set-btn'), w = $('who'), m = S.meta, d = new Date();
@@ -3068,9 +3224,9 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
      Each kind keeps its own drawing, buttons and fold (the sections it once was); the feed only shows the kinds the filter names,
      in the order Settings (Appearance, Card order) gives, Hidden today always last as the card that opens the held list. */
   var FEED = {f: 'needs'};
-  var FEED_F = [['all', 'All', null], ['needs', 'Needs you', ['decide', 'small']], ['tracked', 'Waiting on others', ['tracked']], ['someday', 'Someday', ['someday']],
+  var FEED_F = [['all', 'All', null], ['needs', 'Needs you', ['decide', 'small']], ['tracked', 'Waiting on others', ['tracked']], ['waiting', 'Waiting', ['waiting']], ['someday', 'Someday', ['someday']],
                 ['fyi', 'FYI', ['fyi']], ['done', 'Done', ['handled', 'saidso']], ['held', 'Hidden', ['held']]];
-  var FEED_GROUPS = [['needs', ['decide', 'small']], ['waiting', ['tracked', 'someday']], ['fyi', ['fyi']], ['done', ['handled', 'saidso']]];
+  var FEED_GROUPS = [['needs', ['decide', 'small']], ['waiting', ['tracked', 'waiting', 'someday']], ['fyi', ['fyi']], ['done', ['handled', 'saidso']]];
   function feedOrder() {
     var st = setts(), o = st && st.page && Array.isArray(st.page.feed_order) ? st.page.feed_order : [], gs = [], out = [];
     o.concat(FEED_GROUPS.map(function (g) { return g[0]; })).forEach(function (k) {
@@ -3102,9 +3258,10 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (fn) { fn.hidden = shown > 0 || f[0] === 'held'; fn.textContent = 'Nothing here right now.'; }
     setHtml(bar, FEED_F.map(function (x) {
       var c = (x[2] || FEED_KINDS).reduce(function (t, k) { return t + n[k]; }, 0);
-      return '<button type="button" data-s="feed-f" data-f="' + x[0] + '" aria-pressed="' + (x[0] === f[0]) + '">' + h(x[1]) + '<span class="c">' + c + '</span></button>';
+      /* each filter's title is the name that kind of card goes by on the page, his own from Settings where he gave one (spec 5.1) */
+      var nm = x[2] && typeof secTitle === 'function' ? secTitle(x[2][0]) : '';
+      return '<button type="button" data-s="feed-f" data-f="' + x[0] + '" aria-pressed="' + (x[0] === f[0]) + '">' + h(nm || x[1]) + '<span class="c">' + c + '</span></button>';
     }).join(''));
-    var need = n.decide + n.small, hn = $('n-feed'); if (hn) hn.textContent = need ? need + ' need you' : '';
   }
   /* ---------- Drafts: Ready to send, inside Email; its header says how many wait and opens them ---------- */
   var RDO = {open: false, was: 0};
@@ -3143,7 +3300,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
           var bad = sendable.map(function (it) { var pr = wProblem(it.key, it); return pr ? [it, pr] : null; }).filter(Boolean);
           o += '<div class="rd-all" data-grp="' + h(g) + '"><b>Send all ' + sendable.length + '? This is what will go out:</b><ol>' + sendable.map(function (it) { var pp = wPayload(it.key, it); return '<li>From ' + h(pp.account) + ' to ' + h(pp.to.concat(pp.cc, pp.bcc).join(', ')) + (pp.attach.length ? ', with ' + h(pp.attach.join(', ')) : '') + ': ' + h(pp.subject) + '</li>'; }).join('') + '</ol>' +
             (bad.length ? '<div class="err" role="alert">' + bad.map(function (x) { return h(x[0].title || 'An email') + ': ' + h(x[1]); }).join('<br>') + ' Use Edit on it first.</div>' : '') +
-            '<div class="acts"><button class="btn primary" type="button" data-a="rd-all-go" data-grp="' + h(g) + '"' + (bad.length ? ' disabled' : '') + '>Yes, send all ' + sendable.length + '</button><button class="btn" type="button" data-a="rd-all-no" data-grp="' + h(g) + '">Back</button></div></div>';
+            '<div class="acts"><button class="btn primary" type="button" data-a="rd-all-go" data-grp="' + h(g) + '"' + (bad.length ? ' disabled' : '') + '>Send them</button><button class="btn" type="button" data-a="rd-all-no" data-grp="' + h(g) + '">Don\'t send</button></div></div>';
         } else o += '<div class="acts"><button class="btn primary" type="button" data-a="rd-all-ask" data-grp="' + h(g) + '">Send all ' + sendable.length + '</button><span class="wnote">You see what it will send before it goes.</span></div>';
       }
       if (ga) o += '<div class="kv rec-note"><b>Send all:</b> ' + (ga.status === 'working' ? '<b class="working">Sending</b>' : ga.status === 'done' || ga.status === 'failed' ? '<b class="outcome' + (ga.status === 'failed' ? ' bad' : '') + '">' + h(ga.outcome || 'Done') + '</b>' : S.listening === false ? 'This page can\'t reach your computer, so these won\'t go out. Press Send all again when it\'s back.' : 'Waiting for your computer to send them.') + '</div>';
@@ -3167,7 +3324,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   function rdClick(a, b) {
     var g = b.getAttribute('data-grp');
     if (a === 'rd-all-ask') { S.rdAll[g] = true; render(); return true; }
-    if (a === 'rd-all-no') { delete S.rdAll[g]; render(); return true; }
+    if (a === 'rd-all-no') { delete S.rdAll[g]; render(); toast('Nothing was sent. The emails are still here.', ''); return true; }
     if (a === 'rd-all-go') {
       if (S.listening === false) { toast('This page can\'t reach your computer right now, so these wouldn\'t go out. Press Send all again when it\'s back.', ''); return true; }
       if (rdAllBusy(g)) return true;                                           /* one press counts once */
@@ -3175,7 +3332,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       delete S.rdAll[g];
       cs.forEach(function (it) { var pp = wPayload(it.key, it); emails.push({item: it.id, account: pp.account, to: pp.to, cc: pp.cc, bcc: pp.bcc, subject: pp.subject, body: pp.body, type: pp.type, source: pp.source, files: pp.files, attach: pp.attach, shown: pp.shown}); });
       if (!emails.length) { render(); return true; }
-      chgSend('ready-all:' + g + ':' + Date.now(), JSON.stringify({send_all: {batch: g, emails: emails}}), 'Send all', 'Sending ' + emails.length + ' emails');
+      chgSend('ready-all:' + g + ':' + Date.now(), JSON.stringify({send_all: {batch: g, emails: emails, confirmed: true}}), 'Send all', 'Sending ' + emails.length + ' emails');
       render(); toast('Sending ' + plural(emails.length, 'email') + '.', ''); return true;
     }
     return false;
@@ -3316,6 +3473,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     return true;
   }
   function mailDraftPress(id, type) {
+    if (sendIsOff()) { sendOffAsk(); return false; }
     var m = S.mail, key = 'mail-draft:' + (id == null ? 'new' : id) + ':' + Date.now();
     if (!chgSend(key, JSON.stringify({mail_draft: {message: id == null ? null : id, type: type}}), 'Start a draft', 'In Drafts, in Email')) return false;
     m.out[id == null ? 'new' : id] = key; m.draftKey = key;
@@ -3469,7 +3627,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     m.rows.forEach(function (r) { if (m.sel[r.id] && accts.indexOf(r.account) < 0) accts.push(r.account); });
     var ok = function (x) { return accts.every(function (a) { return mailCan(a)[x] !== false; }); }, b = function (act, w) { return '<button class="btn" type="button" data-a="mail-bulk" data-act="' + act + '">' + w + '</button>'; };
     var o = '<div class="mail-bulk" role="group" aria-label="Selected mail"><b>' + ids.length + ' selected</b><div class="acts">' +
-      '<button class="btn" type="button" data-a="mail-card" data-id="bulk" title="Make a card from the selected emails">Card</button>' +
+      (cardBtnOn() ? '<button class="btn" type="button" data-a="mail-card" data-id="bulk" title="Make a card from the selected emails">Card</button>' : '') +
       (ok('archive') ? b('archive', 'Archive') : '') + (ok('trash') ? '<button class="btn" type="button" data-a="mail-bulk-del-ask">Delete</button>' + b('junk', 'Junk') : '') +
       (mailUnsubSel().length ? '<button class="btn" type="button" data-a="mail-bulk-unsub">Unsubscribe</button>' : '') +
       (ok('read') ? b('read', 'Mark read') + b('unread', 'Mark unread') + '<button class="btn" type="button" data-a="mail-snooze-open" data-id="bulk">Snooze</button>' : '') +
@@ -3518,6 +3676,20 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     render();
     return true;
   }
+  /* Card on one message in Texts or in another channel's part (msg-card): ch is its channel, mid its stored id (Texts) or pid
+     its own id there (a channel's part); the engine finds it, makes the card and teaches as an email's Card press does */
+  function msgCard(b) {
+    if (!cardBtnOn()) return false;
+    var ch = b.getAttribute('data-ch'), mid = b.getAttribute('data-mid'), pid = b.getAttribute('data-pid'), m = mailX();
+    var word = ch === 'sms' ? 'text' : 'message';
+    if (mid) { var c = mailCardOf(mid); if (c) { mailCardShow(c.key, 'That ' + word + ' is already on a card.'); return false; } }
+    var key = 'msg-card:' + Date.now(), rec = {channel: ch};
+    if (mid) rec.messages = [parseInt(mid, 10)]; else rec.provider_ids = [pid];
+    if (!chgSend(key, JSON.stringify({message_card: rec}), 'Card', 'Making a card')) return false;
+    m.cardFor = m.cardFor || {}; m.cardFor[key] = {ids: mid ? [mid] : [], until: 0};
+    toast('Making a card from that ' + word + '.', '');
+    return true;
+  }
   /* the press came back: open the card it made or added to, with the engine's words */
   function mailCardSettle() {
     var m = mailX();
@@ -3529,7 +3701,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       if (!w.until) w.until = Date.now() + 20000;
       var c = null;
       w.ids.some(function (id) { c = mailCardOf(id); return !!c; });
-      if (c || Date.now() > w.until) { delete m.cardFor[key]; if (c) mailCardShow(c.key, a.outcome || ''); else toast(a.outcome || 'Done.', ''); }
+      if (c || !w.ids.length || Date.now() > w.until) { delete m.cardFor[key]; if (c) mailCardShow(c.key, a.outcome || ''); else toast(a.outcome || 'Done.', ''); }
     });
   }
   function mailTreeHtml() {
@@ -3545,7 +3717,8 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       if (!fs.length) fs = [{id: '', path: 'Inbox', unread: ia}];      /* no folders stored for it yet: its inbox is still one press away */
       o += '<div class="mail-acct' + (shut ? ' shut' : '') + '" data-acct="' + h(a.address) + '"><div class="mail-ah">' +
         '<button class="btn mail-grip' + (MG.kb === a.address ? ' lifted' : '') + '" type="button" data-mgrip="' + h(a.address) + '" aria-pressed="' + (MG.kb === a.address) + '" title="Drag to move" aria-label="Move ' + h(a.address) + ': drag it, or press Space to pick it up, use the Up and Down arrow keys, press Space to put it down"></button>' +
-        '<button class="mail-fold head" type="button" data-a="mail-shut" data-acct="' + h(a.address) + '" aria-expanded="' + !shut + '" title="' + (shut ? 'Show' : 'Hide') + ' the folders of ' + h(a.address) + '">' + h(a.address) + (ia ? ' <b>' + ia + '</b>' : '') + '</button></div><ul>';
+        '<button class="mail-fold head" type="button" data-a="mail-shut" data-acct="' + h(a.address) + '" aria-expanded="' + !shut + '" title="' + (shut ? 'Show' : 'Hide') + ' the folders of ' + h(a.address) + '">' + h(a.address) + (ia ? ' <b>' + ia + '</b>' : '') + '</button></div>' +
+        (shut ? '' : '<button type="button" class="fold-line in" aria-expanded="true" aria-label="Hide the folders of ' + h(a.address) + '"></button>') + '<ul>';
       fs.forEach(function (f) {
         var path = String(f.path), n = f.unread != null ? f.unread : f.stored_unread, on = m.account === a.address && (f.id ? m.view === 'folder' && m.folder === f.id : m.view === 'inbox');
         o += '<li class="mail-d' + Math.min(path.split('/').length - 1, 5) + '"><button class="mail-fold' + (on ? ' on' : '') + '" type="button" data-a="mail-folder" data-acct="' + h(a.address) + '" data-fid="' + h(f.id) + '">' + h(path.split('/').pop()) + (n ? ' <b>' + n + '</b>' : '') + '</button></li>';
@@ -3744,7 +3917,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (msg.html) {      /* the email as it was sent, in a frame that may run nothing; pictures from the internet unless Settings says Hide (then on his press) */
       var pics = mailPicsShown() || !!m.pics[msg.id];
       if (msg.remote && !pics) o += '<div class="mail-pics" role="status">Pictures from the internet are hidden. <button class="link" type="button" data-a="mail-pics" data-id="' + id + '">Show pictures</button></div>';
-      o += '<iframe class="mail-html" data-fk="' + id + (pics ? 'p' : '') + '" title="The email as it was sent" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" src="api/mail/body?id=' + mailEnc(msg.id) + (pics ? '&amp;pictures=1' : '') + '"></iframe>';
+      o += '<iframe class="mail-html" data-fk="' + id + (pics ? 'p' : '') + '" title="The email as it was sent" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" src="api/mail/body?id=' + mailEnc(msg.id) + (pics ? '&amp;pictures=1' : '&amp;pictures=0') + '"></iframe>';
     } else o += '<pre class="src-text">' + h(msg.text || '') + '</pre>';
     if ((msg.files || []).length) o += '<div class="kv mail-files"><b>Attachments:</b> ' + msg.files.map(function (f) {
       var fk = attKind(f.name), lab = h(f.name) + (f.size ? ' (' + h(mailSize(f.size)) + ')' : '');
@@ -3756,7 +3929,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       '<button class="btn" type="button" data-a="mail-draft" data-t="reply" data-id="' + id + '">Reply</button>' +
       '<button class="btn" type="button" data-a="mail-draft" data-t="reply_all" data-id="' + id + '">Reply all</button>' +
       '<button class="btn" type="button" data-a="mail-draft" data-t="forward" data-id="' + id + '">Forward</button>' +
-      '<button class="btn" type="button" data-a="mail-card" data-id="' + id + '" title="Make a card from this email">Card</button>' +
+      (cardBtnOn() ? '<button class="btn" type="button" data-a="mail-card" data-id="' + id + '" title="Make a card from this email">Card</button>' : '') +
       (ok('archive') && msg.inbox !== false ? '<button class="btn" type="button" data-a="mail-act" data-act="archive" data-id="' + id + '">Archive</button>' : '') +
       (ok('trash') ? '<button class="btn" type="button" data-a="mail-del-ask" data-id="' + id + '">Delete</button>' + (m.view === 'junk' ? '' : '<button class="btn" type="button" data-a="mail-act" data-act="junk" data-id="' + id + '">Junk</button>') : '') +
       mailUnsubHtml(msg) +
@@ -3841,6 +4014,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (a === 'mail-new') { mailDraftPress(null, 'new'); return true; }
     if (a === 'mail-draft') { mailDraftPress(id, b.getAttribute('data-t')); return true; }
     if (a === 'mail-act') { mailPress(id, b.getAttribute('data-act')); return true; }
+    if (a === 'mail-card' && !cardBtnOn()) return true;
     if (a === 'mail-card') { if (id === 'bulk') { mailCard(mailSelIds().map(mailId), true); m.sel = {}; render(); } else mailCard([id], false); return true; }
     if (a === 'mail-undo') { mailUndo(b.getAttribute('data-key')); return true; }
     if (a === 'mail-unsub') { mailUnsubPress(id, b.getAttribute('data-via') || 'auto'); return true; }
@@ -3958,7 +4132,8 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     });
     list.forEach(function (m) {
       if (m.gap && m.d) out.push({k: 'd' + m.k, cls: 'cp-day', html: h(cpDay(m.d))});
-      out.push({k: m.k, cls: 'cp-m ' + (m.mine ? 'out' : 'in') + (m.first ? ' first' : '') + (m.last ? ' last' : '') + (m.cls ? ' ' + m.cls : ''), html: build(m), n: m.n !== false});
+      out.push({k: m.k, cls: 'cp-m ' + (m.mine ? 'out' : 'in') + (m.first ? ' first' : '') + (m.last ? ' last' : '') + (m.cls ? ' ' + m.cls : ''), html: build(m), n: m.n !== false,
+                card: m.card || {pid: m.k}});
     });
     return out;
   }
@@ -4028,8 +4203,18 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   }
   /* items: [{k: key, html, cls, n: counts as a message for the tag}], oldest first. o.reset: a different conversation, start over;
      o.bottom: go to the newest; otherwise the view holds still unless he is already at the bottom. */
+  /* every message drawn here has the Card button (while it is on in Settings): Texts names its stored id, a channel's part
+     (a mod) has its own channel (mods.py page_parts "channel", else the part's id) and the item's k as its provider id */
+  function cpChannel(id) { var p = modParts().filter(function (x) { return x.id === id; })[0]; return p ? (p.channel || p.id) : ''; }
+  function cpCardHtml(p, it) {
+    var c = it.card;
+    if (!c || !/(^| )cp-m( |$)/.test(it.cls || '') || / pend( |$)/.test(it.cls || '')) return it.html;
+    var ch = c.ch || cpChannel(p.id);
+    return it.html + cardBtn(ch, c.mid != null ? null : c.pid, c.mid != null ? c.mid : null);
+  }
   function cpSync(p, ol, sc, items, o) {
     o = o || {};
+    items = items.map(function (it) { return it.card ? {k: it.k, cls: it.cls, n: it.n, html: cpCardHtml(p, it)} : it; });
     var kids = ol.children, i, li, have = {}, pageY = window.pageYOffset, atB = cpAtBottom(sc), anchor = null,
         prevLast = kids.length ? kids[kids.length - 1].getAttribute('data-k') : null, act = document.activeElement;
     if (o.reset) { ol.innerHTML = ''; prevLast = null; }
@@ -4122,7 +4307,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     lib: {h: h, hc: hc, $: $, setHtml: setHtml, render: function () { render(); }, toast: toast, info: infoBtn, fmtDT: fmtDT, fmtT: fmtT, fmtD: fmtD, D: D,
           json: mailJson, enc: mailEnc, csrf: mailCsrf, hiddenSec: hiddenSec, state: function () { return S; },
           cpMake: cpMake, cpSet: cpSet, cpList: cpList, cpHead: cpHead, cpSync: cpSync, cpAlt: cpAlt, cpRow: cpRow, cpPins: cpPins, cpRel: cpRel,
-          cpItems: cpItems, cpAvatar: cpAvatar, cpSend: function () { return CP_SEND; }, cpOwn: function (id, o) { CP_OWN[id] = o; }}
+          cpItems: cpItems, cpAvatar: cpAvatar, cardBtn: function (ch, pid) { return cardBtn(ch, pid, null); }, cpSend: function () { return CP_SEND; }, cpOwn: function (id, o) { CP_OWN[id] = o; }}
   };
 
   /* ---------- Texts: the owner's texts, read and answered here ----------
@@ -4353,7 +4538,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   function txItems() {
     var th = S.tx.thread;
     if (!th || th.id !== S.tx.shown) return [];
-    var list = th.messages.map(function (m) { return {k: 'm' + m.id, d: D(m.ts), who: m.out ? 'me' : (m.who || 'them'), mine: !!m.out, src: m}; });
+    var list = th.messages.map(function (m) { return {k: 'm' + m.id, d: D(m.ts), who: m.out ? 'me' : (m.who || 'them'), mine: !!m.out, src: m, card: {ch: 'sms', mid: m.id}}; });
     var out = cpItems(list, txBuild);
     (th.sends || []).forEach(function (x) {
       out.push({k: 's' + x.id, cls: 'cp-m out first last pend ' + x.status, html: txSendBuild({src: x}), n: false});
@@ -4431,13 +4616,19 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     return false;
   }
   /* The Google Messages line of the Errors block is asked of this computer every half minute, so it clears as soon as the tab's beats arrive. */
+  /* Until the first answer (or a page served where this computer can't be asked), the Errors block holds the published
+     Google Messages lines back, so the count never shows them for a moment and then drops them. */
   function gmPoll() {
     if (!S.db || document.hidden) return;
     txJson('api/texts/status').then(function (j) {
-      if (j && j.ok) { var was = S.gmNow; S.gmNow = String(j.problem || ''); if (was !== S.gmNow) render(); }
-    }, function () {});
+      var was = S.gmNow, asked = S.gmAsked;
+      S.gmAsked = true;
+      if (j && j.ok) S.gmNow = String(j.problem || '');
+      if (was !== S.gmNow || !asked) render();
+    }, function () { if (!S.gmAsked) { S.gmAsked = true; render(); } });
   }
-  setInterval(gmPoll, 30000); setTimeout(gmPoll, 3000);
+  setInterval(gmPoll, 30000);
+  document.addEventListener('visibilitychange', function () { if (!S.gmAsked) gmPoll(); });
   /* kept fresh while the part is shown: a thread with a send waiting every few seconds, otherwise the open conversation about every
      fifteen seconds and the list about every half minute. What he is reading does not move. */
   setInterval(function () {
@@ -4475,7 +4666,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     }
     var cut = talkCleared(), vis = turns.filter(function (t) { return cut.indexOf(turnKey(t)) < 0; });
     var start = !vis.length ? 0 : vis[vis.length - 1].who === 'assistant' && vis.length > 1 && vis[vis.length - 2].who === 'you' ? vis.length - 2 : vis.length - 1;
-    var li = function (t) { return '<li class="' + (t.who === 'you' ? 'me' : 'it') + '">' + (t.card && t.card.title ? '<span class="on-card">On the card "' + h(t.card.title) + '": </span>' : '') + (t.desktop ? '<span class="on-card">In the Claude app: </span>' : '') + (t.who === 'you' ? h(t.text) : hc(t.text)) + (t.source ? '<span class="src">Source: ' + h(t.source) + '</span>' : '') + chgUndoHere(t) + scanHtml(t.scan) + '</li>'; };
+    var li = function (t) { return '<li class="' + (t.who === 'you' ? 'me' : 'it') + '">' + (t.card && t.card.title ? '<span class="on-card">On the card "' + h(t.card.title) + '": </span>' : '') + (t.desktop ? '<span class="on-card">In the Claude app: </span>' : '') + (t.who === 'you' ? h(t.text) : hc(t.text)) + (t.source ? '<span class="src">Source: ' + h(t.source) + '</span>' : '') + chgUndoHere(t) + scanHtml(t.scan) + (t.send_offer && t.who !== 'you' ? sendOfferHtml('t:' + turnKey(t)) : '') + '</li>'; };
     var last = vis.slice(start), early = vis.slice(0, start), tools = '', phone = window.innerWidth <= 520;
     /* on a phone the newest exchange folds to one line, "Last talk", and stays shut until a reply is pending or he opens it */
     if (phone && !p && !talk.err && last.length) tools += '<details class="more" data-d="talk-last"' + (S.open['talk-last'] ? ' open' : '') + '><summary>Last talk</summary><div class="inside"><ol class="talk-log">' + last.map(li).join('') + '</ol></div></details>';
@@ -4539,7 +4730,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   }
   /* Put new content in a section. Nothing is touched when nothing changed. A card in use is left
      exactly as it is; the cards around it are brought up to date one by one. */
-  /* "How your page works": the manual the page server serves at /manual (only when the data says it is there) */
+  /* Assistant Manual: the manual the page server serves at /manual (only when the data says it is there) */
   /* "Add to your phone's home screen": the browser's own install prompt where it offers one, else the steps for that phone */
   var HOME = {prompt: null, shown: false};
   window.addEventListener('beforeinstallprompt', function (ev) { ev.preventDefault(); HOME.prompt = ev; if (S.panel && S.panel.settings) render(); });
@@ -4734,7 +4925,45 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     return sPart('rulebook', 'Rule book', '<p class="say">Your answers on cards, beside what I did. Open a group to review it.</p>' + o +
       (d.more ? '<p class="say">' + (d.more === 1 ? '1 older entry' : d.more + ' older entries') + ' not shown here.</p>' : '') + freshLine(), d.explain);
   }
-  /* Settings, Contacts (contacts_book.py): everyone he wrote to or heard from, one-time senders included, and his address books;
+  /* Settings, Your rules (lesson_rules.py): every rule learned from his answers, as a sentence, with its weight, its strength
+     in plain words ("confirmed 4 times, contradicted once") and what I do with it; Edit changes its words, Delete removes it
+     (asked first). Each is one press sent at once, its outcome held here until the next update brings the list. */
+  var LR = {did: {}, edit: '', text: '', del: ''};
+  function lrItem(r) {
+    var x = LR.did[r.id], got = x && S.ans[x.key], said = got ? (got.outcome || got.result || (got.status === 'failed' ? 'That did not go through.' : '')) : '';
+    if (x && x.op === 'delete' && got && got.status === 'done' && !/^Not done/.test(said)) return '';
+    var o = '<li><span class="t">' + hc(r.rule) + '</span>' +
+      '<span class="src">' + (r.retired ? 'Retired. ' : '') + (r.book ? h(r.book) + ' rule. ' : '') + 'Weight ' + h(String(r.weight)) + ': ' + h(r.strength) + '.' +
+      (r.last_used ? ' Last used ' + h(fmtD(D(r.last_used))) + '.' : '') + ' ' + h(r.use) + '</span>' +
+      (r.narrower ? '<span class="src">A narrower case of: ' + hc(r.narrower) + '</span>' : '');
+    if (x && got && got.status !== 'done' && got.status !== 'failed') return o + '<span class="said">Saving</span></li>';
+    if (said) o += '<span class="said' + (/^Not done/.test(said) || got.status === 'failed' ? ' bad' : '') + '">' + h(said) + '</span>';
+    if (LR.edit === r.id) return o + '<div class="set-line wraps"><textarea class="nm" rows="2" maxlength="300" aria-label="The rule, in your words" data-lrf="1">' + h(LR.text) + '</textarea></div>' +
+      '<div class="acts"><button class="btn primary" type="button" data-s="lr-save" data-r="' + h(r.id) + '">Save</button><button class="btn" type="button" data-s="lr-cancel">Cancel</button></div></li>';
+    if (LR.del === r.id) return o + '<p class="say">Delete this rule? I stop using it at once.</p><div class="acts"><button class="btn primary" type="button" data-s="lr-del-go" data-r="' + h(r.id) + '">Yes, delete it</button><button class="btn" type="button" data-s="lr-cancel">No</button></div></li>';
+    return o + '<div class="acts"><button class="btn" type="button" data-s="lr-edit" data-r="' + h(r.id) + '" data-t="' + h(r.rule) + '">Edit</button>' +
+      '<button class="btn" type="button" data-s="lr-del" data-r="' + h(r.id) + '">Delete</button></div></li>';
+  }
+  function lrBlock() {
+    var d = sAll().lesson_rules;
+    if (!d) return '';
+    var rows = (d.rules || []).map(lrItem).join('');
+    return sPart('lessons', 'Your rules', rows ? '<p class="say">What I learned from your answers on cards, strongest first.</p><ul class="rows">' + rows + '</ul>' :
+      '<p class="say">No rules yet. I write one from the reason behind each answer you give on a card.</p>', d.explain);
+  }
+  function lrClick(a, b) {
+    var id = b.getAttribute('data-r');
+    if (a === 'lr-edit') { LR.edit = id; LR.del = ''; LR.text = b.getAttribute('data-t') || ''; render(); return; }
+    if (a === 'lr-del') { LR.del = id; LR.edit = ''; render(); return; }
+    if (a === 'lr-cancel') { LR.edit = ''; LR.del = ''; render(); return; }
+    if (a !== 'lr-save' && a !== 'lr-del-go') return;
+    var op = a === 'lr-save' ? 'edit' : 'delete', body = {op: op, rule: id}, key = 'lesson-rule:' + Date.now();
+    if (op === 'edit') body.text = String(LR.text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!chgSend(key, JSON.stringify({lesson_rule: body}), 'Your rules', op === 'edit' ? 'Saving the rule' : 'Deleting the rule')) return;
+    LR.did[id] = {op: op, key: key}; LR.edit = ''; LR.del = '';
+    render();
+  }
+  /* Contacts, a section of the page (contacts_book.py): everyone he wrote to or heard from, one-time senders included, and his address books;
      each folded, with last in touch and how often, open matters both ways, history, his notes (Save sends them at once) and
      what the assistant learned. A search narrows the list; the newest contacts show first. */
   var CT = {q: '', notes: {}, did: {}, rows: [], total: 0, loaded: false, loading: false, err: '', seq: 0, hosted: false};
@@ -4771,16 +5000,20 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     return '<details class="more" data-d="' + h(k) + '"' + (S.open[k] ? ' open' : '') + '><summary>' + h(p.name) +
       ' <span class="cnt">' + (p.last_in_touch ? h(fmtD(D(p.last_in_touch))) : '') + '</span></summary><div class="inside">' + (S.open[k] ? o : '') + '</div></details>';
   }
-  function ctBlock() {
-    var d = sAll().contacts;
-    if (!d) return '';
-    if (!CT.loaded && !CT.loading && !CT.err && (SET.nav || [])[0] === 'people') setTimeout(function () { ctLoad(false); }, 0);
-    var body = CT.hosted ? '<p class="say">Contacts open on your page at your own computer.</p>' :
-      CT.err ? '<p class="say">' + h(CT.err) + '</p>' : !CT.loaded ? '<p class="say">Loading your contacts.</p>' :
+  function renderContacts() {
+    var el = $('sec-contacts'), box = $('contacts');
+    if (!el || !box) return;
+    el.hidden = hiddenSec('contacts', {});
+    if (el.hidden) return;
+    if (!CT.loaded && !CT.loading && !CT.err) setTimeout(function () { ctLoad(false); }, 0);
+    var nt = $('ct-note'); if (nt) nt.textContent = CT.loaded && !CT.hosted ? plural(CT.total || 0, 'contact') : '';
+    var body = CT.hosted ? '<div class="none">Contacts open on your page at your own computer.</div>' :
+      CT.err ? '<div class="none">' + h(CT.err) + '</div>' : !CT.loaded ? '<div class="none">Loading your contacts.</div>' :
+      !CT.rows.length ? '<div class="none">' + (CT.q ? 'No contact matches that.' : 'No contacts yet. Everyone you write with shows here.') + '</div>' :
       CT.rows.map(ctItem).join('') + (CT.rows.length < CT.total ? '<div class="acts"><button class="btn" type="button" data-s="ct-more"' + (CT.loading ? ' disabled' : '') + '>Show more (' + (CT.total - CT.rows.length) + ' left)</button></div>' : '');
-    return sPart('contacts', 'Contacts', '<p class="say">' + plural(d.count || 0, 'contact') + '. Open one to see its history and your notes.</p>' +
-      '<div class="set-line"><input type="search" class="nm" autocomplete="off" aria-label="Find a contact" placeholder="Find a contact" data-ctq="1" value="' + h(CT.q) + '"></div>' +
-      body, d.explain);
+    var q = $('ct-q');
+    if (!q) { box.innerHTML = '<div class="set-line"><input type="search" id="ct-q" class="nm" autocomplete="off" aria-label="Find a contact" placeholder="Find a contact" data-ctq="1" value="' + h(CT.q) + '"></div><div id="ct-list"></div>'; }
+    setHtml($('ct-list'), body);
   }
   function ctClick(a, b) {
     if (a === 'ct-more') { ctLoad(true); render(); return; }
@@ -4790,14 +5023,15 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     CT.did[pid] = key;
     render();
   }
-  /* Start fresh (start_fresh.py): asks first; only Yes sends the press, carrying the confirm the engine checks for. Nothing is
-     deleted by this page; the computer deletes his own rules and lists and says what it did. */
+  /* Start fresh (start_fresh.py): asks first; only Yes sends the press, carrying the confirm the engine checks for. The
+     computer puts his personal rules and lists aside (the core rules stay) and says what it did; Bring back sends the press
+     that puts them back. */
   var FRESH = {ask: false};
   function freshLine() {
-    var a = S.ans && S.ans['start-fresh'], o = '<p class="say"><b>Start fresh</b> Deletes your own rules and lists, so I learn them again from your cards.</p>';
-    if (FRESH.ask) o += '<p class="say">This deletes your own rules and lists. The built-in rules, the rule book and your cards stay. Continue?</p>' +
+    var a = S.ans && S.ans['start-fresh'], o = '<p class="say"><b>Start fresh</b> Puts your personal rules and lists aside, so I work as I would for someone new and learn again from your cards. The core rules, about how the system works, stay. Bring back puts them back.</p>';
+    if (FRESH.ask) o += '<p class="say">This puts your personal rules and lists aside, so I work as I would for someone new. The core rules (how the system works, the built-in ones and yours), the rule book and your cards stay. Bring back puts them back any time. Continue?</p>' +
       '<div class="acts"><button class="btn primary" type="button" data-s="fresh-go">Yes, start fresh</button><button class="btn" type="button" data-s="fresh-no">No</button></div>';
-    else o += '<div class="acts"><button class="btn" type="button" data-s="fresh-ask">Start fresh</button></div>';
+    else o += '<div class="acts"><button class="btn" type="button" data-s="fresh-ask">Start fresh</button><button class="btn" type="button" data-s="fresh-back">Bring back</button></div>';
     if (a && a.result) o += '<p class="say">' + h(a.result) + '</p>';
     else if (a && a.status === 'saved') o += '<p class="say">Sent to your computer.</p>';
     return o;
@@ -4837,9 +5071,9 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     return o + '</li>';
   }
   /* The four project tools (project_tools.py): Add or Remove the roadmap or the questions file in one of the owner's projects.
-     Pressing one lists the projects, each with whether the tool is on there. Add asks that project's own Claude session, which
-     sets it up once he says yes there; if no session can be asked, the command to type in the project is shown, with Copy.
-     Remove asks him here first, then turns it off from here (a roadmap's own files are deleted; a questions file is kept). */
+     Pressing one lists the projects, each with whether the tool is on there; then that project's open sessions, and the person
+     chooses exactly which one (a roadmap is suggested for a top session). All four send that session the command, which it
+     runs only once he says yes there; if no session can be asked, the command to type in the project is shown, with Copy. */
   var PT = {pick: '', proj: '', confirm: null, key: {}, err: ''};
   function ptAns(t) { var k = PT.key[t.id]; return k ? S.ans[k] : null; }
   function ptCmd(t) {
@@ -4854,31 +5088,31 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       var miss = /^Not sent/.test(String(said || ''));
       return '<p class="say"><b class="outcome' + (miss || /^Not done/.test(String(said || '')) ? ' bad' : '') + '">' + h(String(said || 'Done').replace(/,? ?(In that project's Claude session, )?type \/assistant:[a-z-]+$/, '')) + '</b></p>' + (miss ? ptCmd(t) : '');
     }
-    return '<p class="say"><b class="working">' + (t.op === 'add' ? 'Asking that project\'s Claude session' : 'Turning it off') + '</b></p>' +
-      (S.listening === false ? '<p class="say">This page can\'t reach your computer, so nothing has been sent yet.</p>' + (t.op === 'add' ? ptCmd(t) : '') : '');
+    return '<p class="say"><b class="working">Asking that project\'s Claude session</b></p>' +
+      (S.listening === false ? '<p class="say">This page can\'t reach your computer, so nothing has been sent yet.</p>' + ptCmd(t) : '');
   }
-  var PT_GUIDE = {roadmap: 'Pick the project\'s top session, the one that oversees the work. A roadmap follows the whole project, including the sessions started from it.',
+  var PT_GUIDE = {roadmap: 'Pick exactly which session. A roadmap is suggested for a higher-level session: the project\'s top session, the one that oversees the work, since a roadmap follows the whole project, including the sessions started from it.',
                   questions: 'Pick the session you\'re talking with. A questions file keeps that one session\'s questions.'};
   function ptSessions(t, pr) {
     var list = pr.sessions || [], o = '<p class="say"><b>' + h(pr.name) + '</b> <button class="btn quiet" type="button" data-s="pt-back">Choose another project</button></p>' +
       '<p class="say">' + h(PT_GUIDE[t.tool]) + '</p>';
-    if (!list.length) return o + '<p class="say">No session is open in this project.</p>' + (t.op === 'add' ? ptCmd(t) : '');
+    if (!list.length) return o + '<p class="say">No session is open in this project.</p>' + ptCmd(t);
     list.forEach(function (x) {
-      var dead = t.op === 'add' ? (t.tool === 'questions' && x.has) : !x.has, d = D(x.at);
+      var dead = t.tool === 'questions' && (t.op === 'add' ? x.has : !x.has), d = D(x.at);
       o += '<div class="pt-row"><span><b>' + h(x.name) + '</b><br><span class="where">' + (d ? 'Last active ' + h(fmtDT(d)) : 'Last active unknown') +
-        (x.child ? ' &middot; started from another session' : ' &middot; top session') + (x.has ? ' &middot; has the questions file' : '') + '</span></span>' +
+        (x.child ? ' &middot; started from another session' : ' &middot; top session') + (t.tool === 'roadmap' && !x.child ? ' &middot; suggested for a roadmap' : '') + (x.has ? ' &middot; has the questions file' : '') + '</span></span>' +
         '<button class="btn' + (dead ? ' quiet' : '') + '" type="button"' + (dead ? ' disabled' : '') + ' data-s="pt-go" data-t="' + h(t.id) + '" data-f="' + h(pr.folder) + '" data-x="' + h(x.id) + '" aria-label="' +
         (t.op === 'add' ? 'Add to ' : 'Remove from ') + h(x.name) + '">' + (dead ? (t.op === 'add' ? 'Already has it' : 'None here') : t.op === 'add' ? 'Add' : 'Remove') + '</button></div>';
     });
     return o;
   }
   function ptPick(t) {
-    var projs = (S.meta && S.meta.projects) || [], o = '', ask = t.tool === 'roadmap' && t.op === 'remove' ? '' : 'x';
-    if (!projs.length) return '<p class="say">I don\'t know any of your projects yet.</p>' + (t.op === 'add' ? ptCmd(t) : '');
+    var projs = (S.meta && S.meta.projects) || [], o = '', ask = 'x';
+    if (!projs.length) return '<p class="say">I don\'t know any of your projects yet.</p>' + ptCmd(t);
     var chosen = ask && PT.proj ? projs.filter(function (p) { return p.folder === PT.proj; })[0] : null;
     if (chosen) o += ptSessions(t, chosen);
     else {
-      o += '<p class="say"><b>' + (t.op === 'add' ? 'Which project?' : 'Which project, to turn it off?') + '</b></p>';
+      o += '<p class="say"><b>Which project?</b></p>';
       projs.forEach(function (p) {
         var on = !!p[t.tool], dead = t.tool === 'roadmap' ? (t.op === 'add' ? on : !on) : (t.op === 'remove' && !on);
         var label = dead ? 'Already ' + (t.op === 'add' ? 'on' : 'off') : ask ? 'Choose' : 'Remove', what = t.tool === 'roadmap' ? 'roadmap' : 'questions file';
@@ -4886,11 +5120,6 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
           '<button class="btn' + (dead ? ' quiet' : '') + '" type="button"' + (dead ? ' disabled' : '') + ' data-s="' + (ask ? 'pt-proj' : 'pt-go') + '" data-t="' + h(t.id) + '" data-f="' + h(p.folder) + '" aria-label="' +
           (ask ? 'Choose a session in ' : 'Remove ' + what + ' from ') + h(p.name) + '">' + label + '</button></div>';
       });
-    }
-    if (PT.confirm && t.op === 'remove') {
-      var pr = projs.filter(function (p) { return p.folder === PT.confirm.f; })[0], nm = pr ? pr.name : PT.confirm.f;
-      o += '<p class="say" role="alert"><b>' + (t.tool === 'roadmap' ? 'Turn the roadmap off in ' + h(nm) + '? Its page stays as a record.' : 'Turn the questions file off in ' + h(nm) + '? Its file stays as it is.') + '</b></p>' +
-        '<div><button class="btn primary" type="button" data-s="pt-yes" data-t="' + h(t.id) + '">Yes, turn it off</button> <button class="btn" type="button" data-s="pt-no">No</button></div>';
     }
     return o + ptResult(t);
   }
@@ -5064,7 +5293,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     [].forEach.call(document.querySelectorAll('section > .sec-h[data-fold]'), function (x) { if (x.getAttribute('data-fold') === name) hd = x; });
     var pin = $('pinbar'), st = $('stack');
     if (!hd || !hd.offsetParent) return;
-    var want = (pin ? pin.offsetHeight : 0) + (st && !st.hidden ? st.offsetHeight : 0) + 6, top = hd.getBoundingClientRect().top;
+    var want = (pin ? pin.offsetHeight : 0) + (st && !st.hidden && st.firstChild ? st.firstChild.offsetHeight : 0) + 6, top = hd.getBoundingClientRect().top;
     if (top < want - 8) window.scrollBy({top: top - want, behavior: 'smooth'});
   }
   /* one card open at a time (his plan of 11/23): opening a card closes every other, so "this card" in the box is always the open one */
@@ -5116,9 +5345,9 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
      Each connected roadmap is its own module, rm:<key>. With no saved arrangement the page is as it always was. */
   var AREAS = ['top', 'left', 'right', 'bottom'];
   var AREA_NAME = {top: 'Top (full width)', left: 'Left (the wide column)', right: 'Right (the narrow column)', bottom: 'Bottom (full width)'};
-  var DEF_AREA = {top: ['chat', 'about'], left: ['feed', 'roadmaps'], right: ['today'], bottom: ['mail', 'texts', 'calendar']};
+  var DEF_AREA = {top: ['chat', 'about'], left: ['feed', 'roadmaps'], right: ['today'], bottom: ['mail', 'texts', 'calendar', 'contacts']};
   /* the card kinds the Cards feed holds (once each a section of its own); a saved arrangement that names one places Cards there */
-  var FEED_KINDS = ['decide', 'small', 'tracked', 'fyi', 'someday', 'handled', 'saidso', 'held'], NOT_PARTS = ['ready', 'changes'];
+  var FEED_KINDS = ['decide', 'small', 'tracked', 'waiting', 'fyi', 'someday', 'handled', 'saidso', 'held'], NOT_PARTS = ['ready', 'changes'];
   function rmKeys() { return ((S.meta && S.meta.roadmaps) || []).map(function (r) { return 'rm:' + r.key; }); }
   function layoutOf(o) {
     o = o || {};
@@ -5150,7 +5379,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     var L = (S.meta && S.meta.labels) || {};
     if (modTitle(nm)) return modTitle(nm);
     if (/^rm:/.test(nm)) { var r = ((S.meta && S.meta.roadmaps) || []).filter(function (x) { return 'rm:' + x.key === nm; })[0]; return 'Roadmap: ' + (r ? r.name : 'not connected now'); }
-    return {feed: 'Cards', decide: 'Needs you', small: 'Needs you, quick answers', tracked: 'Waiting on others', fyi: 'FYI', someday: 'Someday', roadmaps: 'Roadmaps', ready: 'Drafts', mail: 'Email', texts: 'Texts', calendar: 'Calendar', about: L.about || 'Errors', held: 'Hidden', today: 'Today', handled: 'Done', saidso: 'Done under your approvals', changes: 'Change history', chat: 'Talk to your assistant'}[nm] || nm;
+    return {feed: 'Cards', decide: 'Needs you', small: 'Needs you, quick answers', tracked: 'Waiting on others', waiting: 'Waiting', fyi: 'FYI', someday: 'Someday', roadmaps: 'Roadmaps', ready: 'Drafts', mail: 'Email', texts: 'Texts', calendar: 'Calendar', contacts: 'Contacts', about: L.about || 'Errors', held: 'Hidden', today: 'Today', handled: 'Done', saidso: 'Done under your approvals', changes: 'Change history', chat: 'Talk to your assistant'}[nm] || nm;
   }
   /* A section the owner hid stays hidden unless it holds something marked important. */
   function hiddenSec(nm, impIn) {      /* a card kind is shown by the feed's filter, never switched off as a part */
@@ -5196,10 +5425,10 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   };
   function applyLook() {
     var st = setts(), p = st && st.page, th = p ? p.theme : keepGet('theme'), sz = p ? p.text_size : keepGet('size'), root = document.documentElement;
+    var lk = p ? p.look : keepGet('look');
+    if (!LOOK_FONTS[lk]) { lk = 'glass'; th = 'dark'; }      /* no style chosen yet: the default is Glass, dark */
     if (th === 'light' || th === 'dark') root.setAttribute('data-theme', th); else root.removeAttribute('data-theme');
     if (sz === 'small' || sz === 'large') root.setAttribute('data-size', sz); else root.removeAttribute('data-size');
-    var lk = p ? p.look : keepGet('look');
-    if (!LOOK_FONTS[lk]) { lk = 'glass'; th = 'dark'; }
     {
       root.setAttribute('data-look', lk);
       if (!document.querySelector('link[data-look-fonts="' + lk + '"]')) {
@@ -5530,9 +5759,8 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   function sGroup(g, title, inside) { SET.parts[g] = {title: title, inner: inside}; return ''; }
   var SET_TREE = [
     {id: 'me', label: 'General', say: 'Profile, appearance, calendar and sign-in.', parts: ['you', 'page', 'calendar', 'signin']},
-    {id: 'people', label: 'Contacts', say: 'Everyone you write with, your address books, and what the assistant learned about them.', parts: ['contacts']},
     {id: 'in', label: 'Inbox', say: 'Sources, filters, notifications and mail.', parts: ['watch', 'filter', 'alerts', 'maildevice', 'mailrules']},
-    {id: 'do', label: 'Automation', say: 'Approvals, writing style, the weekly review, the rule book and learning levels.', parts: ['acting', 'voice', 'review', 'rulebook', 'learning']},
+    {id: 'do', label: 'Automation', say: 'Approvals, writing style, the weekly review, your rules, the rule book and learning levels.', parts: ['acting', 'voice', 'review', 'lessons', 'rulebook', 'learning']},
     {id: 'cost', label: 'AI and usage', say: 'AI model and daily limit.', parts: ['thinking']},
     {id: 'tools', label: 'Tools', say: 'Guided setups, project tools, commands and change history.', parts: ['tools', 'changes']}
   ];
@@ -5889,7 +6117,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (!S.panel.settings) { el.hidden = true; return; }
     el.hidden = false;
     SET.parts = {};
-    var top = '<div class="set-top"><h2>Settings' + (st && st.version ? ' <small class="set-ver">Version ' + h(st.version) + '</small>' : '') + '</h2><div class="set-acts"><button class="btn primary" type="button" data-s="save-all"' + (SET.pending ? ' disabled' : '') + '>Save</button><button class="btn" type="button" data-s="discard-all">Back</button>' + manualLink() + '</div></div>' + (SET.top ? sSaid(SET.top) : '') + toolsBlock() + mailDeviceBlock() + mailRulesBlock() + rbBlock() + ctBlock() + sPart('changes', 'Change history', ($('changes') && $('changes').innerHTML) || '<p class="say">No changes to your assistant yet.</p>');
+    var top = '<div class="set-top"><h2>Settings' + (st && st.version ? ' <small class="set-ver">Version ' + h(st.version) + '</small>' : '') + '</h2><div class="set-acts"><button class="btn primary" type="button" data-s="save-all"' + (SET.pending ? ' disabled' : '') + '>Save</button><button class="btn" type="button" data-s="discard-all">Back</button>' + manualLink() + '</div></div>' + (SET.top ? sSaid(SET.top) : '') + toolsBlock() + mailDeviceBlock() + mailRulesBlock() + lrBlock() + rbBlock() + sPart('changes', 'Change history', ($('changes') && $('changes').innerHTML) || '<p class="say">No changes to your assistant yet.</p>');
     if (!st) { setHtml(el, top + '<div class="none">' + (S.meta ? 'Settings reach this page with my next update, within a few minutes.' : 'Settings show here once my data has reached this page.') + '</div>' + sNav() + infoPop()); return; }
     var a = S.ans && S.ans.settings, p = SET.pending;
     if (p && a && a.at === p.at && (a.status === 'done' || a.status === 'failed')) {
@@ -6103,10 +6331,6 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       return;
     }
     if (a === 'rd-open') { RDO.open = !RDO.open; render(); if (RDO.open && $('sec-ready')) $('sec-ready').scrollIntoView({block: 'nearest'}); return; }
-    if (a === 'cal-set') {       /* the Choose calendars / Settings links: Settings at its Calendar part, by the breadcrumb */
-      if (!S.panel.settings) { S.panel.settings = 'open'; SET.backTo = window.pageYOffset; setsShut(); }
-      keepDrafts(); acting = 'compose'; render(); setGo('calendar'); render(); window.scrollTo(0, 0); return;
-    }
     if (a === 'set-nav') { var to = b.getAttribute('data-to') || ''; SET.nav = to ? to.split('/') : []; render(); window.scrollTo(0, 0); return; }
     if (a === 'cmd-show') { SET.cmd = b.getAttribute('data-c') || ''; render(); var cb = document.querySelector('.cmd-box [data-s="cmd-copy"]'); if (cb) cb.focus(); return; }
     if (a === 'cmd-close') { if (b.classList.contains('cmd-pop') && e.target !== b) return; SET.cmd = ''; render(); return; }
@@ -6130,7 +6354,6 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       var pt = ((S.meta && S.meta.ptools) || []).filter(function (x) { return x.id === b.getAttribute('data-t'); })[0];
       if (!pt || b.disabled) return;
       var pf = a === 'pt-go' ? b.getAttribute('data-f') : PT.confirm && PT.confirm.f, px = a === 'pt-go' ? b.getAttribute('data-x') : PT.confirm && PT.confirm.x;
-      if (pt.op === 'remove' && a === 'pt-go') { PT.confirm = {f: pf, x: px}; render(); return; }      /* he is asked first; nothing is sent yet */
       if (pf) ptSend(pt, pf, px);
       return;
     }
@@ -6144,6 +6367,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     }
     if (a.indexOf('mr-') === 0) { mrClick(a, b); return; }
     if (a.indexOf('rb-') === 0) { rbClick(a, b); return; }
+    if (a.indexOf('lr-') === 0) { lrClick(a, b); return; }
     if (a.indexOf('ct-') === 0) { ctClick(a, b); return; }
     if (a === 'reb-ask') { REB.ask = true; render(); return; }
     if (a === 'rld-ask') { RLD.ask = true; render(); return; }
@@ -6155,9 +6379,10 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     }
     if (a === 'fresh-ask') { FRESH.ask = true; render(); return; }
     if (a === 'fresh-no') { FRESH.ask = false; render(); return; }
-    if (a === 'fresh-go') {
+    if (a === 'fresh-go' || a === 'fresh-back') {
+      var back = a === 'fresh-back';
       FRESH.ask = false;
-      if (S.db) S.db.setAnswer('start-fresh', {id: 'start-fresh', action: 'answer', label: 'Start fresh', text: JSON.stringify({start_fresh: 'confirmed'}), at: isoLocal(new Date()), device: device, sent: false, status: 'saved', result: ''}).then(function () { render(); }, function () { render(); });
+      if (S.db) S.db.setAnswer('start-fresh', {id: 'start-fresh', action: 'answer', label: back ? 'Bring back' : 'Start fresh', text: JSON.stringify({start_fresh: back ? 'bring_back' : 'confirmed'}), at: isoLocal(new Date()), device: device, sent: false, status: 'saved', result: ''}).then(function () { render(); }, function () { render(); });
       render(); return;
     }
     if (a === 'reb-no') { REB.ask = false; render(); return; }
@@ -6251,7 +6476,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (limit) add('warn', 'I\'ve reached today\'s limit on AI use' + (st && st.thinking && st.thinking.daily_limit ? ' (' + st.thinking.runs_today + ' of ' + st.thinking.daily_limit + ')' : '') + '. I read nothing new until midnight, so cards wait. An answer you type is saved, and I read it first tomorrow. The limit is in Settings, under AI and usage.');
     ((ab && ab.problems) || m.problems || []).forEach(function (p) {
       var tx = clk(p && typeof p === 'object' ? p.text : p);
-      if (S.gmNow != null && /^Google Messages/.test(tx)) return;        /* that line is only as new as the last check; the live one below replaces it */
+      if ((S.gmNow != null || !S.gmAsked) && /^Google Messages/.test(tx)) return;        /* only as new as the last check: the live one below replaces it, and none shows before it is asked */
       add('warn', tx);
     });
     if (S.gmNow) add('warn', S.gmNow);
@@ -6279,7 +6504,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     renderStrips();
     var act = document.activeElement, actId = act && act.id, selS = null, selE = null;
     if (act && act.tagName === 'TEXTAREA') { selS = act.selectionStart; selE = act.selectionEnd; }
-    var all = S.items, by = {decide: [], words: [], task: [], small: [], tracked: [], motion: [], fyi: [], someday: [], done: [], closed: [], 'new': [], answered: []};
+    var all = S.items, by = {decide: [], words: [], task: [], small: [], tracked: [], motion: [], waiting: [], fyi: [], someday: [], done: [], closed: [], 'new': [], answered: []};
     var shown = 0, total = 0, ages = {a0: 0, a1: 0, a2: 0, a3: 0}, newN = 0, imp = 0, due = 0, openN = {}, impIn = {};
     all.forEach(function (it) {
       /* An item he answered here stays in one place from the press until the answer is cleared, whatever state the engine
@@ -6289,14 +6514,19 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       if (it.old_cards && s !== 'done' && !oldRows(it).length && Object.keys(S.oldDone[it.key] || {}).length) return;      /* every row answered: the asking card is finished */
       var gone = s !== 'done' && s !== 'someday' && away(it, a), open = isOpenSect(s) && (!a || back);
       if (s === 'done' && a && ((a.action === 'done' && a.label === 'Put away') || isLater(a))) return;      /* put away: off the page at once */
+      /* Drop is not Done (spec 4.9): a dropped card is out of consideration, off the page and never counted as done, until
+         something new on the matter brings it back */
+      if ((s === 'done' && it.status === 'Dropped') || (a && !back && a.status !== 'failed' && pressName(a) === 'drop')) return;
       total++;
       if (isNew(it)) newN++;
-      if (open) { ages[bucket(it)]++; if (!isR) openN[s] = (openN[s] || 0) + 1; if (it.importance) imp++; if (it.due_date && it.due_date <= today()) due++; }
-      if (it.importance && (open || s === 'fyi')) impIn[SEC_OF[s] || 'decide'] = 1;
+      if (open) { ages[bucket(it)]++; if (!isR) openN[s] = (openN[s] || 0) + 1; if (it.importance && !it.stale) imp++; if (it.due_date && it.due_date <= today() && !it.stale) due++; }
+      if (it.importance && !it.stale && (open || s === 'fyi')) impIn[SEC_OF[s] || 'decide'] = 1;
       if (isR) return;                                                 /* in "Ready to send" */
-      if (match(it)) { if (gone && isLater(a)) by.someday.push(it); else if (gone) by.answered.push(it); else if (s === 'done' && closedOnly(it)) by.closed.push(it); else by[s].push(it); shown++; }
+      /* three kinds of waiting (spec 5.2): Waiting on others (someone else has the next move), Waiting (snoozed, back on its
+         day) and Someday (no date) */
+      if (match(it)) { if (gone && isLater(a)) (onShelf(a) || a.until === 'someday' ? by.someday : by.waiting).push(it); else if (gone) by.answered.push(it); else if (s === 'done' && closedOnly(it)) by.closed.push(it); else by[s].push(it); shown++; }
     });
-    ['small', 'tracked', 'motion', 'fyi', 'someday', 'answered', 'closed', 'done'].forEach(function (k) { by[k] = sortList(by[k]); });
+    ['small', 'tracked', 'motion', 'waiting', 'fyi', 'someday', 'answered', 'closed', 'done'].forEach(function (k) { by[k] = sortList(by[k]); });
     /* "Yours to decide" is ONE list in the engine's rank order; the line names the first card of that list, so both always agree */
     var byS = {}, secOf = function (it) { return byS[it.key] || 'decide'; };
     ['decide', 'words', 'task', 'new'].forEach(function (k) { by[k].forEach(function (it) { byS[it.key] = k; }); });
@@ -6313,6 +6543,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     ['decide', 'tracked', 'today', 'handled'].forEach(function (nm) { $('sec-' + nm).hidden = hiddenSec(nm, impIn); });
     $('sec-fyi').hidden = !by.fyi.length || hiddenSec('fyi', impIn);
     $('sec-someday').hidden = !by.someday.length || hiddenSec('someday', impIn);
+    $('sec-waiting').hidden = !by.waiting.length;
     S.impIn = impIn;
     placeSections();
     renderTop();
@@ -6348,12 +6579,14 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     $('n-fyi').textContent = by.fyi.length ? String(by.fyi.length) : '';
     setHtml($('someday'), by.someday.length ? listHtml(by.someday.map(function (it) { return [it, 'someday']; }), 'someday') : '');
     $('n-someday').textContent = by.someday.length ? String(by.someday.length) : '';
+    setHtml($('waiting'), by.waiting.length ? listHtml(by.waiting.map(function (it) { return [it, 'someday']; }), 'waiting') : '');
+    $('n-waiting').textContent = by.waiting.length ? String(by.waiting.length) : '';
 
     var hf = handledHtml(by);
     setHtml($('handled'), hf || '<div class="none">' + (emptyWord || (m ? 'Nothing is done yet.' : 'What you answered and what is done will show here.')) + '</div>');
     $('n-handled').textContent = !m ? '' : shut('handled') ? howMany(by.answered.length + by.closed.length + by.done.length) : String(by.answered.length);
 
-    renderToday(); renderRoadmaps(); renderHeld(); renderSaidSo(); renderChanges(); renderReady(); renderMail(); renderTexts(); renderCal(); renderFeed(); modLoad(); modEach(function (p) { if (p.render) p.render(); }); renderFoot(); fillBy(); renderSettings();
+    renderToday(); renderRoadmaps(); renderHeld(); renderSaidSo(); renderChanges(); renderReady(); renderMail(); renderTexts(); renderCal(); renderContacts(); renderFeed(); modLoad(); modEach(function (p) { if (p.render) p.render(); }); renderFoot(); fillBy(); renderSettings();
     checkThink();
     rmSync();
     acting = null;
@@ -6812,7 +7045,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (isSend(rec)) return 'Sending. The result shows where you pressed Send.';
     if (n === 'done') return 'Marked done.';
     if (n === 'got_it') return 'Got it. This card is closed.';
-    if (n === 'later' || n === 'someday') return rec.until === 'someday' ? 'Snoozed to Someday, under Someday, until you bring it back.' : 'Snoozed until ' + laterWords(p.when, rec.until) + '. It comes back by itself.';
+    if (n === 'later' || n === 'someday') return rec.until === 'someday' ? 'Snoozed to Someday, under Someday, until you bring it back.' : 'Snoozed until ' + laterWords(p.when, rec.until) + ', under Waiting. It comes back by itself.';
     if (n === 'bring_back') return 'Back on your page.';
     if (n === 'junk') return ((it.sender && it.sender.address) || 'This sender') + ' is on your junk list. This card is Done.';
     if (n === 'not_needed') return p.scope === 'sender' ? whoOf(it) + ' is on your ignore list. This card is Done.' : p.scope === 'kind' ? 'Done. I\'m writing a rule for your yes.' : 'Done.';
@@ -7020,21 +7253,22 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     var n = m.held_today != null ? +m.held_today : (hd.today != null ? +hd.today : now.count || 0), old = 0;
     earlier.forEach(function (d) { old += d.count || d.rows.length; });
     var nothing = 'Nothing was hidden today.' + (old ? ' See earlier days.' : '');
-    $('n-held').textContent = n ? n : '';
-    /* in the feed it is one card, the last, that opens the list; the list itself shows under the Hidden filter */
+    var all = n + old;
+    $('n-held').textContent = all ? all : '';
+    /* in the feed it is one card, always the last, that opens every held-back message, today's and earlier days' (spec 5.5);
+       the list itself shows under the Hidden filter */
     var one = FEED.f !== 'held', sec = $('sec-held');
     if (sec) sec.classList.toggle('held-one', one);
     if (one) {
-      setHtml(el, '<article class="card held-card"><span>' + (n ? 'Hidden today: <b>' + n + '</b>.' : 'Nothing was hidden today.') + '</span>' +
-        (n || old ? ' <button class="btn held-see" type="button" data-s="feed-f" data-f="held">' + (n ? 'See them' : 'See earlier days') + '</button>' : '') +
+      setHtml(el, '<article class="card held-card"><span>' + (all ? 'Held back: <b>' + all + '</b>' + (old && n ? ' (' + n + ' today)' : n ? ' today' : '') + '.' : 'Nothing is held back.') + '</span>' +
+        (all ? ' <button class="btn held-see" type="button" data-s="feed-f" data-f="held">See them all</button>' : '') +
         (m.tips && m.tips.hidden ? '<div class="why tip">' + hc(m.tips.hidden) + '</div>' : '') + '</article>');
       return;
     }
     if (!n && !old) { setHtml(el, '<div class="none">' + nothing + '</div>'); return; }
     var inner = (now.rows || []).length ? '<div class="cards">' + now.rows.map(heldRow).join('') + '</div>' + (now.count > now.rows.length ? '<div class="kv">Showing the newest ' + now.rows.length + ' of ' + now.count + '.</div>' : '')
       : '<div class="kv">' + (n ? 'The list has not reached this page yet.' : 'Nothing was hidden today.') + '</div>';
-    if (earlier.length) inner += '<details class="more" data-d="held-earlier"' + (S.open['held-earlier'] ? ' open' : '') + '><summary>Earlier days <span class="cnt">' + old + '</span></summary><div class="inside">' +
-      earlier.map(function (d) { return '<div class="held-day">' + h(fmtD(D(d.date))) + ', ' + (d.count || d.rows.length) + ' hidden</div><div class="cards">' + d.rows.map(heldRow).join('') + '</div>'; }).join('') + '</div></details>';
+    if (earlier.length) inner += earlier.map(function (d) { return '<div class="held-day">' + h(fmtD(D(d.date))) + ', ' + (d.count || d.rows.length) + ' held back</div><div class="cards">' + d.rows.map(heldRow).join('') + '</div>'; }).join('');
     setHtml(el, '<div class="held-in">' + inner + '</div>');
   }
   function gotItAll() {
@@ -7067,6 +7301,8 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   /* A paper, picture or message opened over the page, with Close back to the card (D8). */
   function viewOpen(it, b) {
     var ref = b.getAttribute('data-ref'), msg = b.getAttribute('data-msg'), v = {key: it.key, name: b.getAttribute('data-name') || b.textContent, kind: b.getAttribute('data-kind') || '', ref: ref, from: b};
+    /* a paper is opened as what it is: a PDF as a PDF (with Download), a picture as a picture */
+    if (!v.kind || v.kind === 'file') { var ext = (/\.([a-z0-9]{2,5})$/i.exec(v.name || '') || [])[1]; ext = ext ? ext.toLowerCase() : ''; if (ext === 'pdf') v.kind = 'pdf'; else if (/^(png|jpe?g|gif|webp|bmp|heic)$/.test(ext)) v.kind = 'image'; }
     if (b.getAttribute('data-sample')) v.kind = 'sample';
     else if (msg != null && msg !== '') { v.kind = 'message'; v.msg = +msg; if (v.msg > 0 && S.db && !S.mail.hosted) viewMsg(v); }
     if (viewPop(v)) return;
@@ -7098,6 +7334,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       var sz = 900, wd = Math.min(sz, screen.availWidth || sz), ht = Math.min(sz, screen.availHeight || sz);
       var lf = Math.max(0, Math.round(((screen.availWidth || wd) - wd) / 2)), tp = Math.max(0, Math.round(((screen.availHeight || ht) - ht) / 2));
       var to = outside ? '' : url;
+      if (phone && !outside) return false;      /* on a phone a new tab would take the page's place: the paper opens over the page instead */
       w = phone ? window.open(to, 'assistant-viewer') : window.open(to, 'assistant-viewer', 'popup=yes,width=' + wd + ',height=' + ht + ',left=' + lf + ',top=' + tp);
       if (w && outside) { try { w.opener = null; } catch (e) {} w.location.href = url; }
     } catch (e) { w = null; }
@@ -7135,7 +7372,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     el.hidden = !v;
     if (!v) { el.innerHTML = ''; el._html = ''; return; }
     var it = find(v.key) || {}, local = !!S.db && !S.mail.hosted && S.live !== 'off';
-    o += '<div class="view-bar"><b class="view-name">' + h(v.name || '') + '</b><span class="view-acts">' + ((v.kind === 'pdf' || v.kind === 'image') && v.ref && local ? '<a class="btn" id="view-dl" href="api/mail/file?ref=' + mailEnc(v.ref) + '" download="' + h(v.name) + '" rel="noopener">Download</a>' : '') + (v.back ? '<button class="btn" type="button" data-a="view-back">Back to the email</button>' : '') + '<button class="btn" id="view-close" data-a="view-close">Close</button></span></div><div class="view-body host" data-key="' + h(v.key) + '">';
+    o += '<div class="view-bar"><b class="view-name">' + h(v.name || '') + '</b><span class="view-acts">' + ((v.kind === 'pdf' || v.kind === 'image') && v.ref && !(S.mail && S.mail.hosted) ? '<a class="btn" id="view-dl" href="api/mail/file?ref=' + mailEnc(v.ref) + '" download="' + h(v.name) + '" rel="noopener">Download</a>' : '') + (v.back ? '<button class="btn" type="button" data-a="view-back">Back to the email</button>' : '') + '<button class="btn" id="view-close" data-a="view-close">Close</button></span></div><div class="view-body host" data-key="' + h(v.key) + '">';
     if (v.kind === 'pdf' && v.ref && local) o += '<div class="none view-wait" role="status">Opening...</div><iframe class="view-pdf" title="' + h(v.name) + '" src="api/mail/file?ref=' + mailEnc(v.ref) + '&amp;view=1"></iframe>';
     else if (v.kind === 'image' && v.ref && local) o += '<div class="none view-wait" role="status">Opening...</div><img class="view-img" alt="' + h(v.name) + '" src="api/mail/file?ref=' + mailEnc(v.ref) + '&amp;view=1">';
     else if (v.kind === 'message' && v.msg > 0 && local) o += v.err ? '<div class="err">' + h(v.err) + '</div>' : v.msgs ? v.msgs.map(function (m) { return mailMsgHtml(m, true); }).join('') : '<div class="none" role="status">Opening...</div>';
@@ -7169,6 +7406,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     var fl = e.target.closest('.fold-line');
     if (fl) {
       var fs = fl.parentNode;
+      if (fs.classList.contains('mail-acct')) { mailFoldSet(fs.getAttribute('data-acct'), true); render(); return; }     /* a mailbox's side line shuts its folders */
       if (fs.tagName === 'DETAILS') fs.open = false;
       else if (fs.tagName === 'ARTICLE') { var fo = fs.querySelector(':scope > .opener'); if (fo) flipCard(fo); }
       else { var fn = fs.querySelector(':scope > .sec-h[data-fold]'); if (fn) flipFold(fn.getAttribute('data-fold')); }
@@ -7187,6 +7425,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     }
     if (a === 'talk-clear') { talkClear(); return; }
     if (a === 'talk-undo') { talkUndo(); return; }
+    if (a === 'msg-card') { msgCard(b); return; }
     if (a.indexOf('mail-') === 0 && mailClick(a, b)) return;
     if (a.indexOf('cp-') === 0 && cpClick(a, b)) return;
     var mpa = modFor(a); if (mpa && mpa.click && mpa.click(a, b, e)) return;
@@ -7295,12 +7534,22 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (a === 'ro-cancel') { var rc0 = pressRec('rule_offer', {do: 'cancel'}, 'Cancelled'); rc0.keepDraft = (it.rule_offer || {}).words || ''; save(it, rc0); render(); var rb = $('ab-' + key); if (rb) rb.focus(); return; }
     if (a === 'ro-discuss') { S.panel[key] = S.panel[key] === 'ro-discuss' ? null : 'ro-discuss'; delete S.err[key]; render(); var rd0 = $('ro-' + key); if (rd0) rd0.focus(); return; }
     if (a === 'ro-send') { roSend(it); return; }
-    if (a === 'pick' || a === 'last-time') {       /* the pick is marked so the engine knows he took it */
-      var pkr = pickRec(it, a === 'pick' ? it.pick : it.last_time);
+    if (a === 'pick') {       /* the pick is marked so the engine knows he took it */
+      if (it.pick && it.pick.do === 'reply' && sendIsOff()) { sendOffAsk(); return; }
+      var pkr = pickRec(it, it.pick);
       if (!pkr) return;
-      if (a === 'pick') pkr.pick = '1';
+      pkr.pick = '1';
       save(it, pkr); return;
     }
+    if (a === 'ls-correct') { S.panel[key] = 'ls-correct'; delete S.err[key]; render(); var lc = $('ls-' + key); if (lc) lc.focus(); return; }
+    if (a === 'ls-cancel') { delete S.panel[key]; render(); return; }
+    if (a === 'ls-send') { lessonSend(it, 'send'); return; }
+    if (a === 'ls-forget') { lessonSend(it, 'forget'); return; }
+    if (a === 'ls-discuss') { S.panel[key] = 'ls-discuss'; delete S.err[key]; render(); var ld0 = $('ld-' + key); if (ld0) ld0.focus(); return; }
+    if (a === 'ls-dcancel') { delete S.panel[key]; delete S.err[key]; render(); return; }
+    if (a === 'ls-dsend') { lessonDiscuss(it, 'discuss'); return; }
+    if (a === 'ls-use') { lessonDiscuss(it, 'use_wording'); return; }
+    if (a === 'ls-keep') { lessonDiscuss(it, 'keep_wording'); return; }
     if (a === 'keep-waiting') { save(it, pressRec('wait_longer', null, 'Keeping waiting')); return; }
     if (a === 'switch') { var sw = b.getAttribute('data-p'); if (sw) save(it, pressRec(sw, null, b.textContent || '')); return; }
     if (a === 'cal-add') {
@@ -7315,6 +7564,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (a === 'no') { save(it, pressRec('no', null, 'No')); return; }
     if (a === 'write-them') {
       /* the writing screen opens with an empty message; the press only records that he chose to write */
+      if (sendIsOff()) { sendOffAsk(); return; }
       if (!sendCfg() || !replyOf(it)) { S.err[key] = sendOff() || 'This card has no email address to write to. Answer in your own words under More.'; render(); return; }
       var wd = wDraft(key, it); if (!S.drafts['w:' + key]) wd.body = '';
       S.drafts['w:' + key] = wd; S.panel[key] = 'write';
@@ -7325,7 +7575,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     }
     if (a === 'upd-go') { save(it, pressRec('update_start', {version: it.update && it.update.version}, 'Update started')); return; }
     if (a === 'upd-no') { save(it, pressRec('update_not_now', {version: it.update && it.update.version}, 'Not now')); return; }
-    if (a === 'rsi-go' && it.rsi) { save(it, pressRec(it.rsi.kind === 'setting' ? 'rsi_apply' : 'rsi_promote', {proposal: it.rsi.id}, it.rsi.kind === 'setting' ? 'Applying' : 'Approving')); return; }
+    if (a === 'rsi-go' && it.rsi) { save(it, pressRec(it.rsi.kind === 'setting' ? 'rsi_apply' : 'rsi_promote', {proposal: it.rsi.id}, 'Promoting')); return; }
     if (a === 'rsi-no' && it.rsi) {     /* Reject: words typed in the card's box first are its reason */
       var rw = (S.drafts[key] || '').trim(), rx = {proposal: it.rsi.id};
       if (rw) rx.words = rw;
@@ -7418,6 +7668,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (t.hasAttribute('data-lad') || t.hasAttribute('data-ladd')) { sLadInput(t); keepDrafts(); return; }
     if (t.hasAttribute('data-ctn')) { CT.notes[t.getAttribute('data-ctn')] = t.value; return; }     /* Contacts: notes kept as typed */
     if (t.hasAttribute('data-ctq')) { CT.q = t.value; clearTimeout(CT.typing); CT.typing = setTimeout(function () { ctLoad(false); }, 300); return; }
+    if (t.hasAttribute('data-lrf')) { LR.text = t.value; return; }     /* Your rules, Edit: kept as typed */
     if (t.hasAttribute('data-rbf')) { RB[t.getAttribute('data-rbf') === 'right' ? 'right' : 'note'] = t.value; return; }     /* Rule book, Edit: kept as typed */
     if (t.hasAttribute('data-rule') || t.hasAttribute('data-radd')) {
       if (sRuleInput(t)) { var rh = t.closest('[data-key]'); acting = rh && rh.getAttribute('data-key'); keepDrafts(); render(); return; }
@@ -7493,10 +7744,10 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     flipFold(e.target.getAttribute('data-fold'));
   });
 
-  /* ---------- the section index: one row of jump links under the pinned title and search ---------- */
-  /* Every part on show has a link with its count, in page order (Top, Left, Right, Bottom); the part you are reading is marked.
-     On a narrow screen the row scrolls sideways and keeps the marked link in view. */
-  var STK = {sig: '', raf: 0, cur: ''};
+  /* ---------- the stack: each section heading you scroll past stays as its own line, tight under the pinned title and search ---------- */
+  /* A heading joins the stack when it slides up to its line there, in page order: Top parts, then the left and right columns side by side
+     (one after the other on a narrow screen), then the Bottom parts. The part you are reading is marked; pressing a line goes back to it. */
+  var STK = {sig: '', raf: 0, rowH: 0};
   function stackItems() {
     var out = [], order = {top: 0, left: 1, right: 2, bottom: 3};
     [].forEach.call(document.querySelectorAll('.wrap section[id^="sec-"]'), function (sec) {
@@ -7508,44 +7759,59 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     });
     return out.map(function (it, k) { return [it, k]; }).sort(function (x, y) { return (order[x[0].lane] - order[y[0].lane]) || (x[1] - y[1]); }).map(function (x) { return x[0]; });
   }
+  function stackOne() { return !!(window.matchMedia && window.matchMedia('(max-width:900px)').matches); }
+  /* the line (counted in rows from the top of the stack) a heading of this lane takes, given how many of each lane are already stacked */
+  function stackSlot(lane, c, one) {
+    if (lane === 'top') return c.top;
+    if (lane === 'left') return c.top + c.left;
+    if (lane === 'right') return c.top + (one ? c.left : 0) + c.right;
+    return c.top + (one ? c.left + c.right : Math.max(c.left, c.right)) + c.bottom;
+  }
+  function stackRowH() { return STK.rowH || 28; }
+  function stackH() { var st = $('stack'); return st && !st.hidden && st.firstChild ? st.firstChild.offsetHeight : 0; }
   function updateStack() {
     STK.raf = 0;
     var pin = $('pinbar'), st = $('stack');
     if (!pin || !st || S.panel.settings) return;
-    var pinH = pin.offsetHeight, items = stackItems(), cur = '', best = -1e9;
+    var pinH = pin.offsetHeight, items = stackItems(), rowH = stackRowH(), one = stackOne(), cur = '', best = -1e9;
+    var c = {top: 0, left: 0, right: 0, bottom: 0}, lanes = {top: [], left: [], right: [], bottom: []};
     st.style.top = pinH + 'px';
-    var line = pinH + (st.hidden ? 0 : st.offsetHeight) + 12;
-    items.forEach(function (it) {          /* the first part (in page order) that spans the line under the bar; else the last heading above it */
-      var r = it.sec.getBoundingClientRect(), t = it.hd.getBoundingClientRect().top;
+    items.forEach(function (it) {
+      it.top = it.hd.getBoundingClientRect().top;
+      if (it.top <= pinH + rowH * stackSlot(it.lane, c, one) + 1) { c[it.lane]++; lanes[it.lane].push(it); }
+    });
+    var rows = c.top + (one ? c.left + c.right : Math.max(c.left, c.right)) + c.bottom, line = pinH + rows * rowH + 12;
+    items.forEach(function (it) {          /* the first part (in page order) that spans the line under the stack; else the last heading above it */
+      var r = it.sec.getBoundingClientRect();
       if (!cur && r.top <= line && r.bottom > line) cur = it.sec.id;
-      if (t <= line && t > best) { best = t; STK.last = it.sec.id; }
+      if (it.top <= line && it.top > best) { best = it.top; STK.last = it.sec.id; }
     });
     if (!cur && best > -1e9) cur = STK.last;
-    if (!cur && items.length) cur = items[0].sec.id;
-    var html = items.length < 2 ? '' : '<nav class="st-row-list" aria-label="Parts of the page">' + items.map(function (it) {
+    function row(it) {
       var on = it.sec.id === cur, shut = it.sec.classList.contains('folded');
-      return '<div class="st-row' + (on ? ' on' : '') + (shut ? ' shut' : '') + '" role="button" tabindex="0" data-st="' + h(it.sec.id) + '" aria-label="Go to ' + h(it.name) + '"' + (on ? ' aria-current="true"' : '') + '>' +
+      return '<div class="st-row' + (on ? ' on' : '') + (shut ? ' shut' : '') + '" role="button" tabindex="0" data-st="' + h(it.sec.id) + '" aria-label="Go back to ' + h(it.name) + '"' + (on ? ' aria-current="true"' : '') + '>' +
         h(it.name) + (it.n ? '<span class="st-n">' + h(it.n) + '</span>' : '') + '</div>';
-    }).join('') + '</nav>';
-    if (html !== STK.sig) {
-      var sx = st.firstChild ? st.firstChild.scrollLeft : 0;
-      STK.sig = html; st.innerHTML = html;
-      if (st.firstChild) st.firstChild.scrollLeft = sx;
     }
+    var html = !rows ? '' : '<nav class="st-in" aria-label="Parts of the page you have scrolled past">' + lanes.top.map(row).join('') +
+      (c.left || c.right ? '<div class="st-cols"><div class="st-lane">' + lanes.left.map(row).join('') + '</div><div class="st-lane">' + lanes.right.map(row).join('') + '</div></div>' : '') +
+      lanes.bottom.map(row).join('') + '</nav>';
+    if (html !== STK.sig) { STK.sig = html; st.innerHTML = html; }
     st.hidden = !html;
-    if (cur !== STK.cur && st.firstChild) {
-      STK.cur = cur;
-      var on = st.querySelector('.st-row.on'), row = st.firstChild;
-      if (on && (on.offsetLeft < row.scrollLeft || on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = on.offsetLeft - 16;
-    }
-    var stickH = pinH + (html ? st.offsetHeight : 0);
-    document.documentElement.style.setProperty('--stick-h', stickH + 'px');
-    document.documentElement.style.scrollPaddingTop = (stickH + 8) + 'px';
-    /* blank room after the last part, so the page can always scroll until any heading is tight under the index: no more than that */
+    var r0 = html && st.querySelector('.st-row');
+    if (r0 && r0.offsetHeight && r0.offsetHeight !== STK.rowH) { STK.rowH = r0.offsetHeight; stackSoon(); }
+    /* the bar's own height for panels sized to fit under it (the stack grows as you scroll, so it is left out to keep them still) */
+    document.documentElement.style.setProperty('--stick-h', pinH + 'px');
+    document.documentElement.style.scrollPaddingTop = (pinH + stackH() + 8) + 'px';
+    /* blank room after the last part: only enough for the last open part's heading to scroll up to its line in the stack, no more;
+       a shut part has nothing under its heading to read, so it never adds room */
     var tail = $('tail');
     if (tail) {
-      var room = tail.offsetHeight, docH = document.documentElement.scrollHeight - room, need = 0;
-      items.forEach(function (it) { var y = it.hd.getBoundingClientRect().top + window.pageYOffset - stickH - 6; if (y > need) need = y; });
+      var room = tail.offsetHeight, docH = document.documentElement.scrollHeight - room, need = 0, y0 = window.pageYOffset, c2 = {top: 0, left: 0, right: 0, bottom: 0};
+      items.forEach(function (it) {
+        var s = stackSlot(it.lane, c2, one); c2[it.lane]++;
+        if (it.sec.classList.contains('folded')) return;
+        var y = it.top + y0 - pinH - rowH * s; if (y > need) need = y;
+      });
       var want = Math.max(0, Math.ceil(need - (docH - window.innerHeight)));
       if (want !== room) tail.style.height = want + 'px';
     }
@@ -7553,14 +7819,17 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   function stackSoon() { if (!STK.raf) STK.raf = requestAnimationFrame(updateStack); }
   window.addEventListener('scroll', stackSoon, {passive: true});
   window.addEventListener('resize', stackSoon);
+  /* going to a part puts its heading on its own line in the stack, tight under the ones above it */
   function stackGo(id) {
     var sec = $(id);
     if (!sec) return;
     if (sec.classList.contains('folded')) { var fh = sec.querySelector(':scope > .sec-h[data-fold]'); if (fh) flipFold(fh.getAttribute('data-fold')); }
     var n = 0;
     (function aim() {
-      var pin = $('pinbar'), st = $('stack'), hd = sec.querySelector(':scope > .sec-h'), r = hd.getBoundingClientRect(), want = pin.offsetHeight + (st.hidden ? 0 : st.offsetHeight) + 6;
-      window.scrollBy(0, r.top - want);
+      var pin = $('pinbar'), hd = sec.querySelector(':scope > .sec-h'), items = stackItems(), one = stackOne(), c = {top: 0, left: 0, right: 0, bottom: 0}, slot = 0;
+      if (!pin || !hd) return;
+      items.some(function (it) { var s = stackSlot(it.lane, c, one); c[it.lane]++; if (it.sec === sec) { slot = s; return true; } return false; });
+      window.scrollBy(0, hd.getBoundingClientRect().top - (pin.offsetHeight + stackRowH() * slot));
       updateStack();
       if (++n < 4) requestAnimationFrame(aim);
     })();
@@ -7622,6 +7891,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   function start(store) {
     S.db = store;
     if (!store) { S.live = 'off'; S.note = 'This page cannot reach its data here. Sign in and open it again.'; render(); return; }
+    gmPoll();       /* the live Google Messages line, asked at once rather than seconds after the published one shows */
     var timer = setTimeout(function () { S.note = S.meta ? 'The data cannot be reached right now, so this may be out of date.' : 'The data cannot be reached yet. This page keeps trying.'; render(); }, 10000);
     store.watch(function (docs, sure, hears) {
       var meta = docs.current || null, parts = {};

@@ -6,7 +6,9 @@ the owner's own press on the page sends (send.py, every rule of it and of the gu
                                    a reply, reply to all or forward carries the original email whole (mail.py)
     start_from_mail(rec)           the owner's Reply, Reply all, Forward or New email press in the Mail part: a draft to finish
     known_addresses(about)         who a draft may go to: the owner's known contacts, and the sender of the message it answers
-    send_all(rec)                  the owner's one Send all press, covering each listed draft; each is checked and sent once
+    payload(draft)                 the send_email a Send press carries, built from a draft card's own draft
+    send_all(rec)                  the owner's one Send all press, covering each listed draft; each is checked and sent once;
+                                   more than one goes only when the page's list was confirmed (Send them)
 """
 import json
 import os
@@ -51,18 +53,35 @@ def known_addresses(about=None):
     return out
 
 
-def _message_of(a, about):
-    """The stored email a draft replies to or forwards: the ACTION's "message", else the newest email behind the card it is about."""
+def _source_of(a, about):
+    """The stored email a draft replies to or forwards, as mail.source() gives it: the ACTION's "message" when it is a stored
+    email, else the newest email behind the card it is about (a number that is a text, a card or nothing falls back to the card)."""
+    import mail
+    tried = []
     raw = str(a.get("message") or "").strip().lstrip("#")
     if raw.isdigit():
-        return int(raw)
+        tried.append(int(raw))
     if about and a.get("kind") in ("reply", "reply_all", "forward"):
         import items
         rows = items.rows("id = ?", (about,))
-        for mid in reversed((rows[0].get("source_messages") if rows else None) or []):
-            if str(mid).isdigit():
-                return int(mid)
+        tried += [int(m) for m in reversed((rows[0].get("source_messages") if rows else None) or []) if str(m).isdigit()]
+    for mid in dict.fromkeys(tried):
+        src = mail.source(mid)
+        if src is not None:
+            return src
     return None
+
+
+def _kept_files(files, wanted):
+    """The original's files a reply or forward keeps when the ACTION names some: a name, a part of one or its type ("the PDF")
+    picks those; names that match none of the files keep them all, so a file he asked for is never dropped over its wording."""
+    words = [str(x).strip().lower().lstrip(".") for x in wanted if str(x).strip()]
+    if not words:
+        return files
+    hit = lambda f, w: (str(f["name"]).lower() == w or w in str(f["name"]).lower()      # noqa: E731
+                        or str(f["name"]).lower().endswith("." + w.split()[-1].lstrip(".")))
+    kept = [f for f in files if any(hit(f, w) for w in words)]
+    return kept or files
 
 
 def make(action, when, n, batch, made_by=None, require_body=True):
@@ -80,8 +99,7 @@ def make(action, when, n, batch, made_by=None, require_body=True):
     kind = kind if kind in mail.KINDS else "new"
     src = None
     if kind != "new":
-        mid = _message_of(dict(a, kind=kind), about)
-        src = mail.source(mid) if mid else None
+        src = _source_of(dict(a, kind=kind), about)
         if src is None:
             return None, ("I did not put one email on your page: the email to " + ("forward" if kind == "forward" else "answer")
                           + " was not found, so it could not carry the original.")
@@ -109,8 +127,7 @@ def make(action, when, n, batch, made_by=None, require_body=True):
         account = start["account"] or (accounts[0] if accounts else account)
     files = start["files"]
     if src and isinstance(a.get("attach"), list):
-        keep = {str(x).strip().lower() for x in a["attach"]}
-        files = [f for f in files if str(f["name"]).lower() in keep]
+        files = _kept_files(files, a["attach"])
     for f in a.get("files") or []:            # files added from another email or an upload: {"name", "ref"}
         if isinstance(f, dict) and re.fullmatch(r"(att:\d+|msg:\d+:.+|up:[0-9a-f]{24})", str(f.get("ref") or "")):
             files.append({"name": str(f.get("name") or "file")[:200], "ref": str(f["ref"]), "size": f.get("size")})
@@ -122,14 +139,19 @@ def make(action, when, n, batch, made_by=None, require_body=True):
         except Exception as e:  # noqa: BLE001  the draft is never lost over its voice
             how = {"level": None, "humanized": False, "why_not": f"{type(e).__name__}"}
     people = known_addresses(about) | {x.lower() for x in ((src or {}).get("to") or []) + ((src or {}).get("cc") or []) + [(src or {}).get("from") or ""] if x}
+    # a forward he asked for with no words of his own ("forward it to Sam with the PDF") is a started draft, as his own Forward
+    # press makes: its recipients are checked now, and it waits in Drafts for a line of his before Send (rule B4)
+    started = not require_body or (kind == "forward" and not body and bool(to))
     v = common.rulebook().check_draft({"to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": body}, sorted(people),
-                                      started=not require_body)
+                                      started=started)
     if not v["ok"]:
         return None, "I did not put one email on your page: " + "; ".join(f"rule {b['rule']}: {b['says']}" for b in v["broken"])
     import items
     why = " ".join(str(a.get("why") or "").split())[:300] or "You asked for it in Talk to your assistant."
     if found:
         why = (why + " " + " ".join(found)).strip()
+    if started and require_body:
+        why = (why + " Add a line of your own before you press Send.").strip()
     draft = {"account": account, "to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": body, "type": kind,
              "files": files, "attach": [f["name"] for f in files], "source": src}
     if how:
@@ -153,6 +175,9 @@ def start_from_mail(rec):
         mid = got.get("message")
     except (ValueError, KeyError, TypeError, AttributeError):
         return {"ok": False, "error": "That press could not be read. Nothing was made.", "items": []}
+    import send
+    if not send.switched_on():      # sending off: nothing is started (the page asks first; this is a press from an older page)
+        return {"ok": True, "items": [], "result": send.NOT_STARTED, "thought": False}
     when = common.now()
     names = {"reply": "a reply", "reply_all": "a reply to all", "forward": "a forward", "new": "a new email"}
     iid, said = make({"type": "draft", "kind": kind, "message": mid,
@@ -238,6 +263,19 @@ def keep(rec):
     return {"ok": True, "items": [item] if item else [], "result": "Kept in Drafts, in Email.", "thought": False}
 
 
+def payload(d):
+    """The send_email a Send press carries, built from a draft card's own draft (d): what would go, and what is shown."""
+    src = d.get("source") if isinstance(d.get("source"), dict) else None
+    kind = d.get("type") if d.get("type") in ("new", "reply", "reply_all", "forward") and (src or d.get("type") == "new") else "new"
+    files = [{"name": f.get("name"), "ref": f.get("ref")} for f in d.get("files") or [] if isinstance(f, dict) and f.get("ref")]
+    names = [f["name"] for f in files] + [n for n in d.get("attach") or [] if n not in [f["name"] for f in files]]
+    p = {"account": d.get("account") or "", "to": list(d.get("to") or []), "cc": list(d.get("cc") or []), "bcc": list(d.get("bcc") or []),
+         "subject": str(d.get("subject") or "").strip(), "body": str(d.get("body") or ""), "type": kind,
+         "source": src.get("message") if src and kind != "new" else None, "files": files, "attach": names}
+    p["shown"] = {"account": p["account"], "to": p["to"], "cc": p["cc"], "bcc": p["bcc"], "type": kind, "attach": names}
+    return p
+
+
 def send_all(rec):
     """One Send all press: {"send_all": {"batch", "emails": [{"item", "account", "to", "cc", "subject", "body", "attach", "shown"}]}}.
     Each email is sent by send.py's own path as the owner's press, checked against what was on his screen; a card already sent
@@ -247,9 +285,12 @@ def send_all(rec):
     import answers
     try:
         got = json.loads(rec.get("text") or "")["send_all"]
-        emails = [e for e in got.get("emails") or [] if isinstance(e, dict)][:20]
+        emails = [e for e in got.get("emails") or [] if isinstance(e, dict)]      # no count limit: he confirmed this list
     except (ValueError, KeyError, TypeError, AttributeError):
         return {"ok": False, "error": "That Send all could not be read. Nothing was sent.", "items": []}
+    if len(emails) > 1 and got.get("confirmed") is not True:      # more than one goes only on his yes to the list (spec 9.10)
+        return {"ok": True, "items": [], "result": "Nothing was sent. Press Send all, check the list, then press Send them.",
+                "thought": False, "sent": False}
     snap = {i.get("id"): i for i in (common.read_json(common.ITEMS_JSON, {}) or {}).get("items") or []}
     sent, said, changed = 0, [], []
     for e in emails:

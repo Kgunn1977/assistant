@@ -64,7 +64,7 @@ window.LIVE_STORE = function () {
     signOutAll: function () { return post('signout_all', {}).then(function () { location.reload(); }, function () { location.reload(); }); }
   });
 };
-window.RM_SRC = {"css": "\n/* Layout: a title-block header with counts, a strip with one cell per step, what's next, then one ordered list of steps; phases indented; rows open in place. */\n:host {\n  --bg: #f5f6f4;\n  --panel: #ffffff;\n  --ink: #1d2422;\n  --muted: #5d6764;\n  --rule: #d5dad6;\n  --accent: #c8281e;\n  --fresh: #0f6f8f;      --fresh-bg: #dcf0f6;\n  --s-done: #2f7d4f;      --s-done-bg: #e3f1e8;\n  --s-look: #a86a00;      --s-look-bg: #fbefd6;\n  --s-first: #2f5f8a;     --s-first-bg: #e2ecf5;\n  --s-now: #c8281e;       --s-now-bg: #fbe3e0;\n  --s-plan: #6b5a9a;      --s-plan-bg: #ece8f6;\n  --s-none: #7a8380;      --s-none-bg: #eceeed;\n  --s-fault: #9c2f6b;     --s-fault-bg: #f6e1ec;\n  --s-built: #1f7a78;     --s-built-bg: #dcf0ee;\n  --f-text: \"IBM Plex Sans\", \"Segoe UI\", system-ui, sans-serif;\n  --f-mono: \"IBM Plex Mono\", Consolas, \"Courier New\", monospace;\n}\n@media (prefers-color-scheme: dark) { :host(:not([data-theme=\"light\"])) {\n  --bg: #141917; --panel: #1c2220; --ink: #e6ebe8; --muted: #9aa6a2; --rule: #2f3835; --accent: #ff6b5c;\n  --fresh: #6fd0ee; --fresh-bg: #143340;\n  --s-done: #6fcf95; --s-done-bg: #1d3427;\n  --s-look: #f0b24a; --s-look-bg: #3a2d14;\n  --s-first: #7fb2e3; --s-first-bg: #1c2c3c;\n  --s-now: #ff7b6e; --s-now-bg: #3e1f1b;\n  --s-plan: #b3a3e6; --s-plan-bg: #2a2540;\n  --s-none: #8e9895; --s-none-bg: #252c2a;\n  --s-fault: #e58bbd; --s-fault-bg: #3b1d2e;\n  --s-built: #5fd3cf; --s-built-bg: #16363a;\n  color-scheme: dark;\n} }\n:host([data-theme=\"dark\"]) {\n  --bg: #141917; --panel: #1c2220; --ink: #e6ebe8; --muted: #9aa6a2; --rule: #2f3835; --accent: #ff6b5c;\n  --fresh: #6fd0ee; --fresh-bg: #143340;\n  --s-done: #6fcf95; --s-done-bg: #1d3427;\n  --s-look: #f0b24a; --s-look-bg: #3a2d14;\n  --s-first: #7fb2e3; --s-first-bg: #1c2c3c;\n  --s-now: #ff7b6e; --s-now-bg: #3e1f1b;\n  --s-plan: #b3a3e6; --s-plan-bg: #2a2540;\n  --s-none: #8e9895; --s-none-bg: #252c2a;\n  --s-fault: #e58bbd; --s-fault-bg: #3b1d2e;\n  --s-built: #5fd3cf; --s-built-bg: #16363a;\n  color-scheme: dark;\n}\n* { box-sizing: border-box; }\n[hidden] { display: none !important; }\n:host { background: var(--bg); color: var(--ink); font-family: var(--f-text); font-size: 15px; line-height: 1.45; }\n.wrap { max-width: 860px; margin: 0 auto; padding-block: 20px 48px;\n  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));\n  display: flex; flex-direction: column; gap: 18px; }\n\n/* title block */\n.tb { border: 2px solid var(--ink); background: var(--panel); display: grid; grid-template-columns: 1fr auto; }\n.tb h1 { margin: 0; padding: 14px 16px; font-size: 1.5rem; line-height: 1.15; font-weight: 700; text-wrap: balance; border-right: 1px solid var(--ink); }\n.tb h1 small { display: block; font-size: .8rem; font-weight: 500; color: var(--muted); margin-top: 4px; letter-spacing: .02em; }\n.tb .date { padding: 10px 14px; display: flex; flex-direction: column; justify-content: center; gap: 6px; font-family: var(--f-mono); }\n.tb .date span { font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: block; }\n.tb .date b { font-size: 1.05rem; display: block; }\n.tb .counts { grid-column: 1 / -1; border-top: 1px solid var(--ink); display: flex; flex-wrap: wrap; }\n.tb .counts button { appearance: none; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;\n  flex: 1 1 120px; padding: 8px 12px; border-right: 1px solid var(--rule); min-width: 0; }\n.tb .counts button:last-child { border-right: 0; }\n.tb .counts button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }\n.tb .counts b { font-family: var(--f-mono); font-size: 1.3rem; display: block; font-variant-numeric: tabular-nums; }\n.tb .counts span { font-size: .75rem; color: var(--muted); }\n@media (max-width: 520px) {\n  .tb { grid-template-columns: 1fr; }\n  .tb h1 { border-right: 0; border-bottom: 1px solid var(--ink); }\n  .tb .date { flex-direction: row; gap: 24px; }\n}\n\n/* strip: one cell per step */\n.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(22px, 1fr)); gap: 3px; }\n.strip button { appearance: none; border: 0; padding: 0; height: 28px; cursor: pointer; font-family: var(--f-mono); font-size: .62rem; color: var(--bg); font-weight: 600; }\n.strip button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }\n.strip-legend { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); margin-top: 4px; font-family: var(--f-mono); }\n\n/* what's next */\n.next { background: var(--panel); border: 1px solid var(--rule); border-top: 3px solid var(--accent); margin: 0; padding: 4px 14px; display: grid; grid-template-columns: 10em minmax(0, 1fr); }\n.next dt, .next dd { padding: 9px 0; border-bottom: 1px solid var(--rule); margin: 0; min-width: 0; }\n.next dt:nth-last-of-type(1), .next dd:last-child { border-bottom: 0; }\n.next dt { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding-top: 11px; padding-right: 12px; }\n.next dt:first-of-type { color: var(--accent); }\n.next dd { font-weight: 500; overflow-wrap: anywhere; }\n@media (max-width: 560px) { .next { grid-template-columns: 1fr; } .next dt { border-bottom: 0; padding-bottom: 0; } }\n\n/* filters */\n.filters { display: flex; flex-wrap: wrap; gap: 6px; }\n.filters button { appearance: none; font: inherit; font-size: .8rem; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--rule); background: var(--panel); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }\n.filters button[aria-pressed=\"true\"] { border-color: var(--ink); background: var(--ink); color: var(--bg); }\n.filters button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }\n\n/* list */\nh2 { font-size: .78rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 10px 0 6px; font-weight: 600; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }\n.list { display: flex; flex-direction: column; gap: 6px; }\n/* the row list is three folding sections: Planning, Working, Done */\n.folds { display: flex; flex-direction: column; gap: 6px; }\ndetails.sfold { min-width: 0; }\ndetails.sfold > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 4px; font-size: .95rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px solid var(--rule); }\ndetails.sfold > summary::before { content: \"+\"; font-family: var(--f-mono); color: var(--muted); display: inline-block; width: 1em; }\ndetails.sfold[open] > summary::before { content: \"\\2212\"; }\ndetails.sfold > summary .n { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }\ndetails.sfold > .list { margin: 8px 0 10px; }\nh3.sub { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 10px 0 0; }\n.pof { grid-column: 2 / -1; font-size: .78rem; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }\ndetails.row { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--c); min-width: 0; }\ndetails.row.phase { margin-left: 28px; }\n.runline { font-size: .9rem; color: var(--muted); padding: 2px 4px; }\ndetails.hgroup { margin: 4px 0 4px 14px; }\ndetails.hgroup > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }\ndetails.hgroup > summary .n { font-weight: 400; opacity: .7; }\ndetails.row.context { opacity: .5; }\n/* a done step folds its done sub-rows: they show, indented under it, only while the step is open */\n.fmark { grid-column: 2 / -1; font-size: .78rem; color: var(--s-done); font-weight: 600; }\nsummary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 3.2em minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 12px; }\nsummary::-webkit-details-marker { display: none; }\nsummary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }\n.num { font-family: var(--f-mono); font-weight: 600; font-size: .95rem; color: var(--muted); }\n.name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }\n.name::after { content: \"+\"; font-family: var(--f-mono); color: var(--muted); margin-left: 8px; font-weight: 500; }\ndetails.row[open] > summary .name::after { content: \"\\2212\"; }\n.tag { font-size: .72rem; font-weight: 600; padding: 3px 8px; border-radius: 4px; color: var(--c); background: var(--cb); white-space: nowrap; }\n.when { font-family: var(--f-mono); font-size: .72rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }\n.when.fresh { color: var(--fresh); background: var(--fresh-bg); padding: 3px 6px; border-radius: 4px; font-weight: 600; }\n@media (max-width: 560px) {\n  summary { grid-template-columns: 2.6em minmax(0, 1fr) auto; }\n  .name { grid-column: 2 / -1; }\n  .tag { grid-column: 2; justify-self: start; white-space: normal; }\n  .when { grid-column: 3; justify-self: end; }\n  details.row.phase { margin-left: 14px; }\n}\n.facts { margin: 0; padding: 12px 14px 14px; display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 8px 14px; border-top: 1px dashed var(--rule); }\n.facts dt { font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding-top: 2px; }\n.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; max-width: 68ch; }\n.facts dd.empty { color: var(--muted); font-style: italic; }\n.facts dd.waits { color: var(--accent); font-weight: 500; }\n@media (max-width: 560px) { .facts { grid-template-columns: 1fr; gap: 2px; } .facts dd { margin-bottom: 8px; } }\n.empty-note { color: var(--muted); font-style: italic; padding: 8px 0; }\n.notice { background: var(--panel); border: 1px dashed var(--rule); padding: 14px 16px; color: var(--muted); }\n.notice.bad { border-color: var(--accent); color: var(--accent); }\nfooter { font-size: .78rem; color: var(--muted); }\n/* Settings: this project's settings, each as the main session last recorded it in board/settings */\n#setlist { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 10px; }\n.setrow { background: var(--panel); border: 1px solid var(--rule); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }\n.setrow .means { font-size: .85rem; color: var(--muted); }\n.setrow .cur { font-size: .9rem; }\n.setbtns { display: flex; flex-wrap: wrap; gap: 8px; }\n.setbtns button { appearance: none; font: inherit; font-size: .9rem; min-height: 44px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--rule); background: var(--panel); color: var(--ink); cursor: pointer; }\n.setbtns button[aria-pressed=\"true\"] { border: 2px solid var(--ink); background: var(--ink); color: var(--bg); font-weight: 600; cursor: default; }\n.setbtns button.asked { border-style: dashed; border-color: var(--s-look); }\n.setbtns button:focus-visible, .setcopy button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }\n.setsess { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px dashed var(--rule); padding-top: 6px; }\n.setcopy { display: flex; gap: 8px; align-items: stretch; min-width: 0; }\n.setcopy input { flex: 1; min-width: 0; font-family: var(--f-mono); font-size: .8rem; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg); color: var(--ink); }\n.setcopy button { appearance: none; font: inherit; font-weight: 600; min-height: 44px; padding: 6px 16px; border: 2px solid var(--ink); background: var(--ink); color: var(--bg); border-radius: 6px; cursor: pointer; }\n\n/* checks the owner marks Works / Doesn't work */\n.checkbar { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--s-look); padding: 12px 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }\n.checkbar b { font-family: var(--f-mono); font-size: 1.6rem; font-variant-numeric: tabular-nums; color: var(--s-look); }\n.checkbar span { font-weight: 600; }\n.checkbar small { color: var(--muted); font-size: .85rem; flex-basis: 100%; }\n.checkbar small.bad { color: var(--s-fault); font-weight: 600; }\n/* Checks still to try: the bar and the filter button pulse slowly amber (red is kept for questions); reduced motion gets a steady amber outline */\n.cpulse .checkbar, .cpulse .filters button[data-key=\"totry\"]:not([aria-pressed=\"true\"]) { box-shadow: 0 0 0 0 transparent; animation: cpulse 2.6s ease-in-out infinite; }\n@keyframes cpulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; background-color: var(--panel); } 50% { box-shadow: 0 0 12px 3px var(--s-look); background-color: var(--s-look-bg); } }\n@media (prefers-reduced-motion: reduce) { .cpulse .checkbar, .cpulse .filters button[data-key=\"totry\"]:not([aria-pressed=\"true\"]) { animation: none; outline: 2px solid var(--s-look); outline-offset: -2px; } }\n.ccount { grid-column: 2 / -1; font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }\n.ccount .bad { color: var(--s-fault); font-weight: 600; }\n.ccount .all { color: var(--s-done); font-weight: 600; }\n.checks { border-top: 1px dashed var(--rule); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }\n.checks h3 { margin: 0; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--s-look); font-weight: 700; }\ndetails.more { border-top: 1px dashed var(--rule); }\ndetails.more > summary { display: block; padding: 12px 14px; min-height: 44px; font-size: .9rem; font-weight: 600; color: var(--muted); }\ndetails.more > summary::before { content: \"+\"; font-family: var(--f-mono); display: inline-block; width: 1.2em; }\ndetails.more[open] > summary::before { content: \"\\2212\"; }\ndetails.more > summary:hover { color: var(--ink); }\ndetails.more > .facts { border-top: 0; padding-top: 0; }\n.check { border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.check.works { border-color: var(--s-done); background: var(--s-done-bg); }\n.check.fails { border-color: var(--s-fault); background: var(--s-fault-bg); }\n.check p { margin: 0; font-size: 1rem; font-weight: 500; overflow-wrap: anywhere; max-width: 68ch; }\n/* The answer buttons on a check look like three rounded buttons drawn as a Venn diagram: Works and Doesn't work side\n   by side, and Comment below them, raised so it lies over the inner lower part of both. Five places to press, each its\n   own button, stacked so each one's rounded edge is exactly the edge of its place: Comment (z 1) under Works and\n   Doesn't work (z 2), and the two overlaps (z 3) on top. The three outlines are drawn whole above everything (z 4) and\n   take no clicks. An overlap is the two colours mixed; pointing at, focusing or pressing a place thickens the outline\n   of every button it belongs to, so an overlap shows both. */\n.choices { --o: clamp(66px, 15%, 120px); --r: 14px; position: relative; display: grid; gap: 0;\n  grid-template-columns: minmax(0, 1fr) var(--o) 6px var(--o) minmax(0, 1fr); grid-template-rows: 18px 46px 46px; }\n.notebox button, .clear { appearance: none; font: inherit; cursor: pointer; border-radius: 6px; }\n.choices button { appearance: none; font: inherit; cursor: pointer; margin: 0; min-width: 0; border: 0; padding: 4px 6px; position: relative;\n  display: flex; align-items: center; justify-content: center; text-align: center;\n  font-size: 1.02rem; font-weight: 600; line-height: 1.15; color: var(--ink); overflow-wrap: normal; }\n.choices .yes:not(.c) { grid-area: 1 / 1 / 3 / 3; z-index: 2; border-radius: var(--r); background: var(--s-done-bg); padding-right: calc(var(--o) + 6px); }\n.choices .no:not(.c) { grid-area: 1 / 4 / 3 / 6; z-index: 2; border-radius: var(--r); background: var(--s-fault-bg); padding-left: calc(var(--o) + 6px); }\n.choices .only { grid-area: 2 / 2 / 4 / 5; z-index: 1; border-radius: var(--r); background: var(--fresh-bg); padding-top: 46px; }\n.choices .yes.c { grid-area: 2 / 2 / 3 / 3; z-index: 3; border-radius: var(--r) 0 var(--r) 0;\n  background: var(--fresh-bg); background: color-mix(in srgb, color-mix(in srgb, var(--s-done) 50%, var(--fresh)) 34%, var(--panel)); }\n.choices .no.c { grid-area: 2 / 4 / 3 / 5; z-index: 3; border-radius: 0 var(--r) 0 var(--r);\n  background: var(--fresh-bg); background: color-mix(in srgb, color-mix(in srgb, var(--s-fault) 50%, var(--fresh)) 34%, var(--panel)); }\n.choices .ring { z-index: 4; pointer-events: none; border: 2px solid; border-radius: var(--r); }\n.choices .ring.w { grid-area: 1 / 1 / 3 / 3; border-color: var(--s-done); }\n.choices .ring.k { grid-area: 2 / 2 / 4 / 5; border-color: var(--fresh); }\n.choices .ring.d { grid-area: 1 / 4 / 3 / 6; border-color: var(--s-fault); }\n.choices .hint { grid-area: 3 / 1 / 4 / 2; align-self: center; justify-self: end; padding-right: 10px; font-size: .8rem; color: var(--muted); text-align: right; }\n/* the answer in force: its button filled; its overlap with Comment a deeper mix */\n.choices .yes[aria-pressed=\"true\"]:not(.c) { background: var(--s-done); color: var(--panel); }\n.choices .no[aria-pressed=\"true\"]:not(.c) { background: var(--s-fault); color: var(--panel); }\n.choices:has(.yes:not(.c)[aria-pressed=\"true\"]) .yes.c { background: color-mix(in srgb, color-mix(in srgb, var(--s-done) 60%, var(--fresh)) 70%, var(--panel)); }\n.choices:has(.no:not(.c)[aria-pressed=\"true\"]) .no.c { background: color-mix(in srgb, color-mix(in srgb, var(--s-fault) 60%, var(--fresh)) 70%, var(--panel)); }\n/* the comment box open for a place: the outline of every button that place belongs to stays heavy */\n.choices:has(.yes.c[aria-pressed=\"true\"]) :is(.ring.w, .ring.k), .choices:has(.no.c[aria-pressed=\"true\"]) :is(.ring.d, .ring.k),\n.choices:has(.only[aria-pressed=\"true\"]) .ring.k { border-width: 4px; }\n/* pointing at or focusing a place: the same, lighter; pressing it: heavier, and every button it belongs to darkens */\n@media (hover: hover) {\n  .choices:has(.yes:not(.c):hover) .ring.w, .choices:has(.yes.c:hover) :is(.ring.w, .ring.k), .choices:has(.only:hover) .ring.k,\n  .choices:has(.no.c:hover) :is(.ring.d, .ring.k), .choices:has(.no:not(.c):hover) .ring.d { border-width: 4px; border-color: var(--ink); }\n  .choices button:hover { filter: brightness(.96); }\n}\n.choices:has(.yes:not(.c):focus-visible) .ring.w, .choices:has(.yes.c:focus-visible) :is(.ring.w, .ring.k), .choices:has(.only:focus-visible) .ring.k,\n.choices:has(.no.c:focus-visible) :is(.ring.d, .ring.k), .choices:has(.no:not(.c):focus-visible) .ring.d { border-width: 4px; border-color: var(--ink); }\n.choices:has(.yes:not(.c):active) .ring.w, .choices:has(.yes.c:active) :is(.ring.w, .ring.k), .choices:has(.only:active) .ring.k,\n.choices:has(.no.c:active) :is(.ring.d, .ring.k), .choices:has(.no:not(.c):active) .ring.d { border-width: 5px; border-color: var(--ink); }\n.choices button:active, .choices:has(.yes.c:active) :is(.yes, .only), .choices:has(.no.c:active) :is(.no, .only) { filter: brightness(.88); }\n@media (max-width: 560px) { .choices button { font-size: .85rem; padding: 2px 3px; } .choices .hint { display: none; } }\n.choices button:focus-visible, .notebox button:focus-visible, .clear:focus-visible, .notebox textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }\n.notebox { display: flex; flex-direction: column; gap: 8px; }\n.notebox label { font-size: .85rem; font-weight: 600; }\n.notebox small { font-size: .85rem; color: var(--muted); }\n.said .clear, .clear.say { align-self: flex-start; padding-left: 0; }\n.notebox textarea { width: 100%; min-height: 84px; font: inherit; font-size: 1rem; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); resize: vertical; }\n.notebox button { align-self: flex-start; min-height: 48px; min-width: 120px; padding: 8px 18px; font-weight: 600; border: 2px solid var(--ink); background: var(--ink); color: var(--bg); }\n.cfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }\n.state { font-size: .85rem; color: var(--muted); }\n.state.ok { color: var(--s-done); font-weight: 600; }\n.state.err { color: var(--accent); font-weight: 600; }\n.clear { border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 8px 4px; min-height: 40px; font-size: .9rem; }\n/* a table on a row (field \"table\") */\n.scores { border-top: 1px dashed var(--rule); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }\n.scores h3 { margin: 0; font-size: .85rem; font-weight: 600; color: var(--ink); text-wrap: balance; max-width: 68ch; }\n.scores .scroll { overflow-x: auto; max-width: 100%; }\n.scores table { border-collapse: collapse; font-size: .85rem; width: 100%; min-width: 30em; }\n.scores th, .scores td { padding: 5px 8px; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }\n.scores th { font-size: .7rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 600; vertical-align: bottom; white-space: normal; }\n.scores th:first-child, .scores td:first-child { text-align: left; white-space: normal; }\n.scores td { font-family: var(--f-mono); }\n.scores td:first-child { font-family: var(--f-text); font-weight: 500; }\n.scores td .note { color: var(--muted); font-weight: 400; font-size: .8rem; }\n.scores td.nil { color: var(--muted); }\n.scores tfoot td { border-bottom: 0; border-top: 2px solid var(--ink); font-weight: 600; }\n/* what the person writes on a row (collection \"notes\") */\n.ncount { grid-column: 2 / -1; font-size: .78rem; color: var(--fresh); font-weight: 600; }\n.notes { border-top: 1px dashed var(--rule); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.notes h3 { margin: 0; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 700; }\n.ncard .v { white-space: pre-wrap; }\n.ncard .v.md { white-space: normal; }\n.ncard .quiet-line, .checks .quiet-line { font-size: .85rem; color: var(--muted); }\n.ncard .clear { padding-left: 0; }\n.notes details.more { border: 1px dashed var(--rule); border-radius: 6px; }\n.notes details.more > .nlist { padding: 0 12px 12px; }\n.nlist { display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.sline { grid-column: 2 / -1; font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }\n/* questions for the owner (collection \"questions\"), shown in their row's open view */\n.qbar { appearance: none; font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); padding: 12px 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }\n.qbar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n/* Open questions: the bar and the filter button pulse slowly red; reduced motion gets a steady red outline instead */\n.qpulse .qbar, .qpulse .filters button[data-key=\"questions\"]:not([aria-pressed=\"true\"]) { --pulse: rgba(200, 40, 30, .30); box-shadow: 0 0 0 0 transparent; animation: qpulse 2.6s ease-in-out infinite; }\n@keyframes qpulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; background-color: var(--panel); } 50% { box-shadow: 0 0 12px 3px var(--pulse); background-color: var(--s-now-bg); } }\n@media (prefers-color-scheme: dark) { :host(:not([data-theme=\"light\"])) .qpulse .qbar, :host(:not([data-theme=\"light\"])) .qpulse .filters button[data-key=\"questions\"]:not([aria-pressed=\"true\"]) { --pulse: rgba(255, 107, 92, .45); } }\n:host([data-theme=\"dark\"]) .qpulse .qbar, :host([data-theme=\"dark\"]) .qpulse .filters button[data-key=\"questions\"]:not([aria-pressed=\"true\"]) { --pulse: rgba(255, 107, 92, .45); }\n@media (prefers-reduced-motion: reduce) { .qpulse .qbar, .qpulse .filters button[data-key=\"questions\"]:not([aria-pressed=\"true\"]) { animation: none; outline: 2px solid var(--accent); outline-offset: -2px; } }\n.qbar b { font-family: var(--f-mono); font-size: 1.6rem; font-variant-numeric: tabular-nums; color: var(--accent); }\n.qbar span { font-weight: 600; }\n.qbar small { color: var(--muted); font-size: .85rem; flex-basis: 100%; }\n.qcount { grid-column: 2 / -1; font-size: .78rem; color: var(--accent); font-weight: 600; }\n.questions { border-top: 1px dashed var(--rule); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.questions h3 { margin: 0; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); font-weight: 700; }\n.questions h3.quiet { color: var(--muted); }\n.qorphan { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); }\n.qcard { border: 1px solid var(--accent); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.qcard.answered { border-color: var(--rule); }\n.qhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }\n.qtopic { font-weight: 600; }\n.qwhen { margin-left: auto; font-family: var(--f-mono); font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }\n.qtext { font-size: 1rem; max-width: 68ch; overflow-wrap: anywhere; }\n.md p { margin: 0 0 .5em; } .md > :last-child { margin-bottom: 0; }\n.md ul, .md ol { margin: 0 0 .5em; padding-left: 1.4em; }\n.md h3, .md h4, .md h5, .md h6 { margin: .6em 0 .3em; font-size: .95rem; }\n.md code { font-family: var(--f-mono); background: var(--bg); padding: 0 4px; border-radius: 2px; }\n.md a { color: var(--accent); }\n.md .tscroll { overflow-x: auto; max-width: 100%; margin: 0 0 .5em; }\n.md table { border-collapse: collapse; font-size: .85rem; }\n.md th, .md td { padding: 4px 8px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }\n.md th { font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); font-weight: 600; }\n/* Questions in chat: each session's questions file as written (board/questions-file--<session>), read only */\n#qfiles { display: flex; flex-direction: column; gap: 10px; }\n#qfiles h2 { margin: 0; font-size: .95rem; letter-spacing: .06em; text-transform: uppercase; }\n.qfile { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); padding: 12px 14px; min-width: 0; }\n.qfile-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 8px; }\n.qfile-head b { font-weight: 600; }\n.qfile-head span { margin-left: auto; font-family: var(--f-mono); font-size: .72rem; color: var(--muted); }\n.qfile-text { max-width: 76ch; overflow-wrap: anywhere; }\n.qfile-text h3 { display: none; }\n.qfile .means { margin-top: 8px; font-size: .85rem; color: var(--muted); }\n/* a row's written plan (field \"plan\"), folded in its open view */\n.pmark { grid-column: 2 / -1; font-size: .78rem; color: var(--muted); font-weight: 600; }\n.plantext { padding: 0 14px 14px; max-width: 76ch; min-width: 0; overflow-wrap: anywhere; }\n.pics { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); }\n.pic { background: var(--panel); margin: 0; display: flex; flex-direction: column; min-width: 0; }\n.pic button { appearance: none; border: 0; padding: 0; cursor: zoom-in; display: block; background: #fff; }\n.pic button:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }\n.pic img { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; }\n.pic figcaption { font-size: .85rem; color: var(--muted); padding: 6px 10px 8px; }\n.qchoices { display: flex; flex-direction: column; gap: 8px; }\n.qchoice { appearance: none; font: inherit; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; min-height: 48px; padding: 10px 12px; border: 2px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); }\n.qchoice .cl { font-family: var(--f-mono); font-weight: 600; min-width: 1.2em; }\n.qchoice[aria-pressed=\"true\"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }\n.qform { display: flex; flex-direction: column; gap: 8px; }\n.qform label { font-size: .85rem; font-weight: 600; }\n.qform textarea { width: 100%; min-height: 84px; font: inherit; font-size: 1rem; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); resize: vertical; }\n.qrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }\n.qbtn { appearance: none; font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; min-height: 48px; min-width: 120px; padding: 8px 18px; border: 2px solid var(--accent); background: var(--accent); color: var(--panel); }\n.qbtn:disabled { opacity: .5; cursor: default; }\n.qbtn.quiet { border-color: var(--rule); background: var(--panel); color: var(--ink); min-width: 0; }\n.qchoice:focus-visible, .qbtn:focus-visible, .qform textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }\n.qans { background: var(--bg); padding: 10px 12px; border-radius: 6px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }\n.qans .k { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }\n.qans .v { white-space: pre-wrap; }\n/* what was asked and answered before on the same question (field \"history\") */\ndetails.more.qhist { border: 1px dashed var(--rule); border-radius: 6px; min-width: 0; }\ndetails.more.qhist > summary { padding: 10px 12px; }\n.qhist-list { display: flex; flex-direction: column; gap: 10px; padding: 0 12px 12px; min-width: 0; }\n.qhist-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-left: 10px; border-left: 3px solid var(--rule); overflow-wrap: anywhere; }\n.qhist-item.you { border-left-color: var(--accent); }\n.qhist-item .k { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }\n.qhist-item .t { font-weight: 600; }\n.qhist-item .v { max-width: 68ch; min-width: 0; overflow-wrap: anywhere; }\n.qhist-item.you .v { white-space: pre-wrap; }\n.lb { position: fixed; inset: 0; z-index: 20; background: rgba(10,14,18,.92); display: flex; flex-direction: column; padding: 12px; }\n.lb-bar { display: flex; justify-content: space-between; align-items: center; color: #e3e9ef; gap: 12px; padding-bottom: 8px; flex-wrap: wrap; }\n.lb-bar button { font: inherit; font-weight: 600; background: #e3e9ef; color: #12171d; border: 0; border-radius: 4px; padding: 8px 14px; min-height: 40px; cursor: pointer; }\n.lb-scroll { flex: 1; overflow: auto; background: #fff; }\n.lb-scroll img { max-width: none; display: block; }\n.lb-scroll.fit img { max-width: 100%; max-height: 100%; margin: auto; }\n@media (prefers-reduced-motion: no-preference) { details.row { transition: border-color .15s; } }\n", "body": "<div class=\"wrap\">\n  <header class=\"tb\">\n    <h1>Project Roadmap<small id=\"psub\">Every step, in order. Tap a row to see where it stands.</small></h1>\n    <div class=\"date\">\n      <div><span>Facts as of</span><b id=\"asof\">loading</b></div>\n      <div><span>Roadmap last changed</span><b id=\"lastchange\">loading</b></div>\n    </div>\n    <div class=\"counts\" id=\"counts\"></div>\n  </header>\n\n  <div class=\"notice\" id=\"notice\">Loading the roadmap's facts\u2026</div>\n\n  <button type=\"button\" class=\"qbar\" id=\"qbar\" hidden><b id=\"qb-left\">0</b><span id=\"qb-label\">questions for you</span><small id=\"qb-sub\">Tap to show the rows that ask them.</small></button>\n\n  <div class=\"checkbar\" id=\"checkbar\" hidden><b id=\"cb-left\">0</b><span id=\"cb-label\">checks still to try</span><small id=\"cb-sub\"></small></div>\n\n  <section aria-label=\"All steps at a glance\" id=\"stripbox\" hidden>\n    <div class=\"strip\" id=\"strip\"></div>\n    <div class=\"strip-legend\"><span id=\"strip-first\"></span><span id=\"strip-last\"></span></div>\n  </section>\n\n  <dl class=\"next\" id=\"next\" aria-label=\"What's next\" hidden></dl>\n\n  <section id=\"qfiles\" aria-label=\"Questions in chat\" hidden></section>\n\n  <nav class=\"filters\" id=\"filters\" aria-label=\"Show by status\" hidden></nav>\n\n  <main id=\"list\"></main>\n\n  <section id=\"setbox\" aria-label=\"Settings\" hidden>\n    <details class=\"sfold\" id=\"setfold\"><summary>Settings</summary><div id=\"setlist\"></div></details>\n  </section>\n\n  <footer>The facts update live as the work moves. Rows marked in blue changed within 2 hours of the newest change. Rows waiting for your look carry checks: open the row, try each one and tap Works or Doesn't work, and Claude is told at once; to say something with your answer, tap where Comment overlaps it, type, and tap Done; the part of Comment that overlaps neither says something about a check without answering it. Questions for you sit on the row they are about: pick a choice or type, then tap Answer, and Claude is told. Questions in chat shows each chat session's own questions file as it stands; answer those in that chat. You can write on any row: open it, type under \"Say something about this\" and tap Done, and Claude is told. Settings, at the bottom, shows this project's settings; a press there asks the project's main session to change one, and the page shows the new choice only once it has.</footer>\n</div>\n\n<div class=\"lb\" id=\"lb\" hidden role=\"dialog\" aria-modal=\"true\" aria-label=\"Picture full size\">\n  <div class=\"lb-bar\"><span id=\"lb-cap\"></span><span><button id=\"lb-fit\" type=\"button\">Actual size</button> <button id=\"lb-close\" type=\"button\">Close</button></span></div>\n  <div class=\"lb-scroll fit\" id=\"lb-scroll\"><img id=\"lb-img\" alt=\"\"></div>\n</div>"};
+window.RM_SRC = {"css": "\n/* Layout: a title-block header with counts, a strip with one cell per step, what's next, then one ordered list of steps; phases indented; rows open in place. */\n:host {\n  --bg: #f5f6f4;\n  --panel: #ffffff;\n  --ink: #1d2422;\n  --muted: #5d6764;\n  --rule: #d5dad6;\n  --accent: #c8281e;\n  --fresh: #0f6f8f;      --fresh-bg: #dcf0f6;\n  --s-done: #2f7d4f;      --s-done-bg: #e3f1e8;\n  --s-look: #a86a00;      --s-look-bg: #fbefd6;\n  --s-first: #2f5f8a;     --s-first-bg: #e2ecf5;\n  --s-now: #c8281e;       --s-now-bg: #fbe3e0;\n  --s-plan: #6b5a9a;      --s-plan-bg: #ece8f6;\n  --s-none: #7a8380;      --s-none-bg: #eceeed;\n  --s-fault: #9c2f6b;     --s-fault-bg: #f6e1ec;\n  --s-built: #1f7a78;     --s-built-bg: #dcf0ee;\n  --f-text: \"IBM Plex Sans\", \"Segoe UI\", system-ui, sans-serif;\n  --f-mono: \"IBM Plex Mono\", Consolas, \"Courier New\", monospace;\n}\n@media (prefers-color-scheme: dark) { :host(:not([data-theme=\"light\"])) {\n  --bg: #141917; --panel: #1c2220; --ink: #e6ebe8; --muted: #9aa6a2; --rule: #2f3835; --accent: #ff6b5c;\n  --fresh: #6fd0ee; --fresh-bg: #143340;\n  --s-done: #6fcf95; --s-done-bg: #1d3427;\n  --s-look: #f0b24a; --s-look-bg: #3a2d14;\n  --s-first: #7fb2e3; --s-first-bg: #1c2c3c;\n  --s-now: #ff7b6e; --s-now-bg: #3e1f1b;\n  --s-plan: #b3a3e6; --s-plan-bg: #2a2540;\n  --s-none: #8e9895; --s-none-bg: #252c2a;\n  --s-fault: #e58bbd; --s-fault-bg: #3b1d2e;\n  --s-built: #5fd3cf; --s-built-bg: #16363a;\n  color-scheme: dark;\n} }\n:host([data-theme=\"dark\"]) {\n  --bg: #141917; --panel: #1c2220; --ink: #e6ebe8; --muted: #9aa6a2; --rule: #2f3835; --accent: #ff6b5c;\n  --fresh: #6fd0ee; --fresh-bg: #143340;\n  --s-done: #6fcf95; --s-done-bg: #1d3427;\n  --s-look: #f0b24a; --s-look-bg: #3a2d14;\n  --s-first: #7fb2e3; --s-first-bg: #1c2c3c;\n  --s-now: #ff7b6e; --s-now-bg: #3e1f1b;\n  --s-plan: #b3a3e6; --s-plan-bg: #2a2540;\n  --s-none: #8e9895; --s-none-bg: #252c2a;\n  --s-fault: #e58bbd; --s-fault-bg: #3b1d2e;\n  --s-built: #5fd3cf; --s-built-bg: #16363a;\n  color-scheme: dark;\n}\n* { box-sizing: border-box; }\n[hidden] { display: none !important; }\n:host { background: var(--bg); color: var(--ink); font-family: var(--f-text); font-size: 15px; line-height: 1.45; }\n.wrap { max-width: 860px; margin: 0 auto; padding-block: 20px 48px;\n  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));\n  display: flex; flex-direction: column; gap: 18px; }\n\n/* title block */\n.tb { border: 2px solid var(--ink); background: var(--panel); display: grid; grid-template-columns: 1fr auto; }\n.tb h1 { margin: 0; padding: 14px 16px; font-size: 1.5rem; line-height: 1.15; font-weight: 700; text-wrap: balance; border-right: 1px solid var(--ink); }\n.tb h1 small { display: block; font-size: .8rem; font-weight: 500; color: var(--muted); margin-top: 4px; letter-spacing: .02em; }\n.tb .date { padding: 10px 14px; display: flex; flex-direction: column; justify-content: center; gap: 6px; font-family: var(--f-mono); }\n.tb .date span { font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: block; }\n.tb .date b { font-size: 1.05rem; display: block; }\n.tb .counts { grid-column: 1 / -1; border-top: 1px solid var(--ink); display: flex; flex-wrap: wrap; }\n.tb .counts button { appearance: none; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;\n  flex: 1 1 120px; padding: 8px 12px; border-right: 1px solid var(--rule); min-width: 0; }\n.tb .counts button:last-child { border-right: 0; }\n.tb .counts button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }\n.tb .counts b { font-family: var(--f-mono); font-size: 1.3rem; display: block; font-variant-numeric: tabular-nums; }\n.tb .counts span { font-size: .75rem; color: var(--muted); }\n@media (max-width: 520px) {\n  .tb { grid-template-columns: 1fr; }\n  .tb h1 { border-right: 0; border-bottom: 1px solid var(--ink); }\n  .tb .date { flex-direction: row; gap: 24px; }\n}\n\n/* strip: one cell per step */\n.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(22px, 1fr)); gap: 3px; }\n.strip button { appearance: none; border: 0; padding: 0; height: 28px; cursor: pointer; font-family: var(--f-mono); font-size: .62rem; color: var(--bg); font-weight: 600; }\n.strip button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }\n.strip-legend { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); margin-top: 4px; font-family: var(--f-mono); }\n\n/* what's next */\n.next { background: var(--panel); border: 1px solid var(--rule); border-top: 3px solid var(--accent); margin: 0; padding: 4px 14px; display: grid; grid-template-columns: 10em minmax(0, 1fr); }\n.next dt, .next dd { padding: 9px 0; border-bottom: 1px solid var(--rule); margin: 0; min-width: 0; }\n.next dt:nth-last-of-type(1), .next dd:last-child { border-bottom: 0; }\n.next dt { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding-top: 11px; padding-right: 12px; }\n.next dt:first-of-type { color: var(--accent); }\n.next dd { font-weight: 500; overflow-wrap: anywhere; }\n@media (max-width: 560px) { .next { grid-template-columns: 1fr; } .next dt { border-bottom: 0; padding-bottom: 0; } }\n\n/* filters */\n.filters { display: flex; flex-wrap: wrap; gap: 6px; }\n.filters button { appearance: none; font: inherit; font-size: .8rem; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--rule); background: var(--panel); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }\n.filters button[aria-pressed=\"true\"] { border-color: var(--ink); background: var(--ink); color: var(--bg); }\n.filters button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }\n\n/* list */\nh2 { font-size: .78rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 10px 0 6px; font-weight: 600; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }\n.list { display: flex; flex-direction: column; gap: 6px; }\n/* the row list is three folding sections: Planning, Working, Done */\n.folds { display: flex; flex-direction: column; gap: 6px; }\ndetails.sfold { min-width: 0; }\ndetails.sfold > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 4px; font-size: .95rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px solid var(--rule); }\ndetails.sfold > summary::before { content: \"+\"; font-family: var(--f-mono); color: var(--muted); display: inline-block; width: 1em; }\ndetails.sfold[open] > summary::before { content: \"\\2212\"; }\ndetails.sfold > summary .n { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }\ndetails.sfold > .list { margin: 8px 0 10px; }\nh3.sub { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 10px 0 0; }\n.pof { grid-column: 2 / -1; font-size: .78rem; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }\ndetails.row { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--c); min-width: 0; }\ndetails.row.phase { margin-left: 28px; }\n.runline { font-size: .9rem; color: var(--muted); padding: 2px 4px; }\ndetails.hgroup { margin: 4px 0 4px 14px; }\ndetails.hgroup > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }\ndetails.hgroup > summary .n { font-weight: 400; opacity: .7; }\ndetails.row.context { opacity: .5; }\n/* a done step folds its done sub-rows: they show, indented under it, only while the step is open */\n.fmark { grid-column: 2 / -1; font-size: .78rem; color: var(--s-done); font-weight: 600; }\nsummary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 3.2em minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 12px; }\nsummary::-webkit-details-marker { display: none; }\nsummary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }\n.num { font-family: var(--f-mono); font-weight: 600; font-size: .95rem; color: var(--muted); }\n.name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }\n.name::after { content: \"+\"; font-family: var(--f-mono); color: var(--muted); margin-left: 8px; font-weight: 500; }\ndetails.row[open] > summary .name::after { content: \"\\2212\"; }\n.tag { font-size: .72rem; font-weight: 600; padding: 3px 8px; border-radius: 4px; color: var(--c); background: var(--cb); white-space: nowrap; }\n.when { font-family: var(--f-mono); font-size: .72rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }\n.when.fresh { color: var(--fresh); background: var(--fresh-bg); padding: 3px 6px; border-radius: 4px; font-weight: 600; }\n@media (max-width: 560px) {\n  summary { grid-template-columns: 2.6em minmax(0, 1fr) auto; }\n  .name { grid-column: 2 / -1; }\n  .tag { grid-column: 2; justify-self: start; white-space: normal; }\n  .when { grid-column: 3; justify-self: end; }\n  details.row.phase { margin-left: 14px; }\n}\n.facts { margin: 0; padding: 12px 14px 14px; display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 8px 14px; border-top: 1px dashed var(--rule); }\n.facts dt { font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding-top: 2px; }\n.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; max-width: 68ch; }\n.facts dd.empty { color: var(--muted); font-style: italic; }\n.facts dd.waits { color: var(--accent); font-weight: 500; }\n@media (max-width: 560px) { .facts { grid-template-columns: 1fr; gap: 2px; } .facts dd { margin-bottom: 8px; } }\n.empty-note { color: var(--muted); font-style: italic; padding: 8px 0; }\n.notice { background: var(--panel); border: 1px dashed var(--rule); padding: 14px 16px; color: var(--muted); }\n.notice.bad { border-color: var(--accent); color: var(--accent); }\nfooter { font-size: .78rem; color: var(--muted); }\n/* Settings: this project's settings, each as the main session last recorded it in board/settings */\n#setlist { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 10px; }\n.setrow { background: var(--panel); border: 1px solid var(--rule); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }\n.setrow .means { font-size: .85rem; color: var(--muted); }\n.setrow .cur { font-size: .9rem; }\n.setbtns { display: flex; flex-wrap: wrap; gap: 8px; }\n.setbtns button { appearance: none; font: inherit; font-size: .9rem; min-height: 44px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--rule); background: var(--panel); color: var(--ink); cursor: pointer; }\n.setbtns button[aria-pressed=\"true\"] { border: 2px solid var(--ink); background: var(--ink); color: var(--bg); font-weight: 600; cursor: default; }\n.setbtns button.asked { border-style: dashed; border-color: var(--s-look); }\n.setbtns button:focus-visible, .setcopy button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }\n.setsess { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px dashed var(--rule); padding-top: 6px; }\n.setcopy { display: flex; gap: 8px; align-items: stretch; min-width: 0; }\n.setcopy input { flex: 1; min-width: 0; font-family: var(--f-mono); font-size: .8rem; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg); color: var(--ink); }\n.setcopy button { appearance: none; font: inherit; font-weight: 600; min-height: 44px; padding: 6px 16px; border: 2px solid var(--ink); background: var(--ink); color: var(--bg); border-radius: 6px; cursor: pointer; }\n\n/* checks the owner marks Works / Doesn't work */\n.checkbar { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--s-look); padding: 12px 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }\n.checkbar b { font-family: var(--f-mono); font-size: 1.6rem; font-variant-numeric: tabular-nums; color: var(--s-look); }\n.checkbar span { font-weight: 600; }\n.checkbar small { color: var(--muted); font-size: .85rem; flex-basis: 100%; }\n.checkbar small.bad { color: var(--s-fault); font-weight: 600; }\n/* Checks still to try: the bar and the filter button pulse slowly red, the same as questions; reduced motion gets a steady red outline instead */\n.cpulse .checkbar, .cpulse .filters button[data-key=\"totry\"]:not([aria-pressed=\"true\"]) { --pulse: rgba(200, 40, 30, .30); box-shadow: 0 0 0 0 transparent; animation: cpulse 2.6s ease-in-out infinite; }\n@keyframes cpulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; background-color: var(--panel); } 50% { box-shadow: 0 0 12px 3px var(--pulse); background-color: var(--s-now-bg); } }\n@media (prefers-color-scheme: dark) { :host(:not([data-theme=\"light\"])) .cpulse .checkbar, :host(:not([data-theme=\"light\"])) .cpulse .filters button[data-key=\"totry\"]:not([aria-pressed=\"true\"]) { --pulse: rgba(255, 107, 92, .45); } }\n:host([data-theme=\"dark\"]) .cpulse .checkbar, :host([data-theme=\"dark\"]) .cpulse .filters button[data-key=\"totry\"]:not([aria-pressed=\"true\"]) { --pulse: rgba(255, 107, 92, .45); }\n@media (prefers-reduced-motion: reduce) { .cpulse .checkbar, .cpulse .filters button[data-key=\"totry\"]:not([aria-pressed=\"true\"]) { animation: none; outline: 2px solid var(--accent); outline-offset: -2px; } }\n.ccount { grid-column: 2 / -1; font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }\n.ccount .bad { color: var(--s-fault); font-weight: 600; }\n.ccount .all { color: var(--s-done); font-weight: 600; }\n.checks { border-top: 1px dashed var(--rule); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }\n.checks h3 { margin: 0; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--s-look); font-weight: 700; }\ndetails.more { border-top: 1px dashed var(--rule); }\ndetails.more > summary { display: block; padding: 12px 14px; min-height: 44px; font-size: .9rem; font-weight: 600; color: var(--muted); }\ndetails.more > summary::before { content: \"+\"; font-family: var(--f-mono); display: inline-block; width: 1.2em; }\ndetails.more[open] > summary::before { content: \"\\2212\"; }\ndetails.more > summary:hover { color: var(--ink); }\ndetails.more > .facts { border-top: 0; padding-top: 0; }\n.check { border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.check.works { border-color: var(--s-done); background: var(--s-done-bg); }\n.check.fails { border-color: var(--s-fault); background: var(--s-fault-bg); }\n.check p { margin: 0; font-size: 1rem; font-weight: 500; overflow-wrap: anywhere; max-width: 68ch; }\n/* The answer buttons on a check look like three rounded buttons drawn as a Venn diagram: Works and Doesn't work side\n   by side, and Comment below them, raised so it lies over the inner lower part of both. Five places to press, each its\n   own button, stacked so each one's rounded edge is exactly the edge of its place: Comment (z 1) under Works and\n   Doesn't work (z 2), and the two overlaps (z 3) on top. The three outlines are drawn whole above everything (z 4) and\n   take no clicks. An overlap is the two colours mixed; pointing at, focusing or pressing a place thickens the outline\n   of every button it belongs to, so an overlap shows both. */\n.choices { --o: clamp(66px, 15%, 120px); --r: 14px; position: relative; display: grid; gap: 0;\n  grid-template-columns: minmax(0, 1fr) var(--o) 6px var(--o) minmax(0, 1fr); grid-template-rows: 18px 46px 46px; }\n.notebox button, .clear { appearance: none; font: inherit; cursor: pointer; border-radius: 6px; }\n.choices button { appearance: none; font: inherit; cursor: pointer; margin: 0; min-width: 0; border: 0; padding: 4px 6px; position: relative;\n  display: flex; align-items: center; justify-content: center; text-align: center;\n  font-size: 1.02rem; font-weight: 600; line-height: 1.15; color: var(--ink); overflow-wrap: normal; }\n.choices .yes:not(.c) { grid-area: 1 / 1 / 3 / 3; z-index: 2; border-radius: var(--r); background: var(--s-done-bg); padding-right: calc(var(--o) + 6px); }\n.choices .no:not(.c) { grid-area: 1 / 4 / 3 / 6; z-index: 2; border-radius: var(--r); background: var(--s-fault-bg); padding-left: calc(var(--o) + 6px); }\n.choices .only { grid-area: 2 / 2 / 4 / 5; z-index: 1; border-radius: var(--r); background: var(--fresh-bg); padding-top: 46px; }\n.choices .yes.c { grid-area: 2 / 2 / 3 / 3; z-index: 3; border-radius: var(--r) 0 var(--r) 0;\n  background: var(--fresh-bg); background: color-mix(in srgb, color-mix(in srgb, var(--s-done) 50%, var(--fresh)) 34%, var(--panel)); }\n.choices .no.c { grid-area: 2 / 4 / 3 / 5; z-index: 3; border-radius: 0 var(--r) 0 var(--r);\n  background: var(--fresh-bg); background: color-mix(in srgb, color-mix(in srgb, var(--s-fault) 50%, var(--fresh)) 34%, var(--panel)); }\n.choices .ring { z-index: 4; pointer-events: none; border: 2px solid; border-radius: var(--r); }\n.choices .ring.w { grid-area: 1 / 1 / 3 / 3; border-color: var(--s-done); }\n.choices .ring.k { grid-area: 2 / 2 / 4 / 5; border-color: var(--fresh); }\n.choices .ring.d { grid-area: 1 / 4 / 3 / 6; border-color: var(--s-fault); }\n.choices .hint { grid-area: 3 / 1 / 4 / 2; align-self: center; justify-self: end; padding-right: 10px; font-size: .8rem; color: var(--muted); text-align: right; }\n/* the answer in force: its button filled; its overlap with Comment a deeper mix */\n.choices .yes[aria-pressed=\"true\"]:not(.c) { background: var(--s-done); color: var(--panel); }\n.choices .no[aria-pressed=\"true\"]:not(.c) { background: var(--s-fault); color: var(--panel); }\n.choices:has(.yes:not(.c)[aria-pressed=\"true\"]) .yes.c { background: color-mix(in srgb, color-mix(in srgb, var(--s-done) 60%, var(--fresh)) 70%, var(--panel)); }\n.choices:has(.no:not(.c)[aria-pressed=\"true\"]) .no.c { background: color-mix(in srgb, color-mix(in srgb, var(--s-fault) 60%, var(--fresh)) 70%, var(--panel)); }\n/* the comment box open for a place: the outline of every button that place belongs to stays heavy */\n.choices:has(.yes.c[aria-pressed=\"true\"]) :is(.ring.w, .ring.k), .choices:has(.no.c[aria-pressed=\"true\"]) :is(.ring.d, .ring.k),\n.choices:has(.only[aria-pressed=\"true\"]) .ring.k { border-width: 4px; }\n/* pointing at or focusing a place: the same, lighter; pressing it: heavier, and every button it belongs to darkens */\n@media (hover: hover) {\n  .choices:has(.yes:not(.c):hover) .ring.w, .choices:has(.yes.c:hover) :is(.ring.w, .ring.k), .choices:has(.only:hover) .ring.k,\n  .choices:has(.no.c:hover) :is(.ring.d, .ring.k), .choices:has(.no:not(.c):hover) .ring.d { border-width: 4px; border-color: var(--ink); }\n  .choices button:hover { filter: brightness(.96); }\n}\n.choices:has(.yes:not(.c):focus-visible) .ring.w, .choices:has(.yes.c:focus-visible) :is(.ring.w, .ring.k), .choices:has(.only:focus-visible) .ring.k,\n.choices:has(.no.c:focus-visible) :is(.ring.d, .ring.k), .choices:has(.no:not(.c):focus-visible) .ring.d { border-width: 4px; border-color: var(--ink); }\n.choices:has(.yes:not(.c):active) .ring.w, .choices:has(.yes.c:active) :is(.ring.w, .ring.k), .choices:has(.only:active) .ring.k,\n.choices:has(.no.c:active) :is(.ring.d, .ring.k), .choices:has(.no:not(.c):active) .ring.d { border-width: 5px; border-color: var(--ink); }\n.choices button:active, .choices:has(.yes.c:active) :is(.yes, .only), .choices:has(.no.c:active) :is(.no, .only) { filter: brightness(.88); }\n@media (max-width: 560px) { .choices button { font-size: .85rem; padding: 2px 3px; } .choices .hint { display: none; } }\n.choices button:focus-visible, .notebox button:focus-visible, .clear:focus-visible, .notebox textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }\n.notebox { display: flex; flex-direction: column; gap: 8px; }\n.notebox label { font-size: .85rem; font-weight: 600; }\n.notebox small { font-size: .85rem; color: var(--muted); }\n.said .clear, .clear.say { align-self: flex-start; padding-left: 0; }\n.notebox textarea { width: 100%; min-height: 84px; font: inherit; font-size: 1rem; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); resize: vertical; }\n.notebox button { align-self: flex-start; min-height: 48px; min-width: 120px; padding: 8px 18px; font-weight: 600; border: 2px solid var(--ink); background: var(--ink); color: var(--bg); }\n.cfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }\n.state { font-size: .85rem; color: var(--muted); }\n.state.ok { color: var(--s-done); font-weight: 600; }\n.state.err { color: var(--accent); font-weight: 600; }\n.clear { border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 8px 4px; min-height: 40px; font-size: .9rem; }\n/* a table on a row (field \"table\") */\n.scores { border-top: 1px dashed var(--rule); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }\n.scores h3 { margin: 0; font-size: .85rem; font-weight: 600; color: var(--ink); text-wrap: balance; max-width: 68ch; }\n.scores .scroll { overflow-x: auto; max-width: 100%; }\n.scores table { border-collapse: collapse; font-size: .85rem; width: 100%; min-width: 30em; }\n.scores th, .scores td { padding: 5px 8px; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }\n.scores th { font-size: .7rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 600; vertical-align: bottom; white-space: normal; }\n.scores th:first-child, .scores td:first-child { text-align: left; white-space: normal; }\n.scores td { font-family: var(--f-mono); }\n.scores td:first-child { font-family: var(--f-text); font-weight: 500; }\n.scores td .note { color: var(--muted); font-weight: 400; font-size: .8rem; }\n.scores td.nil { color: var(--muted); }\n.scores tfoot td { border-bottom: 0; border-top: 2px solid var(--ink); font-weight: 600; }\n/* what the person writes on a row (collection \"notes\") */\n.ncount { grid-column: 2 / -1; font-size: .78rem; color: var(--fresh); font-weight: 600; }\n.notes { border-top: 1px dashed var(--rule); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.notes h3 { margin: 0; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 700; }\n.ncard .v { white-space: pre-wrap; }\n.ncard .v.md { white-space: normal; }\n.ncard .quiet-line, .checks .quiet-line { font-size: .85rem; color: var(--muted); }\n.ncard .clear { padding-left: 0; }\n.notes details.more { border: 1px dashed var(--rule); border-radius: 6px; }\n.notes details.more > .nlist { padding: 0 12px 12px; }\n.nlist { display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.sline { grid-column: 2 / -1; font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }\n/* questions for the owner (collection \"questions\"), shown in their row's open view */\n.qbar { appearance: none; font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); padding: 12px 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }\n.qbar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n/* Open questions: the bar and the filter button pulse slowly red; reduced motion gets a steady red outline instead */\n.qpulse .qbar, .qpulse .filters button[data-key=\"questions\"]:not([aria-pressed=\"true\"]) { --pulse: rgba(200, 40, 30, .30); box-shadow: 0 0 0 0 transparent; animation: qpulse 2.6s ease-in-out infinite; }\n@keyframes qpulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; background-color: var(--panel); } 50% { box-shadow: 0 0 12px 3px var(--pulse); background-color: var(--s-now-bg); } }\n@media (prefers-color-scheme: dark) { :host(:not([data-theme=\"light\"])) .qpulse .qbar, :host(:not([data-theme=\"light\"])) .qpulse .filters button[data-key=\"questions\"]:not([aria-pressed=\"true\"]) { --pulse: rgba(255, 107, 92, .45); } }\n:host([data-theme=\"dark\"]) .qpulse .qbar, :host([data-theme=\"dark\"]) .qpulse .filters button[data-key=\"questions\"]:not([aria-pressed=\"true\"]) { --pulse: rgba(255, 107, 92, .45); }\n@media (prefers-reduced-motion: reduce) { .qpulse .qbar, .qpulse .filters button[data-key=\"questions\"]:not([aria-pressed=\"true\"]) { animation: none; outline: 2px solid var(--accent); outline-offset: -2px; } }\n.qbar b { font-family: var(--f-mono); font-size: 1.6rem; font-variant-numeric: tabular-nums; color: var(--accent); }\n.qbar span { font-weight: 600; }\n.qbar small { color: var(--muted); font-size: .85rem; flex-basis: 100%; }\n.qcount { grid-column: 2 / -1; font-size: .78rem; color: var(--accent); font-weight: 600; }\n.questions { border-top: 1px dashed var(--rule); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.questions h3 { margin: 0; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); font-weight: 700; }\n.questions h3.quiet { color: var(--muted); }\n.qorphan { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); }\n.qcard { border: 1px solid var(--accent); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.qcard.answered { border-color: var(--rule); }\n.qhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }\n.qtopic { font-weight: 600; }\n.qwhen { margin-left: auto; font-family: var(--f-mono); font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }\n.qtext { font-size: 1rem; max-width: 68ch; overflow-wrap: anywhere; }\n.md p { margin: 0 0 .5em; } .md > :last-child { margin-bottom: 0; }\n.md ul, .md ol { margin: 0 0 .5em; padding-left: 1.4em; }\n.md h3, .md h4, .md h5, .md h6 { margin: .6em 0 .3em; font-size: .95rem; }\n.md code { font-family: var(--f-mono); background: var(--bg); padding: 0 4px; border-radius: 2px; }\n.md a { color: var(--accent); }\n.md .tscroll { overflow-x: auto; max-width: 100%; margin: 0 0 .5em; }\n.md table { border-collapse: collapse; font-size: .85rem; }\n.md th, .md td { padding: 4px 8px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }\n.md th { font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); font-weight: 600; }\n/* Questions in chat: each session's questions file as written (board/questions-file--<session>), read only */\n#qfiles { display: flex; flex-direction: column; gap: 10px; }\n#qfiles h2 { margin: 0; font-size: .95rem; letter-spacing: .06em; text-transform: uppercase; }\n.qfile { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); padding: 12px 14px; min-width: 0; }\n.qfile-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 8px; }\n.qfile-head b { font-weight: 600; }\n.qfile-head span { margin-left: auto; font-family: var(--f-mono); font-size: .72rem; color: var(--muted); }\n.qfile-text { max-width: 76ch; overflow-wrap: anywhere; }\n.qfile-text h3 { display: none; }\n.qfile .means { margin-top: 8px; font-size: .85rem; color: var(--muted); }\n/* a row's written plan (field \"plan\"), folded in its open view */\n.pmark { grid-column: 2 / -1; font-size: .78rem; color: var(--muted); font-weight: 600; }\n.plantext { padding: 0 14px 14px; max-width: 76ch; min-width: 0; overflow-wrap: anywhere; }\n.pics { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); }\n.pic { background: var(--panel); margin: 0; display: flex; flex-direction: column; min-width: 0; }\n.pic button { appearance: none; border: 0; padding: 0; cursor: zoom-in; display: block; background: #fff; }\n.pic button:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }\n.pic img { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; }\n.pic figcaption { font-size: .85rem; color: var(--muted); padding: 6px 10px 8px; }\n.qchoices { display: flex; flex-direction: column; gap: 8px; }\n.qchoice { appearance: none; font: inherit; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; min-height: 48px; padding: 10px 12px; border: 2px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); }\n.qchoice .cl { font-family: var(--f-mono); font-weight: 600; min-width: 1.2em; }\n.qchoice[aria-pressed=\"true\"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }\n.qform { display: flex; flex-direction: column; gap: 8px; }\n.qform label { font-size: .85rem; font-weight: 600; }\n.qform textarea { width: 100%; min-height: 84px; font: inherit; font-size: 1rem; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: var(--ink); resize: vertical; }\n.qrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }\n.qbtn { appearance: none; font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; min-height: 48px; min-width: 120px; padding: 8px 18px; border: 2px solid var(--accent); background: var(--accent); color: var(--panel); }\n.qbtn:disabled { opacity: .5; cursor: default; }\n.qbtn.quiet { border-color: var(--rule); background: var(--panel); color: var(--ink); min-width: 0; }\n.qchoice:focus-visible, .qbtn:focus-visible, .qform textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }\n.qans { background: var(--bg); padding: 10px 12px; border-radius: 6px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }\n.qans .k { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }\n.qans .v { white-space: pre-wrap; }\n/* what was asked and answered before on the same question (field \"history\") */\ndetails.more.qhist { border: 1px dashed var(--rule); border-radius: 6px; min-width: 0; }\ndetails.more.qhist > summary { padding: 10px 12px; }\n.qhist-list { display: flex; flex-direction: column; gap: 10px; padding: 0 12px 12px; min-width: 0; }\n.qhist-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-left: 10px; border-left: 3px solid var(--rule); overflow-wrap: anywhere; }\n.qhist-item.you { border-left-color: var(--accent); }\n.qhist-item .k { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }\n.qhist-item .t { font-weight: 600; }\n.qhist-item .v { max-width: 68ch; min-width: 0; overflow-wrap: anywhere; }\n.qhist-item.you .v { white-space: pre-wrap; }\n.lb { position: fixed; inset: 0; z-index: 20; background: rgba(10,14,18,.92); display: flex; flex-direction: column; padding: 12px; }\n.lb-bar { display: flex; justify-content: space-between; align-items: center; color: #e3e9ef; gap: 12px; padding-bottom: 8px; flex-wrap: wrap; }\n.lb-bar button { font: inherit; font-weight: 600; background: #e3e9ef; color: #12171d; border: 0; border-radius: 4px; padding: 8px 14px; min-height: 40px; cursor: pointer; }\n.lb-scroll { flex: 1; overflow: auto; background: #fff; }\n.lb-scroll img { max-width: none; display: block; }\n.lb-scroll.fit img { max-width: 100%; max-height: 100%; margin: auto; }\n@media (prefers-reduced-motion: no-preference) { details.row { transition: border-color .15s; } }\n", "body": "<div class=\"wrap\">\n  <header class=\"tb\">\n    <h1>Project Roadmap<small id=\"psub\">Every step, in order. Tap a row to see where it stands.</small></h1>\n    <div class=\"date\">\n      <div><span>Facts as of</span><b id=\"asof\">loading</b></div>\n      <div><span>Roadmap last changed</span><b id=\"lastchange\">loading</b></div>\n    </div>\n    <div class=\"counts\" id=\"counts\"></div>\n  </header>\n\n  <div class=\"notice\" id=\"notice\">Loading the roadmap's facts\u2026</div>\n\n  <button type=\"button\" class=\"qbar\" id=\"qbar\" hidden><b id=\"qb-left\">0</b><span id=\"qb-label\">questions for you</span><small id=\"qb-sub\">Tap to show the rows that ask them.</small></button>\n\n  <div class=\"checkbar\" id=\"checkbar\" hidden><b id=\"cb-left\">0</b><span id=\"cb-label\">checks still to try</span><small id=\"cb-sub\"></small></div>\n\n  <section aria-label=\"All steps at a glance\" id=\"stripbox\" hidden>\n    <div class=\"strip\" id=\"strip\"></div>\n    <div class=\"strip-legend\"><span id=\"strip-first\"></span><span id=\"strip-last\"></span></div>\n  </section>\n\n  <dl class=\"next\" id=\"next\" aria-label=\"What's next\" hidden></dl>\n\n  <section id=\"qfiles\" aria-label=\"Questions in chat\" hidden></section>\n\n  <nav class=\"filters\" id=\"filters\" aria-label=\"Show by status\" hidden></nav>\n\n  <main id=\"list\"></main>\n\n  <section id=\"setbox\" aria-label=\"Settings\" hidden>\n    <details class=\"sfold\" id=\"setfold\"><summary>Settings</summary><div id=\"setlist\"></div></details>\n  </section>\n\n  <footer>The facts update live as the work moves. Rows marked in blue changed within 2 hours of the newest change. Rows waiting for your look carry checks: open the row, try each one and tap Works or Doesn't work, and Claude is told at once; to say something with your answer, tap where Comment overlaps it, type, and tap Done; the part of Comment that overlaps neither says something about a check without answering it. Questions for you sit on the row they are about: pick a choice or type, then tap Answer, and Claude is told. Questions in chat shows a copy of each chat session's own questions file as it stands; answer those here, under the copy, or in that chat. You can write on any row: open it, type under \"Say something about this\" and tap Done, and Claude is told. Settings, at the bottom, shows this project's settings; a press there asks the project's main session to change one, and the page shows the new choice only once it has.</footer>\n</div>\n\n<div class=\"lb\" id=\"lb\" hidden role=\"dialog\" aria-modal=\"true\" aria-label=\"Picture full size\">\n  <div class=\"lb-bar\"><span id=\"lb-cap\"></span><span><button id=\"lb-fit\" type=\"button\">Actual size</button> <button id=\"lb-close\" type=\"button\">Close</button></span></div>\n  <div class=\"lb-scroll fit\" id=\"lb-scroll\"><img id=\"lb-img\" alt=\"\"></div>\n</div>"};
 window.RM_RUN = function (document, localStorage, claude) {
 (function () {
   var STATUS = [
@@ -1323,22 +1323,6 @@ window.RM_RUN = function (document, localStorage, claude) {
       row.appendChild(el("div", "means", s.c.map(function (c) { return c[1] + ": " + c[2] + "."; }).join(" ")));
       var now = s.c.filter(function (c) { return c[0] === cur; })[0];
       row.appendChild(el("div", "cur", now ? "Now: " + now[1] + "." : NOT_RECORDED));
-      if (s.k === "writes") {
-        // the person's own switch: shown, never asked for, never run
-        var cmd = settings && typeof settings.writes_switch === "string" ? settings.writes_switch : "";
-        if (!cmd) row.appendChild(el("div", "means", "The command to change it shows here once Claude's main session records this project's settings."));
-        else {
-          row.appendChild(el("div", "means", "Only you change this. To change it, run this yourself in a PowerShell window, not in Claude:"));
-          var cp = el("div", "setcopy"), inp = el("input"), cb = el("button", null, "Copy");
-          inp.id = "set-cmd"; inp.readOnly = true; inp.value = cmd; inp.setAttribute("aria-label", "The command to change who writes the roadmap");
-          cb.type = "button"; cb.setAttribute("aria-label", "Copy the command");
-          cb.addEventListener("click", function () { copyCommand(cmd); });
-          cp.appendChild(inp); cp.appendChild(cb); row.appendChild(cp);
-          if (cur === "main") row.appendChild(el("div", "means", "Then, in the project's main session, type /assistant:roadmap-start-writer."));
-          if (copyMsg) row.appendChild(el("div", "state ok", copyMsg));
-        }
-        box.appendChild(row); return;
-      }
       var btns = el("div", "setbtns"), open = a && a.status === "open" && a.value !== cur ? a : null;
       s.c.forEach(function (c) {
         var asked = open && open.value === c[0];
@@ -1384,12 +1368,36 @@ window.RM_RUN = function (document, localStorage, claude) {
   }
 
   // Questions in chat: each session's questions file, copied as written by that session (board/questions-file--<session>,
-  // {session, session_name, file, text, open, changed}). Read only: the person answers in that chat.
-  var qfiles = {};
+  // {session, session_name, file, text, open, changed}). The copy itself is never edited here; the person answers either in
+  // that chat or in the box under the copy, which tells Claude the answer the same way a mark or a comment is told.
+  var qfiles = {}, qfDrafts = {}, qfState = {}, qfSending = {};
+  function qfSend(id) {
+    var f = qfiles[id], text = String(qfDrafts[id] || "").trim();
+    if (!f || !text || qfSending[id]) return;
+    var nm = String(f.session_name || f.session || "a chat session"), file = String(f.file || "its questions file");
+    if (!db) { qfState[id] = { err: true, text: "Not sent: the page is not connected. Open it signed in to Claude." }; renderQFiles(); return; }
+    // saved as one request, board/ask-answer--<session>--<time>, so it reaches the session wherever the roadmap is shown
+    var ask = "ask-answer--" + String(f.session || id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 60) + "--" + Date.now();
+    var line = "Answered on the roadmap, for the questions file of the session \"" + nm + "\" (" + file + "): " + text + " (board/" + ask + ")";
+    qfSending[id] = true; qfState[id] = { text: "Sending…" }; renderQFiles();
+    db.doc("board/" + ask).set({ setting: "answer", session: String(f.session || ""), session_name: nm, file: file, answer: text,
+      asked: new Date().toISOString(), status: "open" }).then(function () {
+      sendToClaude(line, function () { return $("qf-" + id); }, "✓ Sent.", "answer", function (t, err) {
+        qfSending[id] = false; qfDrafts[id] = "";
+        qfState[id] = { ok: !err, err: !!err, text: t }; renderQFiles();
+      });
+    }, function (e) {
+      var code = e && e.code;
+      qfSending[id] = false;
+      qfState[id] = { err: true, text: code === "invalid_argument" || code === "not_granted" ? "Not sent: only the page's owner and editors can answer." : "Not sent: no connection right now. Tap Answer again." };
+      renderQFiles();
+    });
+  }
   function renderQFiles() {
     var box = $("qfiles"), ids = Object.keys(qfiles).sort(function (a, b) {
       return String(qfiles[a].session_name || a).localeCompare(String(qfiles[b].session_name || b));
     });
+    var act = document.activeElement, refocus = act && act.dataset && act.dataset.qf ? act.dataset.qf : "";
     box.textContent = "";
     box.hidden = !ids.length;
     applyPulse();
@@ -1401,9 +1409,25 @@ window.RM_RUN = function (document, localStorage, claude) {
       if (f.changed) head.appendChild(el("span", null, "Changed " + fmtStamp(f.changed)));
       card.appendChild(head);
       card.appendChild(mdEl("qfile-text md", f.text || ""));
-      card.appendChild(el("div", "means", "Answer these in that chat."));
+      card.id = "qf-" + id;
+      if (Number(f.open) > 0) {
+        var form = el("div", "qform"), taId = "qft-" + id;
+        var lab = el("label", null, "Your answer: by number and letter, for example \"1b\", or in your own words"); lab.htmlFor = taId;
+        var ta = el("textarea"); ta.id = taId; ta.dataset.qf = id; ta.rows = 2; ta.value = qfDrafts[id] || "";
+        var row = el("div", "qrow"), btn = el("button", "qbtn", qfSending[id] ? "Sending…" : "Answer"); btn.type = "button";
+        btn.disabled = !!qfSending[id] || !String(qfDrafts[id] || "").trim();
+        ta.addEventListener("input", function () { qfDrafts[id] = ta.value; btn.disabled = !!qfSending[id] || !ta.value.trim(); });
+        btn.addEventListener("click", function () { qfSend(id); });
+        row.appendChild(btn);
+        var st = qfState[id];
+        if (st) { var sp = el("span", "state" + (st.err ? " err" : st.ok ? " ok" : ""), st.text); sp.setAttribute("role", "status"); row.appendChild(sp); }
+        form.appendChild(lab); form.appendChild(ta); form.appendChild(row);
+        card.appendChild(form);
+      }
+      card.appendChild(el("div", "means", "Answer here or in that chat."));
       box.appendChild(card);
     });
+    if (refocus && $("qft-" + refocus)) $("qft-" + refocus).focus();
   }
 
   // live facts from the page's own database
@@ -1516,7 +1540,7 @@ window.RM_RUN = function (document, localStorage, claude) {
   var S = {
     db: null, meta: null, parts: {}, items: [], ans: {}, err: {}, panel: {}, drafts: {}, open: {},
     q: '', by: keepGet('by') || '', age: '', baseline: keepGet('seen') || '',
-    live: 'wait', ansLive: false, note: '', mine: {}, was: {}, think: {}, read: {}, reading: null, rmDocs: {}, chg: null, chgAsk: {}, chgSent: {}, rdGone: {}, rdAsk: {}, rdAll: {}, kept: {}, wup: {}, wo: {}, mail: mailNew(), tx: txNew(), sample: {}, box: {}, view: null, useUndone: {}, revDone: {}, standing: null, oldDone: {}, oldBack: {}, held: null
+    live: 'wait', ansLive: false, note: '', mine: {}, was: {}, think: {}, read: {}, reading: null, rmDocs: {}, chg: null, chgAsk: {}, chgSent: {}, rdGone: {}, rdAsk: {}, rdAll: {}, kept: {}, wup: {}, wo: {}, mail: mailNew(), tx: txNew(), sample: {}, box: {}, view: null, useUndone: {}, revDone: {}, standing: null, oldDone: {}, oldBack: {}, held: null, lessonSent: {}, lessonSay: {}, lessonFin: {}, lessonOp: {}
   };
 
   function $(id) { return document.getElementById(id); }
@@ -1528,6 +1552,13 @@ window.RM_RUN = function (document, localStorage, claude) {
   /* Every time on the page is written here: 12 hour form, or 24 hour form when the owner chose it in Settings.
      clk() does the same for a time inside words the assistant wrote (a card's history, a result). */
   function setts() { return (S.meta && S.meta.settings) || null; }
+  /* the Card button on every message in every channel: Settings, Sources, "Card button on messages" (on unless turned off) */
+  function cardBtnOn() { var st = setts(); return !(st && st.watch && st.watch.card_button === false); }
+  function cardBtn(ch, pid, mid) {
+    if (!cardBtnOn() || !ch || (pid == null && mid == null)) return '';
+    return '<button class="link cp-mk" type="button" data-a="msg-card" data-ch="' + h(ch) + '"' + (mid != null ? ' data-mid="' + h(mid) + '"' : ' data-pid="' + h(pid) + '"') +
+      ' title="Make a card from this message" aria-label="Make a card from this message">Card</button>';
+  }
   function clock24() { var st = setts(); return !!(st && st.page && st.page.clock === '24'); }
   function fmtT(d) { if (!d) return ''; var hh = d.getHours(), m = d.getMinutes(); if (clock24()) return (hh < 10 ? '0' : '') + hh + ':' + (m < 10 ? '0' : '') + m; return ((hh + 11) % 12 + 1) + ':' + (m < 10 ? '0' : '') + m + (hh < 12 ? ' AM' : ' PM'); }
   function clk(s) {
@@ -1563,6 +1594,7 @@ window.RM_RUN = function (document, localStorage, claude) {
   /* The self-improvement parts are gone from the page. Such an item is never drawn, whatever the data carries. */
   var OLD_SELF = {'Improvement': 1, 'Built': 1, 'Build failed': 1, 'Putting it back': 1, 'Put back': 1, 'Could not put back': 1, 'Reading your change': 1};
   function oldSelf(it) {
+    if (/^live:setup-/.test(String(it.source_key || ''))) return false;   /* a setup step's card is always drawn, whatever its status */
     if (/^(improve|built):/.test(String(it.source_key || '')) || /^Improvement:/.test(String(it.title || ''))) return true;
     return it.area === 'System' && (OLD_SELF[it.status] === 1 || it.status === 'Needs you');
   }
@@ -1577,7 +1609,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (it.wants) return String(it.wants);
     var cal = it.calendar && typeof it.calendar === 'object' && s !== 'done' ? it.calendar : null;
     if (cal && cal.certain && cal.date && (cal.all_day || cal.start)) return 'Put this on your calendar: ' + (cal.title ? cal.title + ', ' : '') + whenWords(cal) + '?';
-    var asks = asksOf(it), did = lastDid(it), guess = it.best_guess || it.recommended;
+    var asks = asksOf(it), did = faceDid(it), guess = it.best_guess || it.recommended;
     if (s === 'fyi') return '';
     if (s === 'done') return closedOnly(it) ? 'Nothing was done. Bring it back if it still needs doing.' : did || 'Finished.';
     if (s === 'someday') return asks[0] || 'Snoozed to Someday. Bring it back when you want it.';
@@ -1653,7 +1685,7 @@ window.RM_RUN = function (document, localStorage, claude) {
                ['important_senders_first', 'Importance'], ['recently_active', 'Recently active']];
   var SORT_SAYS = 'How the cards are ordered. Due date (the default): the soonest due date first, so late cards lead, then important cards, then the oldest. ' +
     'Newest first and Oldest first: by the date at the top right of each card. Waiting longest: the card that has sat longest where it is now comes first. ' +
-    'Importance: the most important first, and among equals the newest; it gets better as I learn what matters to you. ' +
+    'Importance: the most important first; among cards that ask something of you, the people you are most often in touch with come first; then the newest. It gets better as I learn what matters to you. ' +
     'Recently active: the card with the latest message first. Saved at once, on every device.';
   var GROUP_SAYS = 'On (the default): the cards stay together by kind, in the order Card order in Settings gives (Needs you, Waiting and Someday, FYI, Done), and Sort by orders them within each kind. ' +
     'Off: every card the filter shows in one list, ordered by Sort by alone. Hidden is always last either way. Saved at once, on every device.';
@@ -1691,16 +1723,17 @@ window.RM_RUN = function (document, localStorage, claude) {
   }
   /* One key per card for each sort, the same as the engine's (order.key_for, without its asks-first part); smaller comes first.
      Due date: the soonest due date first, then important, then how often he is in touch with the sender, then the oldest.
-     Waiting longest: since the card last moved (state_changed_at). Importance: importance, then the newest. Recently active: the latest message. */
+     Waiting longest: since the card last moved (state_changed_at). Importance: importance, then how often he is in touch with
+     whoever asks something of him on the card (order.key_for), then the newest. Recently active: the latest message. */
   function lastT(it) { var t = T(it.last_at); (it.messages || []).forEach(function (m) { t = Math.max(t, T(m.when)); }); return t || fromT(it); }
   function sortKey(it, mode) {
     if (mode === 'newest') return [-fromT(it)];
     if (mode === 'oldest') return [fromT(it)];
     if (mode === 'waiting') return [T(it.state_changed_at) || fromT(it)];
-    if (mode === 'important') return [-(+it.importance || 0), -fromT(it)];
+    if (mode === 'important') return [-(+it.importance || 0), /^(answer|approval|do)$/.test(String(it.needs || '')) ? -(+((it.contact || {}).level) || 0) : 0, -fromT(it)];
     if (mode === 'recent') return [-lastT(it)];
-    var due = it.due_date ? T(String(it.due_date).slice(0, 10)) : 0;
-    return [due ? 0 : 1, due, -(+it.importance || 0), -(+((it.contact || {}).level) || 0), T(it.source_when) || T(it.created_at) || T(it.updated_at)];
+    var due = it.due_date && !it.stale ? T(String(it.due_date).slice(0, 10)) : 0;
+    return [it.stale ? 1 : 0, due ? 0 : 1, due, it.stale ? 0 : -(+it.importance || 0), -(+((it.contact || {}).level) || 0), T(it.source_when) || T(it.created_at) || T(it.updated_at)];
   }
   function keyCmp(a, b) { for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; }
   /* Within a kind: the sort alone; an answered card takes its place by its date like any other. The engine's rank is its own
@@ -1764,6 +1797,9 @@ window.RM_RUN = function (document, localStorage, claude) {
   function stays(it, a) {
     var n = pressName(a);
     if (!n && !isSend(a) && a && !a.calendar && (a.action === 'answer' || a.action === 'change') && a.label && a.question) return true;     /* one question's own answer button: the card stays */
+    /* a card of several questions works as nested cards (spec 4.7): answering one, by its button, the calendar or his own words
+       for it, closes that question alone; the card stays until every question is settled */
+    if (a && !isSend(a) && (a.question || a.calendar || n === 'approve') && questionsOf(it, sect(it)).length > 1) return true;
     if (n === 'rule_offer') return /^(discuss|cancel)$/.test(String(pressOf(a).do));      /* rewording or cancelling a proposed rule: the card stays */
     if (n === 'wait_longer') return a.status === 'done';             /* acted on: the card is waiting again, in its own place */
     return n === 'bring_back' || n === 'never_junk' || n === 'undo' || n === 'always_show' || n === 'write_them' || n === 'old_card' || n === 'old_keep' || (n === 'approve' && !!it.draft && !!sendCfg());
@@ -1839,6 +1875,13 @@ window.RM_RUN = function (document, localStorage, claude) {
     'Standing approval made': 'You let me do this without asking', 'Not made': 'You said no', 'Holding their mail': 'Hiding their mail'};
   function statusSay(st) { st = String(st || ''); return /^Joined into /.test(st) ? 'Merged into another card' : STATUS_SAY[st] || st; }
   function lastDid(it) { return it.assistant_did ? String(it.assistant_did).split('\n').filter(Boolean).pop() : ''; }
+  /* The newest history line for the card's face, leaving out the lines its lesson box already says (lesson_rules.on_card
+     "lines"), so a rule is shown once on the card */
+  function faceDid(it) {
+    var l = it.lesson, skip = l && l.say && Array.isArray(l.lines) ? l.lines : [], all = String(it.assistant_did || '').split('\n').filter(Boolean);
+    for (var i = all.length - 1; i >= 0; i--) if (skip.indexOf(all[i].trim()) < 0) return all[i];
+    return '';
+  }
   /* A finished card nobody acted on: joined into another card, or closed by the assistant's own reading with no press,
      answer or outcome of his. It is not shown as handled: it has its own fold under Handled for you, named for what happened. */
   function closedOnly(it) {
@@ -1961,13 +2004,17 @@ window.RM_RUN = function (document, localStorage, claude) {
       }
       story = parts.join('');
     }
+    /* Context is one narrative (spec 3.2): every message and paper it rests on is a link inside the story itself; one the story
+       does not name is told in the same story, as a link, never listed apart. There is no Evidence section. */
+    var tell = [];
+    if (unlinked.length) tell.push((msgs.length === 1 ? 'It came in ' : unlinked.length < msgs.length ? 'It also rests on ' : 'It rests on ') + unlinked.map(function (m) { return viewLink(h(msgWords(m)), {msg: m.id, name: m.subject || msgWords(m)}); }).join(', ') + '.');
+    else if (it.source_text && (it.source_ref || it.source_who) && !msgs.length) tell.push(viewLink('The message it came from', {msg: -1, name: it.source_ref || it.source_who}) + ' is where it started.');
+    if (left.length) tell.push((left.length === 1 ? 'The paper with it is ' : 'The papers with it are ') + (left.length > 1 ? left.slice(0, -1).join(', ') + ' and ' + left[left.length - 1] : left[0]) + '.');
+    if (tell.length) story = (story ? story + ' ' : '') + tell.join(' ');
     var o = lead.length ? '<p class="ctx-lead">' + lead.join(' ') + '</p>' : '';
     if (story) o += '<div class="detail story">' + story + '</div>';
     if (it.rule && it.rule.from) o += '<p>This rule came from what you pressed on the card <b>' + hc(it.rule.from) + '</b>.</p>';
     if (it.update && it.update.version) o += updHtml(it);
-    if (left.length) o += '<p>' + (left.length === 1 ? 'The paper: ' : 'The papers: ') + left.join(', ') + '.</p>';
-    if (unlinked.length) o += '<p>' + (msgs.length === 1 ? 'It came in ' : unlinked.length < msgs.length ? 'It also rests on ' : 'It rests on ') + unlinked.map(function (m) { return viewLink(h(msgWords(m)), {msg: m.id, name: m.subject || msgWords(m)}); }).join(', ') + '.</p>';
-    else if (it.source_text && (it.source_ref || it.source_who)) o += '<p>' + viewLink('The message it came from', {msg: -1, name: it.source_ref || it.source_who}) + '.</p>';
     if (it.sample && s !== 'done') o += '<p>' + viewLink('Their newest email', {sample: 1, name: 'Their newest email'}) + ' shows what this sender writes.</p>';
     if (it.roadmap && it.roadmap.key && rmCan() && rmDoc(it.roadmap.key)) o += '<p><button class="link" data-a="rm-card">Open it in the roadmap</button></p>';
     var a = ageDays(it), about = [statusSay(it.status), a < 1 ? 'arrived today' : plural(a, 'day') + ' old'].filter(Boolean);
@@ -1979,8 +2026,8 @@ window.RM_RUN = function (document, localStorage, claude) {
   /* The marks beside the title: Due, Important and New only. */
   function tagsHtml(it) {
     var o = '';
-    if (it.due_date) { var late = it.due_date < today(); o += '<span class="tag ' + (it.due_date <= today() ? 'crit' : 'warn') + '">' + (late ? 'Was due ' : it.due_date === today() ? 'Due today' : 'Due ') + (it.due_date === today() ? '' : h(fmtD(D(it.due_date)))) + '</span>'; }
-    if (it.importance) o += '<span class="tag crit">Important</span>';
+    if (it.due_date) { var late = it.due_date < today(); o += '<span class="tag ' + (it.stale ? 'old' : it.due_date <= today() ? 'crit' : 'warn') + '">' + (late ? 'Was due ' : it.due_date === today() ? 'Due today' : 'Due ') + (it.due_date === today() ? '' : h(fmtD(D(it.due_date)))) + '</span>'; }
+    if (it.importance && !it.stale) o += '<span class="tag crit">Important</span>';      /* old news is never shown as urgent (spec 3.8) */
     if (isNew(it)) o += '<span class="tag new">New</span>';
     return o;
   }
@@ -2028,8 +2075,11 @@ window.RM_RUN = function (document, localStorage, claude) {
   function questionsHtml(it, s) {
     var qs = questionsOf(it, s), first = leadOf(it, s, qs);
     if (!qs.length) return '';
+    var sent = S.ans[it.key], sentQ = sent && (sent.status === 'saved' || sent.status === 'working') && !isSend(sent) ? +(sent.question || (sent.calendar || pressName(sent) === 'approve' ? 1 : 0)) : 0;
     return '<ol class="qs">' + qs.map(function (q, i) {
       var rec = q.choices.filter(function (c) { return c.recommended; })[0];
+      /* the question just answered closes at once, a small closed card with his answer, while the others stay open */
+      if (qs.length > 1 && sentQ === i + 1) return '<li class="q-closed"><div class="q-ask">Answered: ' + hc(q.ask) + '</div><div class="q-said">Your answer: ' + hc(sent.label || saidOf(sent) || sent.text || '') + '</div></li>';
       var btns = i === 0 && first.length ? first : choiceBtns(q.choices, qs.length > 1 ? i + 1 : 0);
       return '<li><div class="q-ask">' + hc(q.ask) + (rec ? ' <span class="q-rec">Recommended: ' + hc(rec.label) + '</span>' : '') + '</div>' +
         '<div class="acts' + (btns.some(function (x) { return x[0] === 'choice' && x[1].length > 30; }) ? ' tall' : '') + '">' + btns.map(btnHtml).join('') + '</div></li>';
@@ -2050,7 +2100,7 @@ window.RM_RUN = function (document, localStorage, claude) {
   function leadOf(it, s, qs) {
     var lead = [], cal = it.calendar && typeof it.calendar === 'object' && s !== 'done' && s !== 'fyi' && s !== 'someday' ? it.calendar : null;
     if (s === 'done' || s === 'someday') return lead;
-    if (it.rsi && it.rsi.id) return [['rsi-go', it.rsi.kind === 'setting' ? 'Apply' : 'Approve', 'primary'], ['rsi-no', 'Reject', '']];     /* a rule change card: its two buttons only */
+    if (it.rsi && it.rsi.id) return [['rsi-go', 'Promote', 'primary'], ['rsi-no', 'Reject', '']];     /* a rule change card: Promote or Reject only */
     if (cal) { lead.push(['cal-add', 'Add to calendar', 'primary']); lead.push(['cal-open', 'Pick another time', '']); }
     else if (it.update && it.update.version) lead.push(['upd-go', 'Update', 'primary']);
     else if (it.rule && (s === 'decide' || s === 'words' || s === 'small')) lead.push(['approve', 'Save this rule', 'primary']);
@@ -2064,43 +2114,43 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (qs.length && !lead.some(function (x) { return x[0] === 'other'; })) lead.push(['other', 'Other', '', null, qs.length > 1 ? {q: 1} : {}]);
     return lead;
   }
-  /* One row of buttons, one meaning each, in this order: the recommended action, the other choices, Other, Reply, Later, Done,
-     Not needed (B1-B9). A card shows only the ones that apply; a card that asks nothing leads with Done. No More. */
+  /* One row of buttons on the card's front, one meaning each, the same on every card: Done first and always at the top, then the
+     recommended action and the other choices, Reply, No or Drop, Snooze, each Not needed choice, Other. No More, no menus. */
   function buttons(it, s) {
     var lead = [], tail = [], ch = [], qs = questionsOf(it, s), cal = it.calendar && typeof it.calendar === 'object' && s !== 'done' && s !== 'fyi' && s !== 'someday' ? it.calendar : null;
     var p = S.panel[it.key], k = h(it.key), o = '', key = String(it.source_key || '');
     var teach = teachOf(it, s), nn = teach.filter(function (t) { return /^not_needed/.test(t); }), fromSender = !!(it.sender || (it.messages || []).length || it.source_text);
     var openCard = s !== 'done' && s !== 'someday';
     if (s === 'done') lead.push(['back', 'Bring it back', 'primary']);
-    else if (s === 'someday') { lead.push(['back', 'Bring it back', 'primary']); lead.push(['done', 'Done', '']); }
-    else if (it.rsi && it.rsi.id) { if (!qs.length) lead = leadOf(it, s, qs); }      /* a rule change card: Approve or Apply, and Reject; no Snooze or Done */
+    else if (s === 'someday') { lead.push(['done', 'Done', '']); lead.push(['back', 'Bring it back', 'primary']); }
+    else if (it.own_buttons_only) { if (!qs.length) lead = leadOf(it, s, qs); }      /* a card the engine marks so (the setup welcome card): its own buttons, no Done, Drop or Snooze */
     else {
+      /* Done is the first button on every open card and always means the task is done (spec 4.1, 3.4) */
+      var yesNo = !!(it.rule || /^(rule:|live:standing-|live:projwrite-)/.test(key));
       if (!qs.length) lead = leadOf(it, s, qs);         /* with a question, its buttons are under it (questionsHtml) */
-      if (sendCfg() && replyOf(it) && !it.draft && !cal && !it.rule && !(it.update && it.update.version) && !(it.roadmap && it.roadmap.key)) tail.push(['write', 'Reply', '']);
-      /* a card that asks yes or no (a proposed rule, a standing approval offer, a project write) has its own No in Done's place, and no Drop */
-      var yesNo = !!(it.rule || /^(rule:|live:standing-|live:projwrite-)/.test(key)), done = yesNo ? ['no', 'No', ''] : ['done', 'Done', ''];
-      /* on every open card: Done (a task finished), Drop (not to be considered), Snooze, Other; Got it only where nothing is asked */
-      if (!lead.length && !qs.length) {
-        if (!yesNo && it.needs === 'nothing') lead.push(['got-it', 'Got it', 'primary']); else done[2] = 'primary';
-        lead.push(done);
-      } else tail.push(done);
-      if (!yesNo) tail.push(['drop', 'Drop', '']);
-      tail.push(['later', 'Snooze', '']);
-      if (nn.length && fromSender) tail.push(['not-needed', 'Not needed', '']);
-      if (!qs.length && !lead.some(function (x) { return x[0] === 'other'; })) tail.push(['other', 'Other', '', null, {noq: '1'}]);
-      /* the switchable buttons the engine chose for this card (card.switches): each is its own press, its meaning the engine's */
-      (Array.isArray(it.switches) ? it.switches : []).forEach(function (w) { if (w && w.id && w.label) tail.push(['switch', h(w.label), '', null, {p: w.id}]); });
+      lead.unshift(['done', 'Done', lead.length || qs.length ? '' : 'primary']);
+      if (!(it.rsi && it.rsi.id)) {
+        if (sendCfg() && replyOf(it) && !it.draft && !cal && !it.rule && !(it.update && it.update.version) && !(it.roadmap && it.roadmap.key)) tail.push(['write', 'Reply', '']);
+        if (!yesNo && it.needs === 'nothing' && lead.length === 1) lead.push(['got-it', 'Got it', '']);
+        /* a card that asks yes or no (a proposed rule, a standing approval offer, a project write) has its own No beside Done */
+        if (yesNo) tail.push(['no', 'No', '']);
+        else tail.push(['drop', 'Drop', '']);
+        tail.push(['later', 'Snooze', '']);
+        /* Not needed: each of its choices is its own button on the front, no menu */
+        if (nn.length && fromSender) {
+          if (nn.indexOf('not_needed_this') >= 0) tail.push(['nn-go', 'Not needed', '', null, {t: 'this'}]);
+          if (nn.indexOf('not_needed_sender') >= 0) tail.push(['nn-go', 'Not needed: this sender', '', null, {t: 'sender'}]);
+          if (nn.indexOf('not_needed_kind') >= 0) tail.push(['nn-other', 'Not needed: other', '']);
+        }
+        if (!qs.length && !lead.some(function (x) { return x[0] === 'other'; })) tail.push(['other', 'Other', '', null, {noq: '1'}]);
+        /* the switchable buttons the engine chose for this card (card.switches): each is its own press, its meaning the engine's */
+        (Array.isArray(it.switches) ? it.switches : []).forEach(function (w) { if (w && w.id && w.label) tail.push(['switch', h(w.label), '', null, {p: w.id}]); });
+      }
     }
     var dup = pickShown(it, s) ? pickAct(it.pick) : '';      /* the pick's own button is first already: not twice */
-    var row = lead.concat(tail).filter(function (x) { return !dup || x[0] !== dup; }), tall = row.some(function (x) { return x[0] === 'choice' && x[1].length > 30; });
-    o += '<div class="acts row-main' + (tall ? ' tall' : '') + '">' + row.map(btnHtml).join('') + '</div>';
-    if (p === 'nn') {
-      o += '<div class="panel-box"><label>What did you not need?</label><div class="acts">' +
-        (nn.indexOf('not_needed_this') >= 0 ? btnHtml(['nn-go', 'Just this one', '', null, {t: 'this'}]) : '') +
-        (nn.indexOf('not_needed_sender') >= 0 ? btnHtml(['nn-go', 'Everything from this sender', '', null, {t: 'sender'}]) : '') +
-        (nn.indexOf('not_needed_kind') >= 0 ? btnHtml(['nn-other', 'Other', '']) : '') +
-        btnHtml(['cancel', 'Cancel', '']) + '</div></div>';
-    } else if (p === 'later') {
+    var row = lead.concat(tail).filter(function (x) { return !dup || x[0] !== dup || x[0] === 'done'; }), tall = row.some(function (x) { return x[0] === 'choice' && x[1].length > 30; });
+    if (row.length) o += '<div class="acts row-main' + (tall ? ' tall' : '') + '">' + row.map(btnHtml).join('') + '</div>';
+    if (p === 'later') {
       var offers = laterOffers();
       o += '<div class="panel-box"><label>Bring this back</label><div class="acts">' +
         LATER.filter(function (w) { return offers.indexOf(w[0]) >= 0; }).map(function (w) { return '<button class="btn" data-a="later-go" data-when="' + w[0] + '">' + w[1] + '</button>'; }).join('') + '</div>' +
@@ -2112,23 +2162,84 @@ window.RM_RUN = function (document, localStorage, claude) {
     } else if ((p === 'write' || p === 'review') && (it.draft || replyOf(it))) {
       o += writerHtml(it);
     }
-    if (openCard) o += boxHtml(it);
-    if (S.err[it.key]) o += '<div class="err" role="alert">' + h(S.err[it.key]) + '</div>';
     return o;
   }
-  /* My pick (picks.py): what I predict he will do with this card, its first button; one press does it. What he did instead
-     on the last card like it sits beside it, so the choices grow from his habits. Not on a closed card or a rule change card. */
+  /* Below the questions: the box with Save beside it, on every card (spec 3.4, 4.5), then any error */
+  function boxEnd(it, s) {
+    return boxHtml(it) + (S.err[it.key] ? '<div class="err" role="alert">' + h(S.err[it.key]) + '</div>' : '');
+  }
+  /* My pick (picks.py): what I predict he will do with this card, its first button; one press does it. Not on a closed card
+     or a rule change card. */
   function pickShown(it, s) { return !!(it.pick && it.pick.label && s !== 'done' && s !== 'someday' && !(it.rsi && it.rsi.id)); }
   function pickAct(p) {
     return p && p.do === 'press' ? ({done: 'done', got_it: 'got-it', drop: 'drop', approve: 'approve', wait_longer: 'keep-waiting', no: 'no', not_needed: 'not-needed'})[p.press] || '' : '';
   }
   function pickHtml(it, s) {
     if (!pickShown(it, s)) return '';
-    var lt = it.last_time;
-    return '<div class="acts pick-row"><span class="pick-tag">My pick</span>' + btnHtml(['pick', hc(it.pick.label), 'primary']) +
-      (lt && lt.label ? btnHtml(['last-time', hc('Last time: ' + lt.label), '']) : '') + '</div>';
+    return '<div class="acts pick-row"><span class="pick-tag">My pick</span>' + btnHtml(['pick', hc(it.pick.label), 'primary']) + '</div>';
   }
-  /* The answer one press of a pick (or of what he did last time) sends: the same as pressing that choice or button. */
+  /* What his answer on this card taught (lesson_rules.py), shown after he answers: the rule it counted toward or my guess at
+     his reason, with Correct it and Don't learn from this; or my question (why he chose this, or what is different from a
+     rule of his), with a box. Each is sent at once; the card shows the outcome when the next update brings it. */
+  function lessonHtml(it) {
+    var l = it.lesson, k = h(it.key), sent = S.lessonSent[it.key], a = sent && S.ans[sent];
+    if (!l || !l.say) return '';
+    /* his words on the lesson are finished once their answer is done or failed, or once the card's lesson has changed since he
+       sent them: the card's own lesson then says the outcome, so neither the waiting line nor the outcome line shows again */
+    if (a && (a.status === 'done' || a.status === 'failed')) S.lessonFin[it.key] = sent;
+    var moved = !!sent && S.lessonSay[it.key] !== undefined && S.lessonSay[it.key] !== l.say;
+    if (moved) S.lessonFin[it.key] = sent;
+    if (a && (moved || (S.lessonFin[it.key] === sent && a.status !== 'done' && a.status !== 'failed'))) a = null;
+    if (l.state === 'working') return '<div class="rule-offer lesson" role="status"><div class="reading"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>' + hc(l.say) + '</div></div>';
+    var o = '<div class="rule-offer lesson" role="group" aria-label="What I learned"><div class="ro-said">' + hc(l.say) + '</div>';
+    if (a && a.status !== 'failed' && a.status !== 'done') return o + '<div class="reading" role="status"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>' + h(LESSON_WAIT[S.lessonOp[it.key]] || 'Got it. You\'re done with this card. I may add a note here.') + '</div></div>';
+    if (a && (a.outcome || a.result) && a.status === 'done' && (l.lines || []).indexOf(String(a.outcome || a.result).trim()) < 0) o += '<div class="ro-why">' + hc(a.outcome || a.result) + '</div>';      /* the box's own line already says it: once */
+    if (a && a.status === 'failed') o += '<div class="ro-why bad">' + hc(a.outcome || 'That did not go through. Try again.') + '</div>';
+    var asking = l.ask || S.panel[it.key] === 'ls-correct';
+    if (asking) {
+      var lab = l.ask === 'different' ? "What's different this time?" : l.clarify ? 'Which do you mean?' : l.ask === 'why' ? 'Why did you choose this?' : 'What was your reason?';
+      o += '<div class="ask-box marked"><label for="ls-' + k + '">' + h(lab) + '</label>' +
+        '<textarea autocomplete="off" id="ls-' + k + '" rows="1" maxlength="600" data-draft="ls:' + k + '" placeholder="' + h(lab) + '">' + h(S.drafts['ls:' + it.key] || '') + '</textarea>' +
+        '<button class="btn primary" data-a="ls-send">Save</button>' + (l.ask ? '' : '<button class="btn" data-a="ls-cancel">Cancel</button>') + '</div>';
+      if (S.err[it.key]) o += '<div class="ro-why bad" role="alert">' + hc(S.err[it.key]) + '</div>';
+    }
+    var dl = l.discuss || null, talking = !asking && l.can_discuss && (S.panel[it.key] === 'ls-discuss' || !!(dl && (dl.talk || []).length));
+    if (talking) o += lessonTalkHtml(it, l, dl || {});
+    o += '<div class="acts">' + (l.can_correct && !asking ? btnHtml(['ls-correct', 'Correct it', '']) : '') + (l.can_discuss && !asking && !talking ? btnHtml(['ls-discuss', 'Discuss', '']) : '') + btnHtml(['ls-forget', "Don't learn from this", '']) + '</div>';
+    return o + '</div>';
+  }
+  var LESSON_WAIT = {discuss: 'Thinking about the wording. Your rule is still in use as it reads.', use_wording: 'Rewording your rule.', keep_wording: 'Leaving your rule as it was.'};
+  /* Discuss on a rule's note (lesson_rules._discuss): the rule as it reads and is used now, the talk so far, a new wording
+     when I offered one (Use this wording rewords the same rule; Keep it as it was changes nothing), and a box for his words. */
+  function lessonTalkHtml(it, l, dl) {
+    var k = h(it.key), talk = (dl.talk || []).map(function (t) { return '<li class="' + (t.who === 'you' ? 'me' : 'it') + '">' + (t.who === 'you' ? 'You: ' : '') + hc(t.text) + '</li>'; }).join('');
+    var o = '<div class="ro-rule">Your rule, in use as it reads now: <b>' + hc(dl.rule || l.rule || '') + '</b></div>' + (talk ? '<ol class="ro-talk">' + talk + '</ol>' : '');
+    if (dl.proposed) o += '<div class="ro-rule">New wording: <b>' + hc(dl.proposed) + '</b></div><div class="acts">' + btnHtml(['ls-use', 'Use this wording', 'primary']) + btnHtml(['ls-keep', 'Keep it as it was', '']) + '</div>';
+    o += '<div class="ask-box marked"><label for="ld-' + k + '">How should the rule read?</label>' +
+      '<textarea autocomplete="off" id="ld-' + k + '" rows="1" maxlength="600" data-draft="ld:' + k + '" placeholder="How should the rule read?">' + h(S.drafts['ld:' + it.key] || '') + '</textarea>' +
+      '<button class="btn primary" data-a="ls-dsend">Send</button>' + (talk ? (dl.proposed ? '' : btnHtml(['ls-keep', 'Keep it as it was', ''])) : '<button class="btn" data-a="ls-dcancel">Cancel</button>') + '</div>';
+    if (S.err[it.key]) o += '<div class="ro-why bad" role="alert">' + hc(S.err[it.key]) + '</div>';
+    return o;
+  }
+  function lessonDiscuss(it, op) {
+    var w = op === 'discuss' ? String(S.drafts['ld:' + it.key] || '').replace(/\s+/g, ' ').trim() : '';
+    if (op === 'discuss' && !w) { S.err[it.key] = 'Write a few words first.'; render(); return; }
+    var key = 'lesson:' + it.id + ':' + Date.now();
+    if (!chgSend(key, JSON.stringify({lesson: {card: it.id, op: op, words: w.slice(0, 600)}}), 'What I learned', LESSON_WAIT[op])) return;
+    S.lessonSent[it.key] = key; S.lessonSay[it.key] = (it.lesson || {}).say || ''; S.lessonOp[it.key] = op; delete S.err[it.key];
+    if (op === 'discuss') delete S.drafts['ld:' + it.key]; else delete S.panel[it.key];
+    render();
+  }
+  function lessonSend(it, op) {
+    var w = String(S.drafts['ls:' + it.key] || '').replace(/\s+/g, ' ').trim();
+    if (op !== 'forget' && !w) { S.err[it.key] = 'Write a few words first.'; render(); return; }
+    var key = 'lesson:' + it.id + ':' + Date.now(), ask = (it.lesson || {}).ask;
+    var body = {card: it.id, op: op === 'forget' ? 'forget' : ask === 'different' ? 'different' : ask === 'why' ? 'why' : 'correct', words: w.slice(0, 600)};
+    if (!chgSend(key, JSON.stringify({lesson: body}), 'What I learned', op === 'forget' ? 'Leaving it out of what I learn from' : 'Saving your reason')) return;
+    S.lessonSent[it.key] = key; S.lessonSay[it.key] = (it.lesson || {}).say || ''; S.lessonOp[it.key] = op; delete S.drafts['ls:' + it.key]; delete S.panel[it.key]; delete S.err[it.key];
+    render();
+  }
+  /* The answer one press of a pick sends: the same as pressing that choice or button. */
   function pickRec(it, p) {
     if (!p) return null;
     if (p.do === 'choice') {
@@ -2195,7 +2306,8 @@ window.RM_RUN = function (document, localStorage, claude) {
     render(); renderTalk();
   }
   /* Later offers five things, these four and a date, or only the ones the owner kept in Settings. */
-  function laterOffers() { var st = setts(), l = st && st.page && st.page.later_offers; return Array.isArray(l) && l.length ? l : ['today', 'tomorrow', 'next_week', 'date', 'someday']; }
+  /* Snooze's choices; Next week (back Monday) is always one of them, whatever Settings says (spec 4.10) */
+  function laterOffers() { var st = setts(), l = st && st.page && st.page.later_offers; l = Array.isArray(l) && l.length ? l.slice() : ['today', 'tomorrow', 'next_week', 'date', 'someday']; if (l.indexOf('next_week') < 0) l.push('next_week'); return l; }
   /* The teaching presses a card may offer (ITEMS.md "Teaching presses on a card"): the engine names them, in order. */
   var TEACH = {not_needed_sender: 'This sender', not_needed_kind: 'This kind of message', not_needed_this: 'Only this one', always_sender: 'This sender', always_kind: 'This kind of message'};
   function teachOf(it, s) {
@@ -2217,14 +2329,14 @@ window.RM_RUN = function (document, localStorage, claude) {
     var rows = oldRows(it), k = h(it.key);
     return '<ul class="rows">' + rows.map(function (r) {
       return '<li><span class="t">' + hc(r.header || r.id) + '</span><span class="src">' + (r.days != null ? 'Has sat ' + plural(+r.days, 'day') : '') + '</span>' +
-        '<div class="acts">' + [['keep', 'Keep'], ['later', 'Snooze'], ['done', 'Done']].map(function (b) { return '<button class="btn" data-a="old-go" data-card="' + h(r.id) + '" data-do="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div>' +
+        '<div class="acts">' + [['done', 'Done'], ['keep', 'Keep'], ['later', 'Snooze']].map(function (b) { return '<button class="btn" data-a="old-go" data-card="' + h(r.id) + '" data-do="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div>' +
         (S.open['ol:' + it.key + ':' + r.id] ? '<div class="acts">' + LATER.map(function (w) { return '<button class="btn" data-a="old-later" data-card="' + h(r.id) + '" data-when="' + w[0] + '">' + w[1] + '</button>'; }).join('') + '</div>' : '') + '</li>';
     }).join('') + '</ul>' + (S.err[it.key] ? '<div class="err" role="alert">' + h(S.err[it.key]) + '</div>' : '');
   }
   /* The weekly review (ITEMS.md "Design round 3"): parts in three groups. A row is one of the owner's own cards; its buttons are
      the ordinary presses on that card, so each leaves the review at once and has the usual Undo. */
   var REV_GROUPS = {clear: 'Get clear', current: 'Get current', creative: 'Get creative'};
-  var REV_LABEL = {done: 'Done', later: 'Snooze', bring_back: 'Bring it back', wait_longer: 'Keep waiting', drop: 'Done', keep: 'Keep', old_keep: 'Keep'};
+  var REV_LABEL = {done: 'Done', later: 'Snooze', bring_back: 'Bring it back', wait_longer: 'Keep waiting', drop: 'Drop', keep: 'Keep', old_keep: 'Keep'};
   function revRowGone(rv, r) {
     var c = r.id ? find(r.id) : null, mark = (S.revDone[rv.key] || {})[r.id];
     if (mark && S.ans[r.id] && S.ans[r.id].at === mark) return true;
@@ -2282,7 +2394,9 @@ window.RM_RUN = function (document, localStorage, claude) {
     return '<div class="answered-line"><span class="res">' + h(a.result || 'Answered') + '</span>' +
       (saidOf(a) ? '<span class="said">"' + h(saidOf(a)) + '"</span>' : '') +
       '<span class="rec-note">' + note + '</span>' +
-      (isSend(a) ? '' : '<button class="link" data-a="undo">Undo</button>') + '</div>';
+      (isSend(a) ? '' : '<button class="link" data-a="undo">Undo</button>') +
+      /* a snoozed card has Next week, which brings it back on Monday (spec 4.10) */
+      (isLater(a) && a.until !== 'someday' && st !== 'failed' ? '<button class="btn" data-a="later-go" data-when="next_week">Next week</button>' : '') + '</div>';
   }
   function stateAttr(a) { return a && a.action !== 'applied' ? ' data-state="' + h(a.action) + '"' : ''; }     /* an answer the engine holds never hides the buttons and box */
   /* The assistant rewrote the card from the owner's answer: the card itself now says it all. */
@@ -2323,11 +2437,21 @@ window.RM_RUN = function (document, localStorage, claude) {
     var head = '<div class="q opener" data-a="open" role="button" tabindex="0" aria-expanded="' + isOpen + '">' + (bn ? '' : when) + title + tagsHtml(it) + '</div>' +
       (it.rule && it.rule.reason ? '<div class="why rule-why">Because: ' + hc(it.rule.reason) + '</div>' : '') +
       (it.rec_front && s !== 'done' ? '<div class="rec-front">Recommended: ' + hc(it.rec_front) + '</div>' : '') +
-      (why ? '<div class="why">' + hc(why) + '</div>' : '') + (s === 'done' && (closedOnly(it) || lastDid(it)) ? '<div class="why">' + hc(closedOnly(it) ? closedWhy(it) : lastDid(it)) + '</div>' : '') +
-      (it.tip && s !== 'done' ? '<div class="why tip">' + hc(it.tip) + '</div>' : '');      /* a one-time tip, the first time this thing appears (onboard.py) */
-    var rest = scanHtml(it.rule_scan) + '<div class="hide-on-answer stack">' + (old ? oldHtml(it) + boxHtml(it) : (it.review && s !== 'done' ? reviewHtml(it) : '') + (it.rsi && s !== 'done' ? rsiHtml(it) : '') + pickHtml(it, s) + answeredHtml(it, s) + questionsHtml(it, s) + buttons(it, s)) + '</div>' + answered(a) +
+      (why ? '<div class="why">' + hc(why) + '</div>' : '') + (s === 'done' && (closedOnly(it) || faceDid(it)) ? '<div class="why">' + hc(closedOnly(it) ? closedWhy(it) : faceDid(it)) + '</div>' : '') +
+      (it.tip && s !== 'done' ? '<div class="why tip">' + hc(it.tip) + '</div>' : '') +      /* a one-time tip, the first time this thing appears (onboard.py) */
+      junkMsgsHtml(it, s);
+    var rest = scanHtml(it.rule_scan) + '<div class="hide-on-answer stack">' + (old ? oldHtml(it) + boxHtml(it) : (it.review && s !== 'done' ? reviewHtml(it) : '') + (it.rsi && s !== 'done' ? rsiHtml(it) : '') + buttons(it, s) + pickHtml(it, s) + answeredHtml(it, s) + questionsHtml(it, s) + boxEnd(it, s)) + '</div>' + answered(a) +
+      (it.send_offer ? sendOfferHtml('c:' + it.key + ':' + String(it.send_offer.at || '')) : '') +
+      lessonHtml(it) +
       (isOpen ? '<div class="card-in">' + inside(it, s) + '</div>' : '');
-    return '<article class="card host' + (it.importance && !a ? ' urgent' : '') + '" data-key="' + h(it.key) + '"' + stateAttr(a) + '>' + bn + head + rest + '</article>';
+    return '<article class="card host' + (it.importance && !a && !it.stale ? ' urgent' : '') + '" data-key="' + h(it.key) + '"' + stateAttr(a) + '>' + bn + head + rest + '</article>';
+  }
+  /* A card asking Junk or Never junk about a sender: every email judged junk, each a link that opens it to read (spec 3.9) */
+  function junkMsgsHtml(it, s) {
+    var ms = it.sample && s !== 'done' ? (it.messages || []) : [];
+    if (!ms.length) return '';
+    return '<div class="why junk-msgs">' + (ms.length === 1 ? 'The email judged junk: ' : 'The ' + ms.length + ' emails judged junk: ') +
+      ms.map(function (m) { return viewLink(h(m.subject || msgWords(m)), {msg: m.id, name: m.subject || msgWords(m)}); }).join(', ') + '.</div>';
   }
   function cards(list, s) { return '<div class="cards">' + list.map(function (it) { return card(it, s); }).join('') + '</div>'; }
   /* Done: what he answered (each card drawn from its own place), what the assistant closed with nothing done (named so), what is finished */
@@ -2361,6 +2485,46 @@ window.RM_RUN = function (document, localStorage, claude) {
       : 'Sending email from this page is switched off. To turn it on, type /assistant:change sending in Claude on your computer.';
   }
   function sendCfg() { var s = S.meta && S.meta.send; return s && s.on && (s.accounts || []).length ? s : null; }
+  /* Sending switched off (Kevin 11/29): a press that would start an email (New email, Reply, Reply all, Forward, Send reminder,
+     a card's Draft a reply pick) starts nothing and asks first, in a pop-up: Turn it on shows the same steps as Settings,
+     Sending email; Leave it off closes it and nothing is made. Words typed on a card or in the box that would make an email
+     get the same two buttons beside the reply (sendOfferHtml). Sending on, with or without an account, is never asked. */
+  var SOFF = {open: false, cmd: false};
+  function sendIsOff() { return !!S.meta && !(S.meta.send && S.meta.send.on); }
+  function sendOffAsk(cmd) { SOFF.open = true; SOFF.cmd = !!cmd; drawSendOff(); var f = document.querySelector('#send-off-pop .acts .btn'); if (f) f.focus(); }
+  function sendOffShut() { SOFF.open = false; SOFF.cmd = false; drawSendOff(); }
+  function drawSendOff() {
+    var host = $('send-off-pop');
+    if (!host) { host = document.createElement('div'); host.id = 'send-off-pop'; document.body.appendChild(host); }
+    var o = '';
+    if (SOFF.open && !SOFF.cmd) o = '<div class="cmd-pop" data-so="leave"><div class="cmd-box" role="dialog" aria-modal="true" aria-labelledby="so-t"><h3 id="so-t">Sending email is off</h3>' +
+      '<p class="say">' + h(SEND_OFF_SAYS) + ' Do you want to turn it on?</p>' +
+      '<div class="acts"><button class="btn primary" type="button" data-so="on">Turn it on</button><button class="btn" type="button" data-so="leave">Leave it off</button></div></div></div>';
+    else if (SOFF.open) {
+      var c = cmdList().filter(function (x) { return x.id === 'sending'; })[0] || {name: 'Sending email', command: '/assistant:change sending', where: 'Paste this into Claude on your computer.'};
+      o = '<div class="cmd-pop" data-so="leave"><div class="cmd-box" role="dialog" aria-modal="true" aria-labelledby="so-t"><h3 id="so-t">' + h(c.name) + '</h3>' +
+        '<div class="pt-cmd"><code>' + h(c.command) + '</code><button class="btn primary" type="button" data-s="cmd-copy" data-c="' + h(c.command) + '">Copy</button></div>' +
+        '<p class="say">' + h(c.where) + ' Once it\'s on, start the email again.</p><div class="acts"><button class="btn" type="button" data-so="leave">Close</button></div></div></div>';
+    }
+    if (host._html !== o) { host.innerHTML = o; host._html = o; }
+  }
+  var SEND_OFF_SAYS = "I didn't start the email because sending email from your page is switched off.";
+  /* the same offer beside a reply that would have made an email: once per reply, gone when sending is on or he leaves it off */
+  function sendOfferLeft() { try { return JSON.parse(keepGet('sendoffleft') || '[]') || []; } catch (e) { return []; } }
+  function sendOfferHtml(id) {
+    if (!id || !sendIsOff() || sendOfferLeft().indexOf(id) >= 0) return '';
+    return '<div class="acts send-offer" role="group" aria-label="Sending email is off"><button class="btn primary" type="button" data-so="on">Turn it on</button>' +
+      '<button class="btn" type="button" data-so="left" data-so-id="' + h(id) + '">Leave it off</button></div>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-so]');
+    if (!b) return;
+    var a = b.getAttribute('data-so');
+    if (a === 'leave') { if (b.classList.contains('cmd-pop') && e.target !== b) return; sendOffShut(); return; }
+    if (a === 'on') { sendOffAsk(true); var cb = document.querySelector('#send-off-pop [data-s="cmd-copy"]'); if (cb) cb.focus(); return; }
+    if (a === 'left') { keepSet('sendoffleft', JSON.stringify(sendOfferLeft().concat([b.getAttribute('data-so-id') || '']).slice(-80))); render(); renderTalk(); }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && SOFF.open) sendOffShut(); });
   /* who a reply by email goes to on a card whose newest message is an email (ITEMS.md `reply`), or null */
   function replyOf(it) {
     var r = it && it !== COMPOSE && it.reply;
@@ -2727,14 +2891,16 @@ window.RM_RUN = function (document, localStorage, claude) {
   }
   function renderWrite() {
     var el = $('writebar'), k = 'compose', a = S.ans[k], o = '';
-    if (!sendCfg()) { setHtml(el, sendOff() ? '<div class="kv">' + h(sendOff()) + '</div>' : ''); return; }
+    /* sending switched off is his choice, not a fault: it is said where the send buttons would be (cards, Drafts), never at
+       the top of the page; sending on with no account to send from is said here */
+    if (!sendCfg()) { var on = S.meta && S.meta.send && S.meta.send.on; setHtml(el, on && sendOff() ? '<div class="kv">' + h(sendOff()) + '</div>' : ''); return; }
     if (S.panel[k] === 'write' || S.panel[k] === 'review') o += writerHtml(COMPOSE);
     if (isSend(a)) o += '<div class="kv rec-note"><b>' + h(saidOf(a)) + ':</b> ' + sendNote(a) + '</div>';
     if (S.err[k]) o += '<div class="err" role="alert">' + h(S.err[k]) + '</div>';
     setHtml(el, o ? '<div class="host" data-key="compose">' + o + '</div>' : '');
   }
   /* the Settings button sits on the title line, left of the date and time (the time is kept current each minute) */
-  var TITLE_ID = {about: 'ab-h', held: 'hd-h', decide: 'dec-h', small: 'sm-h', tracked: 'tr-h', fyi: 'fy-h', someday: 'sd-h', today: 'td-h', handled: 'hf-h', saidso: 'ss-h', changes: 'ch-h', mail: 'ml-h', texts: 'tx-h', calendar: 'cl-h', chat: 'tk-h', feed: 'fd-h'};
+  var TITLE_ID = {about: 'ab-h', held: 'hd-h', decide: 'dec-h', small: 'sm-h', tracked: 'tr-h', fyi: 'fy-h', someday: 'sd-h', today: 'td-h', handled: 'hf-h', saidso: 'ss-h', changes: 'ch-h', mail: 'ml-h', texts: 'tx-h', calendar: 'cl-h', contacts: 'ct-h', chat: 'tk-h', feed: 'fd-h'};
   function applyTitles() { Object.keys(TITLE_ID).forEach(function (nm) { var e = $(TITLE_ID[nm]); if (e) e.textContent = secName(nm); }); }
   function renderTop() {
     var b = $('set-btn'), w = $('who'), m = S.meta, d = new Date();
@@ -2815,9 +2981,9 @@ window.RM_RUN = function (document, localStorage, claude) {
      Each kind keeps its own drawing, buttons and fold (the sections it once was); the feed only shows the kinds the filter names,
      in the order Settings (Appearance, Card order) gives, Hidden today always last as the card that opens the held list. */
   var FEED = {f: 'needs'};
-  var FEED_F = [['all', 'All', null], ['needs', 'Needs you', ['decide', 'small']], ['tracked', 'Waiting on others', ['tracked']], ['someday', 'Someday', ['someday']],
+  var FEED_F = [['all', 'All', null], ['needs', 'Needs you', ['decide', 'small']], ['tracked', 'Waiting on others', ['tracked']], ['waiting', 'Waiting', ['waiting']], ['someday', 'Someday', ['someday']],
                 ['fyi', 'FYI', ['fyi']], ['done', 'Done', ['handled', 'saidso']], ['held', 'Hidden', ['held']]];
-  var FEED_GROUPS = [['needs', ['decide', 'small']], ['waiting', ['tracked', 'someday']], ['fyi', ['fyi']], ['done', ['handled', 'saidso']]];
+  var FEED_GROUPS = [['needs', ['decide', 'small']], ['waiting', ['tracked', 'waiting', 'someday']], ['fyi', ['fyi']], ['done', ['handled', 'saidso']]];
   function feedOrder() {
     var st = setts(), o = st && st.page && Array.isArray(st.page.feed_order) ? st.page.feed_order : [], gs = [], out = [];
     o.concat(FEED_GROUPS.map(function (g) { return g[0]; })).forEach(function (k) {
@@ -2849,9 +3015,10 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (fn) { fn.hidden = shown > 0 || f[0] === 'held'; fn.textContent = 'Nothing here right now.'; }
     setHtml(bar, FEED_F.map(function (x) {
       var c = (x[2] || FEED_KINDS).reduce(function (t, k) { return t + n[k]; }, 0);
-      return '<button type="button" data-s="feed-f" data-f="' + x[0] + '" aria-pressed="' + (x[0] === f[0]) + '">' + h(x[1]) + '<span class="c">' + c + '</span></button>';
+      /* each filter's title is the name that kind of card goes by on the page, his own from Settings where he gave one (spec 5.1) */
+      var nm = x[2] && typeof secTitle === 'function' ? secTitle(x[2][0]) : '';
+      return '<button type="button" data-s="feed-f" data-f="' + x[0] + '" aria-pressed="' + (x[0] === f[0]) + '">' + h(nm || x[1]) + '<span class="c">' + c + '</span></button>';
     }).join(''));
-    var need = n.decide + n.small, hn = $('n-feed'); if (hn) hn.textContent = need ? need + ' need you' : '';
   }
   /* ---------- Drafts: Ready to send, inside Email; its header says how many wait and opens them ---------- */
   var RDO = {open: false, was: 0};
@@ -2890,7 +3057,7 @@ window.RM_RUN = function (document, localStorage, claude) {
           var bad = sendable.map(function (it) { var pr = wProblem(it.key, it); return pr ? [it, pr] : null; }).filter(Boolean);
           o += '<div class="rd-all" data-grp="' + h(g) + '"><b>Send all ' + sendable.length + '? This is what will go out:</b><ol>' + sendable.map(function (it) { var pp = wPayload(it.key, it); return '<li>From ' + h(pp.account) + ' to ' + h(pp.to.concat(pp.cc, pp.bcc).join(', ')) + (pp.attach.length ? ', with ' + h(pp.attach.join(', ')) : '') + ': ' + h(pp.subject) + '</li>'; }).join('') + '</ol>' +
             (bad.length ? '<div class="err" role="alert">' + bad.map(function (x) { return h(x[0].title || 'An email') + ': ' + h(x[1]); }).join('<br>') + ' Use Edit on it first.</div>' : '') +
-            '<div class="acts"><button class="btn primary" type="button" data-a="rd-all-go" data-grp="' + h(g) + '"' + (bad.length ? ' disabled' : '') + '>Yes, send all ' + sendable.length + '</button><button class="btn" type="button" data-a="rd-all-no" data-grp="' + h(g) + '">Back</button></div></div>';
+            '<div class="acts"><button class="btn primary" type="button" data-a="rd-all-go" data-grp="' + h(g) + '"' + (bad.length ? ' disabled' : '') + '>Send them</button><button class="btn" type="button" data-a="rd-all-no" data-grp="' + h(g) + '">Don\'t send</button></div></div>';
         } else o += '<div class="acts"><button class="btn primary" type="button" data-a="rd-all-ask" data-grp="' + h(g) + '">Send all ' + sendable.length + '</button><span class="wnote">You see what it will send before it goes.</span></div>';
       }
       if (ga) o += '<div class="kv rec-note"><b>Send all:</b> ' + (ga.status === 'working' ? '<b class="working">Sending</b>' : ga.status === 'done' || ga.status === 'failed' ? '<b class="outcome' + (ga.status === 'failed' ? ' bad' : '') + '">' + h(ga.outcome || 'Done') + '</b>' : S.listening === false ? 'This page can\'t reach your computer, so these won\'t go out. Press Send all again when it\'s back.' : 'Waiting for your computer to send them.') + '</div>';
@@ -2914,7 +3081,7 @@ window.RM_RUN = function (document, localStorage, claude) {
   function rdClick(a, b) {
     var g = b.getAttribute('data-grp');
     if (a === 'rd-all-ask') { S.rdAll[g] = true; render(); return true; }
-    if (a === 'rd-all-no') { delete S.rdAll[g]; render(); return true; }
+    if (a === 'rd-all-no') { delete S.rdAll[g]; render(); toast('Nothing was sent. The emails are still here.', ''); return true; }
     if (a === 'rd-all-go') {
       if (S.listening === false) { toast('This page can\'t reach your computer right now, so these wouldn\'t go out. Press Send all again when it\'s back.', ''); return true; }
       if (rdAllBusy(g)) return true;                                           /* one press counts once */
@@ -2922,7 +3089,7 @@ window.RM_RUN = function (document, localStorage, claude) {
       delete S.rdAll[g];
       cs.forEach(function (it) { var pp = wPayload(it.key, it); emails.push({item: it.id, account: pp.account, to: pp.to, cc: pp.cc, bcc: pp.bcc, subject: pp.subject, body: pp.body, type: pp.type, source: pp.source, files: pp.files, attach: pp.attach, shown: pp.shown}); });
       if (!emails.length) { render(); return true; }
-      chgSend('ready-all:' + g + ':' + Date.now(), JSON.stringify({send_all: {batch: g, emails: emails}}), 'Send all', 'Sending ' + emails.length + ' emails');
+      chgSend('ready-all:' + g + ':' + Date.now(), JSON.stringify({send_all: {batch: g, emails: emails, confirmed: true}}), 'Send all', 'Sending ' + emails.length + ' emails');
       render(); toast('Sending ' + plural(emails.length, 'email') + '.', ''); return true;
     }
     return false;
@@ -3063,6 +3230,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     return true;
   }
   function mailDraftPress(id, type) {
+    if (sendIsOff()) { sendOffAsk(); return false; }
     var m = S.mail, key = 'mail-draft:' + (id == null ? 'new' : id) + ':' + Date.now();
     if (!chgSend(key, JSON.stringify({mail_draft: {message: id == null ? null : id, type: type}}), 'Start a draft', 'In Drafts, in Email')) return false;
     m.out[id == null ? 'new' : id] = key; m.draftKey = key;
@@ -3216,7 +3384,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     m.rows.forEach(function (r) { if (m.sel[r.id] && accts.indexOf(r.account) < 0) accts.push(r.account); });
     var ok = function (x) { return accts.every(function (a) { return mailCan(a)[x] !== false; }); }, b = function (act, w) { return '<button class="btn" type="button" data-a="mail-bulk" data-act="' + act + '">' + w + '</button>'; };
     var o = '<div class="mail-bulk" role="group" aria-label="Selected mail"><b>' + ids.length + ' selected</b><div class="acts">' +
-      '<button class="btn" type="button" data-a="mail-card" data-id="bulk" title="Make a card from the selected emails">Card</button>' +
+      (cardBtnOn() ? '<button class="btn" type="button" data-a="mail-card" data-id="bulk" title="Make a card from the selected emails">Card</button>' : '') +
       (ok('archive') ? b('archive', 'Archive') : '') + (ok('trash') ? '<button class="btn" type="button" data-a="mail-bulk-del-ask">Delete</button>' + b('junk', 'Junk') : '') +
       (mailUnsubSel().length ? '<button class="btn" type="button" data-a="mail-bulk-unsub">Unsubscribe</button>' : '') +
       (ok('read') ? b('read', 'Mark read') + b('unread', 'Mark unread') + '<button class="btn" type="button" data-a="mail-snooze-open" data-id="bulk">Snooze</button>' : '') +
@@ -3265,6 +3433,20 @@ window.RM_RUN = function (document, localStorage, claude) {
     render();
     return true;
   }
+  /* Card on one message in Texts or in another channel's part (msg-card): ch is its channel, mid its stored id (Texts) or pid
+     its own id there (a channel's part); the engine finds it, makes the card and teaches as an email's Card press does */
+  function msgCard(b) {
+    if (!cardBtnOn()) return false;
+    var ch = b.getAttribute('data-ch'), mid = b.getAttribute('data-mid'), pid = b.getAttribute('data-pid'), m = mailX();
+    var word = ch === 'sms' ? 'text' : 'message';
+    if (mid) { var c = mailCardOf(mid); if (c) { mailCardShow(c.key, 'That ' + word + ' is already on a card.'); return false; } }
+    var key = 'msg-card:' + Date.now(), rec = {channel: ch};
+    if (mid) rec.messages = [parseInt(mid, 10)]; else rec.provider_ids = [pid];
+    if (!chgSend(key, JSON.stringify({message_card: rec}), 'Card', 'Making a card')) return false;
+    m.cardFor = m.cardFor || {}; m.cardFor[key] = {ids: mid ? [mid] : [], until: 0};
+    toast('Making a card from that ' + word + '.', '');
+    return true;
+  }
   /* the press came back: open the card it made or added to, with the engine's words */
   function mailCardSettle() {
     var m = mailX();
@@ -3276,7 +3458,7 @@ window.RM_RUN = function (document, localStorage, claude) {
       if (!w.until) w.until = Date.now() + 20000;
       var c = null;
       w.ids.some(function (id) { c = mailCardOf(id); return !!c; });
-      if (c || Date.now() > w.until) { delete m.cardFor[key]; if (c) mailCardShow(c.key, a.outcome || ''); else toast(a.outcome || 'Done.', ''); }
+      if (c || !w.ids.length || Date.now() > w.until) { delete m.cardFor[key]; if (c) mailCardShow(c.key, a.outcome || ''); else toast(a.outcome || 'Done.', ''); }
     });
   }
   function mailTreeHtml() {
@@ -3292,7 +3474,8 @@ window.RM_RUN = function (document, localStorage, claude) {
       if (!fs.length) fs = [{id: '', path: 'Inbox', unread: ia}];      /* no folders stored for it yet: its inbox is still one press away */
       o += '<div class="mail-acct' + (shut ? ' shut' : '') + '" data-acct="' + h(a.address) + '"><div class="mail-ah">' +
         '<button class="btn mail-grip' + (MG.kb === a.address ? ' lifted' : '') + '" type="button" data-mgrip="' + h(a.address) + '" aria-pressed="' + (MG.kb === a.address) + '" title="Drag to move" aria-label="Move ' + h(a.address) + ': drag it, or press Space to pick it up, use the Up and Down arrow keys, press Space to put it down"></button>' +
-        '<button class="mail-fold head" type="button" data-a="mail-shut" data-acct="' + h(a.address) + '" aria-expanded="' + !shut + '" title="' + (shut ? 'Show' : 'Hide') + ' the folders of ' + h(a.address) + '">' + h(a.address) + (ia ? ' <b>' + ia + '</b>' : '') + '</button></div><ul>';
+        '<button class="mail-fold head" type="button" data-a="mail-shut" data-acct="' + h(a.address) + '" aria-expanded="' + !shut + '" title="' + (shut ? 'Show' : 'Hide') + ' the folders of ' + h(a.address) + '">' + h(a.address) + (ia ? ' <b>' + ia + '</b>' : '') + '</button></div>' +
+        (shut ? '' : '<button type="button" class="fold-line in" aria-expanded="true" aria-label="Hide the folders of ' + h(a.address) + '"></button>') + '<ul>';
       fs.forEach(function (f) {
         var path = String(f.path), n = f.unread != null ? f.unread : f.stored_unread, on = m.account === a.address && (f.id ? m.view === 'folder' && m.folder === f.id : m.view === 'inbox');
         o += '<li class="mail-d' + Math.min(path.split('/').length - 1, 5) + '"><button class="mail-fold' + (on ? ' on' : '') + '" type="button" data-a="mail-folder" data-acct="' + h(a.address) + '" data-fid="' + h(f.id) + '">' + h(path.split('/').pop()) + (n ? ' <b>' + n + '</b>' : '') + '</button></li>';
@@ -3491,7 +3674,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (msg.html) {      /* the email as it was sent, in a frame that may run nothing; pictures from the internet unless Settings says Hide (then on his press) */
       var pics = mailPicsShown() || !!m.pics[msg.id];
       if (msg.remote && !pics) o += '<div class="mail-pics" role="status">Pictures from the internet are hidden. <button class="link" type="button" data-a="mail-pics" data-id="' + id + '">Show pictures</button></div>';
-      o += '<iframe class="mail-html" data-fk="' + id + (pics ? 'p' : '') + '" title="The email as it was sent" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" src="api/mail/body?id=' + mailEnc(msg.id) + (pics ? '&amp;pictures=1' : '') + '"></iframe>';
+      o += '<iframe class="mail-html" data-fk="' + id + (pics ? 'p' : '') + '" title="The email as it was sent" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" src="api/mail/body?id=' + mailEnc(msg.id) + (pics ? '&amp;pictures=1' : '&amp;pictures=0') + '"></iframe>';
     } else o += '<pre class="src-text">' + h(msg.text || '') + '</pre>';
     if ((msg.files || []).length) o += '<div class="kv mail-files"><b>Attachments:</b> ' + msg.files.map(function (f) {
       var fk = attKind(f.name), lab = h(f.name) + (f.size ? ' (' + h(mailSize(f.size)) + ')' : '');
@@ -3503,7 +3686,7 @@ window.RM_RUN = function (document, localStorage, claude) {
       '<button class="btn" type="button" data-a="mail-draft" data-t="reply" data-id="' + id + '">Reply</button>' +
       '<button class="btn" type="button" data-a="mail-draft" data-t="reply_all" data-id="' + id + '">Reply all</button>' +
       '<button class="btn" type="button" data-a="mail-draft" data-t="forward" data-id="' + id + '">Forward</button>' +
-      '<button class="btn" type="button" data-a="mail-card" data-id="' + id + '" title="Make a card from this email">Card</button>' +
+      (cardBtnOn() ? '<button class="btn" type="button" data-a="mail-card" data-id="' + id + '" title="Make a card from this email">Card</button>' : '') +
       (ok('archive') && msg.inbox !== false ? '<button class="btn" type="button" data-a="mail-act" data-act="archive" data-id="' + id + '">Archive</button>' : '') +
       (ok('trash') ? '<button class="btn" type="button" data-a="mail-del-ask" data-id="' + id + '">Delete</button>' + (m.view === 'junk' ? '' : '<button class="btn" type="button" data-a="mail-act" data-act="junk" data-id="' + id + '">Junk</button>') : '') +
       mailUnsubHtml(msg) +
@@ -3588,6 +3771,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (a === 'mail-new') { mailDraftPress(null, 'new'); return true; }
     if (a === 'mail-draft') { mailDraftPress(id, b.getAttribute('data-t')); return true; }
     if (a === 'mail-act') { mailPress(id, b.getAttribute('data-act')); return true; }
+    if (a === 'mail-card' && !cardBtnOn()) return true;
     if (a === 'mail-card') { if (id === 'bulk') { mailCard(mailSelIds().map(mailId), true); m.sel = {}; render(); } else mailCard([id], false); return true; }
     if (a === 'mail-undo') { mailUndo(b.getAttribute('data-key')); return true; }
     if (a === 'mail-unsub') { mailUnsubPress(id, b.getAttribute('data-via') || 'auto'); return true; }
@@ -3705,7 +3889,8 @@ window.RM_RUN = function (document, localStorage, claude) {
     });
     list.forEach(function (m) {
       if (m.gap && m.d) out.push({k: 'd' + m.k, cls: 'cp-day', html: h(cpDay(m.d))});
-      out.push({k: m.k, cls: 'cp-m ' + (m.mine ? 'out' : 'in') + (m.first ? ' first' : '') + (m.last ? ' last' : '') + (m.cls ? ' ' + m.cls : ''), html: build(m), n: m.n !== false});
+      out.push({k: m.k, cls: 'cp-m ' + (m.mine ? 'out' : 'in') + (m.first ? ' first' : '') + (m.last ? ' last' : '') + (m.cls ? ' ' + m.cls : ''), html: build(m), n: m.n !== false,
+                card: m.card || {pid: m.k}});
     });
     return out;
   }
@@ -3775,8 +3960,18 @@ window.RM_RUN = function (document, localStorage, claude) {
   }
   /* items: [{k: key, html, cls, n: counts as a message for the tag}], oldest first. o.reset: a different conversation, start over;
      o.bottom: go to the newest; otherwise the view holds still unless he is already at the bottom. */
+  /* every message drawn here has the Card button (while it is on in Settings): Texts names its stored id, a channel's part
+     (a mod) has its own channel (mods.py page_parts "channel", else the part's id) and the item's k as its provider id */
+  function cpChannel(id) { var p = modParts().filter(function (x) { return x.id === id; })[0]; return p ? (p.channel || p.id) : ''; }
+  function cpCardHtml(p, it) {
+    var c = it.card;
+    if (!c || !/(^| )cp-m( |$)/.test(it.cls || '') || / pend( |$)/.test(it.cls || '')) return it.html;
+    var ch = c.ch || cpChannel(p.id);
+    return it.html + cardBtn(ch, c.mid != null ? null : c.pid, c.mid != null ? c.mid : null);
+  }
   function cpSync(p, ol, sc, items, o) {
     o = o || {};
+    items = items.map(function (it) { return it.card ? {k: it.k, cls: it.cls, n: it.n, html: cpCardHtml(p, it)} : it; });
     var kids = ol.children, i, li, have = {}, pageY = window.pageYOffset, atB = cpAtBottom(sc), anchor = null,
         prevLast = kids.length ? kids[kids.length - 1].getAttribute('data-k') : null, act = document.activeElement;
     if (o.reset) { ol.innerHTML = ''; prevLast = null; }
@@ -3869,7 +4064,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     lib: {h: h, hc: hc, $: $, setHtml: setHtml, render: function () { render(); }, toast: toast, info: infoBtn, fmtDT: fmtDT, fmtT: fmtT, fmtD: fmtD, D: D,
           json: mailJson, enc: mailEnc, csrf: mailCsrf, hiddenSec: hiddenSec, state: function () { return S; },
           cpMake: cpMake, cpSet: cpSet, cpList: cpList, cpHead: cpHead, cpSync: cpSync, cpAlt: cpAlt, cpRow: cpRow, cpPins: cpPins, cpRel: cpRel,
-          cpItems: cpItems, cpAvatar: cpAvatar, cpSend: function () { return CP_SEND; }, cpOwn: function (id, o) { CP_OWN[id] = o; }}
+          cpItems: cpItems, cpAvatar: cpAvatar, cardBtn: function (ch, pid) { return cardBtn(ch, pid, null); }, cpSend: function () { return CP_SEND; }, cpOwn: function (id, o) { CP_OWN[id] = o; }}
   };
 
   /* ---------- Texts: the owner's texts, read and answered here ----------
@@ -4100,7 +4295,7 @@ window.RM_RUN = function (document, localStorage, claude) {
   function txItems() {
     var th = S.tx.thread;
     if (!th || th.id !== S.tx.shown) return [];
-    var list = th.messages.map(function (m) { return {k: 'm' + m.id, d: D(m.ts), who: m.out ? 'me' : (m.who || 'them'), mine: !!m.out, src: m}; });
+    var list = th.messages.map(function (m) { return {k: 'm' + m.id, d: D(m.ts), who: m.out ? 'me' : (m.who || 'them'), mine: !!m.out, src: m, card: {ch: 'sms', mid: m.id}}; });
     var out = cpItems(list, txBuild);
     (th.sends || []).forEach(function (x) {
       out.push({k: 's' + x.id, cls: 'cp-m out first last pend ' + x.status, html: txSendBuild({src: x}), n: false});
@@ -4178,13 +4373,19 @@ window.RM_RUN = function (document, localStorage, claude) {
     return false;
   }
   /* The Google Messages line of the Errors block is asked of this computer every half minute, so it clears as soon as the tab's beats arrive. */
+  /* Until the first answer (or a page served where this computer can't be asked), the Errors block holds the published
+     Google Messages lines back, so the count never shows them for a moment and then drops them. */
   function gmPoll() {
     if (!S.db || document.hidden) return;
     txJson('api/texts/status').then(function (j) {
-      if (j && j.ok) { var was = S.gmNow; S.gmNow = String(j.problem || ''); if (was !== S.gmNow) render(); }
-    }, function () {});
+      var was = S.gmNow, asked = S.gmAsked;
+      S.gmAsked = true;
+      if (j && j.ok) S.gmNow = String(j.problem || '');
+      if (was !== S.gmNow || !asked) render();
+    }, function () { if (!S.gmAsked) { S.gmAsked = true; render(); } });
   }
-  setInterval(gmPoll, 30000); setTimeout(gmPoll, 3000);
+  setInterval(gmPoll, 30000);
+  document.addEventListener('visibilitychange', function () { if (!S.gmAsked) gmPoll(); });
   /* kept fresh while the part is shown: a thread with a send waiting every few seconds, otherwise the open conversation about every
      fifteen seconds and the list about every half minute. What he is reading does not move. */
   setInterval(function () {
@@ -4222,7 +4423,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     }
     var cut = talkCleared(), vis = turns.filter(function (t) { return cut.indexOf(turnKey(t)) < 0; });
     var start = !vis.length ? 0 : vis[vis.length - 1].who === 'assistant' && vis.length > 1 && vis[vis.length - 2].who === 'you' ? vis.length - 2 : vis.length - 1;
-    var li = function (t) { return '<li class="' + (t.who === 'you' ? 'me' : 'it') + '">' + (t.card && t.card.title ? '<span class="on-card">On the card "' + h(t.card.title) + '": </span>' : '') + (t.desktop ? '<span class="on-card">In the Claude app: </span>' : '') + (t.who === 'you' ? h(t.text) : hc(t.text)) + (t.source ? '<span class="src">Source: ' + h(t.source) + '</span>' : '') + chgUndoHere(t) + scanHtml(t.scan) + '</li>'; };
+    var li = function (t) { return '<li class="' + (t.who === 'you' ? 'me' : 'it') + '">' + (t.card && t.card.title ? '<span class="on-card">On the card "' + h(t.card.title) + '": </span>' : '') + (t.desktop ? '<span class="on-card">In the Claude app: </span>' : '') + (t.who === 'you' ? h(t.text) : hc(t.text)) + (t.source ? '<span class="src">Source: ' + h(t.source) + '</span>' : '') + chgUndoHere(t) + scanHtml(t.scan) + (t.send_offer && t.who !== 'you' ? sendOfferHtml('t:' + turnKey(t)) : '') + '</li>'; };
     var last = vis.slice(start), early = vis.slice(0, start), tools = '', phone = window.innerWidth <= 520;
     /* on a phone the newest exchange folds to one line, "Last talk", and stays shut until a reply is pending or he opens it */
     if (phone && !p && !talk.err && last.length) tools += '<details class="more" data-d="talk-last"' + (S.open['talk-last'] ? ' open' : '') + '><summary>Last talk</summary><div class="inside"><ol class="talk-log">' + last.map(li).join('') + '</ol></div></details>';
@@ -4286,7 +4487,7 @@ window.RM_RUN = function (document, localStorage, claude) {
   }
   /* Put new content in a section. Nothing is touched when nothing changed. A card in use is left
      exactly as it is; the cards around it are brought up to date one by one. */
-  /* "How your page works": the manual the page server serves at /manual (only when the data says it is there) */
+  /* Assistant Manual: the manual the page server serves at /manual (only when the data says it is there) */
   /* "Add to your phone's home screen": the browser's own install prompt where it offers one, else the steps for that phone */
   var HOME = {prompt: null, shown: false};
   window.addEventListener('beforeinstallprompt', function (ev) { ev.preventDefault(); HOME.prompt = ev; if (S.panel && S.panel.settings) render(); });
@@ -4481,7 +4682,45 @@ window.RM_RUN = function (document, localStorage, claude) {
     return sPart('rulebook', 'Rule book', '<p class="say">Your answers on cards, beside what I did. Open a group to review it.</p>' + o +
       (d.more ? '<p class="say">' + (d.more === 1 ? '1 older entry' : d.more + ' older entries') + ' not shown here.</p>' : '') + freshLine(), d.explain);
   }
-  /* Settings, Contacts (contacts_book.py): everyone he wrote to or heard from, one-time senders included, and his address books;
+  /* Settings, Your rules (lesson_rules.py): every rule learned from his answers, as a sentence, with its weight, its strength
+     in plain words ("confirmed 4 times, contradicted once") and what I do with it; Edit changes its words, Delete removes it
+     (asked first). Each is one press sent at once, its outcome held here until the next update brings the list. */
+  var LR = {did: {}, edit: '', text: '', del: ''};
+  function lrItem(r) {
+    var x = LR.did[r.id], got = x && S.ans[x.key], said = got ? (got.outcome || got.result || (got.status === 'failed' ? 'That did not go through.' : '')) : '';
+    if (x && x.op === 'delete' && got && got.status === 'done' && !/^Not done/.test(said)) return '';
+    var o = '<li><span class="t">' + hc(r.rule) + '</span>' +
+      '<span class="src">' + (r.retired ? 'Retired. ' : '') + (r.book ? h(r.book) + ' rule. ' : '') + 'Weight ' + h(String(r.weight)) + ': ' + h(r.strength) + '.' +
+      (r.last_used ? ' Last used ' + h(fmtD(D(r.last_used))) + '.' : '') + ' ' + h(r.use) + '</span>' +
+      (r.narrower ? '<span class="src">A narrower case of: ' + hc(r.narrower) + '</span>' : '');
+    if (x && got && got.status !== 'done' && got.status !== 'failed') return o + '<span class="said">Saving</span></li>';
+    if (said) o += '<span class="said' + (/^Not done/.test(said) || got.status === 'failed' ? ' bad' : '') + '">' + h(said) + '</span>';
+    if (LR.edit === r.id) return o + '<div class="set-line wraps"><textarea class="nm" rows="2" maxlength="300" aria-label="The rule, in your words" data-lrf="1">' + h(LR.text) + '</textarea></div>' +
+      '<div class="acts"><button class="btn primary" type="button" data-s="lr-save" data-r="' + h(r.id) + '">Save</button><button class="btn" type="button" data-s="lr-cancel">Cancel</button></div></li>';
+    if (LR.del === r.id) return o + '<p class="say">Delete this rule? I stop using it at once.</p><div class="acts"><button class="btn primary" type="button" data-s="lr-del-go" data-r="' + h(r.id) + '">Yes, delete it</button><button class="btn" type="button" data-s="lr-cancel">No</button></div></li>';
+    return o + '<div class="acts"><button class="btn" type="button" data-s="lr-edit" data-r="' + h(r.id) + '" data-t="' + h(r.rule) + '">Edit</button>' +
+      '<button class="btn" type="button" data-s="lr-del" data-r="' + h(r.id) + '">Delete</button></div></li>';
+  }
+  function lrBlock() {
+    var d = sAll().lesson_rules;
+    if (!d) return '';
+    var rows = (d.rules || []).map(lrItem).join('');
+    return sPart('lessons', 'Your rules', rows ? '<p class="say">What I learned from your answers on cards, strongest first.</p><ul class="rows">' + rows + '</ul>' :
+      '<p class="say">No rules yet. I write one from the reason behind each answer you give on a card.</p>', d.explain);
+  }
+  function lrClick(a, b) {
+    var id = b.getAttribute('data-r');
+    if (a === 'lr-edit') { LR.edit = id; LR.del = ''; LR.text = b.getAttribute('data-t') || ''; render(); return; }
+    if (a === 'lr-del') { LR.del = id; LR.edit = ''; render(); return; }
+    if (a === 'lr-cancel') { LR.edit = ''; LR.del = ''; render(); return; }
+    if (a !== 'lr-save' && a !== 'lr-del-go') return;
+    var op = a === 'lr-save' ? 'edit' : 'delete', body = {op: op, rule: id}, key = 'lesson-rule:' + Date.now();
+    if (op === 'edit') body.text = String(LR.text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!chgSend(key, JSON.stringify({lesson_rule: body}), 'Your rules', op === 'edit' ? 'Saving the rule' : 'Deleting the rule')) return;
+    LR.did[id] = {op: op, key: key}; LR.edit = ''; LR.del = '';
+    render();
+  }
+  /* Contacts, a section of the page (contacts_book.py): everyone he wrote to or heard from, one-time senders included, and his address books;
      each folded, with last in touch and how often, open matters both ways, history, his notes (Save sends them at once) and
      what the assistant learned. A search narrows the list; the newest contacts show first. */
   var CT = {q: '', notes: {}, did: {}, rows: [], total: 0, loaded: false, loading: false, err: '', seq: 0, hosted: false};
@@ -4518,16 +4757,20 @@ window.RM_RUN = function (document, localStorage, claude) {
     return '<details class="more" data-d="' + h(k) + '"' + (S.open[k] ? ' open' : '') + '><summary>' + h(p.name) +
       ' <span class="cnt">' + (p.last_in_touch ? h(fmtD(D(p.last_in_touch))) : '') + '</span></summary><div class="inside">' + (S.open[k] ? o : '') + '</div></details>';
   }
-  function ctBlock() {
-    var d = sAll().contacts;
-    if (!d) return '';
-    if (!CT.loaded && !CT.loading && !CT.err && (SET.nav || [])[0] === 'people') setTimeout(function () { ctLoad(false); }, 0);
-    var body = CT.hosted ? '<p class="say">Contacts open on your page at your own computer.</p>' :
-      CT.err ? '<p class="say">' + h(CT.err) + '</p>' : !CT.loaded ? '<p class="say">Loading your contacts.</p>' :
+  function renderContacts() {
+    var el = $('sec-contacts'), box = $('contacts');
+    if (!el || !box) return;
+    el.hidden = hiddenSec('contacts', {});
+    if (el.hidden) return;
+    if (!CT.loaded && !CT.loading && !CT.err) setTimeout(function () { ctLoad(false); }, 0);
+    var nt = $('ct-note'); if (nt) nt.textContent = CT.loaded && !CT.hosted ? plural(CT.total || 0, 'contact') : '';
+    var body = CT.hosted ? '<div class="none">Contacts open on your page at your own computer.</div>' :
+      CT.err ? '<div class="none">' + h(CT.err) + '</div>' : !CT.loaded ? '<div class="none">Loading your contacts.</div>' :
+      !CT.rows.length ? '<div class="none">' + (CT.q ? 'No contact matches that.' : 'No contacts yet. Everyone you write with shows here.') + '</div>' :
       CT.rows.map(ctItem).join('') + (CT.rows.length < CT.total ? '<div class="acts"><button class="btn" type="button" data-s="ct-more"' + (CT.loading ? ' disabled' : '') + '>Show more (' + (CT.total - CT.rows.length) + ' left)</button></div>' : '');
-    return sPart('contacts', 'Contacts', '<p class="say">' + plural(d.count || 0, 'contact') + '. Open one to see its history and your notes.</p>' +
-      '<div class="set-line"><input type="search" class="nm" autocomplete="off" aria-label="Find a contact" placeholder="Find a contact" data-ctq="1" value="' + h(CT.q) + '"></div>' +
-      body, d.explain);
+    var q = $('ct-q');
+    if (!q) { box.innerHTML = '<div class="set-line"><input type="search" id="ct-q" class="nm" autocomplete="off" aria-label="Find a contact" placeholder="Find a contact" data-ctq="1" value="' + h(CT.q) + '"></div><div id="ct-list"></div>'; }
+    setHtml($('ct-list'), body);
   }
   function ctClick(a, b) {
     if (a === 'ct-more') { ctLoad(true); render(); return; }
@@ -4537,14 +4780,15 @@ window.RM_RUN = function (document, localStorage, claude) {
     CT.did[pid] = key;
     render();
   }
-  /* Start fresh (start_fresh.py): asks first; only Yes sends the press, carrying the confirm the engine checks for. Nothing is
-     deleted by this page; the computer deletes his own rules and lists and says what it did. */
+  /* Start fresh (start_fresh.py): asks first; only Yes sends the press, carrying the confirm the engine checks for. The
+     computer puts his personal rules and lists aside (the core rules stay) and says what it did; Bring back sends the press
+     that puts them back. */
   var FRESH = {ask: false};
   function freshLine() {
-    var a = S.ans && S.ans['start-fresh'], o = '<p class="say"><b>Start fresh</b> Deletes your own rules and lists, so I learn them again from your cards.</p>';
-    if (FRESH.ask) o += '<p class="say">This deletes your own rules and lists. The built-in rules, the rule book and your cards stay. Continue?</p>' +
+    var a = S.ans && S.ans['start-fresh'], o = '<p class="say"><b>Start fresh</b> Puts your personal rules and lists aside, so I work as I would for someone new and learn again from your cards. The core rules, about how the system works, stay. Bring back puts them back.</p>';
+    if (FRESH.ask) o += '<p class="say">This puts your personal rules and lists aside, so I work as I would for someone new. The core rules (how the system works, the built-in ones and yours), the rule book and your cards stay. Bring back puts them back any time. Continue?</p>' +
       '<div class="acts"><button class="btn primary" type="button" data-s="fresh-go">Yes, start fresh</button><button class="btn" type="button" data-s="fresh-no">No</button></div>';
-    else o += '<div class="acts"><button class="btn" type="button" data-s="fresh-ask">Start fresh</button></div>';
+    else o += '<div class="acts"><button class="btn" type="button" data-s="fresh-ask">Start fresh</button><button class="btn" type="button" data-s="fresh-back">Bring back</button></div>';
     if (a && a.result) o += '<p class="say">' + h(a.result) + '</p>';
     else if (a && a.status === 'saved') o += '<p class="say">Sent to your computer.</p>';
     return o;
@@ -4584,9 +4828,9 @@ window.RM_RUN = function (document, localStorage, claude) {
     return o + '</li>';
   }
   /* The four project tools (project_tools.py): Add or Remove the roadmap or the questions file in one of the owner's projects.
-     Pressing one lists the projects, each with whether the tool is on there. Add asks that project's own Claude session, which
-     sets it up once he says yes there; if no session can be asked, the command to type in the project is shown, with Copy.
-     Remove asks him here first, then turns it off from here (a roadmap's own files are deleted; a questions file is kept). */
+     Pressing one lists the projects, each with whether the tool is on there; then that project's open sessions, and the person
+     chooses exactly which one (a roadmap is suggested for a top session). All four send that session the command, which it
+     runs only once he says yes there; if no session can be asked, the command to type in the project is shown, with Copy. */
   var PT = {pick: '', proj: '', confirm: null, key: {}, err: ''};
   function ptAns(t) { var k = PT.key[t.id]; return k ? S.ans[k] : null; }
   function ptCmd(t) {
@@ -4601,31 +4845,31 @@ window.RM_RUN = function (document, localStorage, claude) {
       var miss = /^Not sent/.test(String(said || ''));
       return '<p class="say"><b class="outcome' + (miss || /^Not done/.test(String(said || '')) ? ' bad' : '') + '">' + h(String(said || 'Done').replace(/,? ?(In that project's Claude session, )?type \/assistant:[a-z-]+$/, '')) + '</b></p>' + (miss ? ptCmd(t) : '');
     }
-    return '<p class="say"><b class="working">' + (t.op === 'add' ? 'Asking that project\'s Claude session' : 'Turning it off') + '</b></p>' +
-      (S.listening === false ? '<p class="say">This page can\'t reach your computer, so nothing has been sent yet.</p>' + (t.op === 'add' ? ptCmd(t) : '') : '');
+    return '<p class="say"><b class="working">Asking that project\'s Claude session</b></p>' +
+      (S.listening === false ? '<p class="say">This page can\'t reach your computer, so nothing has been sent yet.</p>' + ptCmd(t) : '');
   }
-  var PT_GUIDE = {roadmap: 'Pick the project\'s top session, the one that oversees the work. A roadmap follows the whole project, including the sessions started from it.',
+  var PT_GUIDE = {roadmap: 'Pick exactly which session. A roadmap is suggested for a higher-level session: the project\'s top session, the one that oversees the work, since a roadmap follows the whole project, including the sessions started from it.',
                   questions: 'Pick the session you\'re talking with. A questions file keeps that one session\'s questions.'};
   function ptSessions(t, pr) {
     var list = pr.sessions || [], o = '<p class="say"><b>' + h(pr.name) + '</b> <button class="btn quiet" type="button" data-s="pt-back">Choose another project</button></p>' +
       '<p class="say">' + h(PT_GUIDE[t.tool]) + '</p>';
-    if (!list.length) return o + '<p class="say">No session is open in this project.</p>' + (t.op === 'add' ? ptCmd(t) : '');
+    if (!list.length) return o + '<p class="say">No session is open in this project.</p>' + ptCmd(t);
     list.forEach(function (x) {
-      var dead = t.op === 'add' ? (t.tool === 'questions' && x.has) : !x.has, d = D(x.at);
+      var dead = t.tool === 'questions' && (t.op === 'add' ? x.has : !x.has), d = D(x.at);
       o += '<div class="pt-row"><span><b>' + h(x.name) + '</b><br><span class="where">' + (d ? 'Last active ' + h(fmtDT(d)) : 'Last active unknown') +
-        (x.child ? ' &middot; started from another session' : ' &middot; top session') + (x.has ? ' &middot; has the questions file' : '') + '</span></span>' +
+        (x.child ? ' &middot; started from another session' : ' &middot; top session') + (t.tool === 'roadmap' && !x.child ? ' &middot; suggested for a roadmap' : '') + (x.has ? ' &middot; has the questions file' : '') + '</span></span>' +
         '<button class="btn' + (dead ? ' quiet' : '') + '" type="button"' + (dead ? ' disabled' : '') + ' data-s="pt-go" data-t="' + h(t.id) + '" data-f="' + h(pr.folder) + '" data-x="' + h(x.id) + '" aria-label="' +
         (t.op === 'add' ? 'Add to ' : 'Remove from ') + h(x.name) + '">' + (dead ? (t.op === 'add' ? 'Already has it' : 'None here') : t.op === 'add' ? 'Add' : 'Remove') + '</button></div>';
     });
     return o;
   }
   function ptPick(t) {
-    var projs = (S.meta && S.meta.projects) || [], o = '', ask = t.tool === 'roadmap' && t.op === 'remove' ? '' : 'x';
-    if (!projs.length) return '<p class="say">I don\'t know any of your projects yet.</p>' + (t.op === 'add' ? ptCmd(t) : '');
+    var projs = (S.meta && S.meta.projects) || [], o = '', ask = 'x';
+    if (!projs.length) return '<p class="say">I don\'t know any of your projects yet.</p>' + ptCmd(t);
     var chosen = ask && PT.proj ? projs.filter(function (p) { return p.folder === PT.proj; })[0] : null;
     if (chosen) o += ptSessions(t, chosen);
     else {
-      o += '<p class="say"><b>' + (t.op === 'add' ? 'Which project?' : 'Which project, to turn it off?') + '</b></p>';
+      o += '<p class="say"><b>Which project?</b></p>';
       projs.forEach(function (p) {
         var on = !!p[t.tool], dead = t.tool === 'roadmap' ? (t.op === 'add' ? on : !on) : (t.op === 'remove' && !on);
         var label = dead ? 'Already ' + (t.op === 'add' ? 'on' : 'off') : ask ? 'Choose' : 'Remove', what = t.tool === 'roadmap' ? 'roadmap' : 'questions file';
@@ -4633,11 +4877,6 @@ window.RM_RUN = function (document, localStorage, claude) {
           '<button class="btn' + (dead ? ' quiet' : '') + '" type="button"' + (dead ? ' disabled' : '') + ' data-s="' + (ask ? 'pt-proj' : 'pt-go') + '" data-t="' + h(t.id) + '" data-f="' + h(p.folder) + '" aria-label="' +
           (ask ? 'Choose a session in ' : 'Remove ' + what + ' from ') + h(p.name) + '">' + label + '</button></div>';
       });
-    }
-    if (PT.confirm && t.op === 'remove') {
-      var pr = projs.filter(function (p) { return p.folder === PT.confirm.f; })[0], nm = pr ? pr.name : PT.confirm.f;
-      o += '<p class="say" role="alert"><b>' + (t.tool === 'roadmap' ? 'Turn the roadmap off in ' + h(nm) + '? Its page stays as a record.' : 'Turn the questions file off in ' + h(nm) + '? Its file stays as it is.') + '</b></p>' +
-        '<div><button class="btn primary" type="button" data-s="pt-yes" data-t="' + h(t.id) + '">Yes, turn it off</button> <button class="btn" type="button" data-s="pt-no">No</button></div>';
     }
     return o + ptResult(t);
   }
@@ -4811,7 +5050,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     [].forEach.call(document.querySelectorAll('section > .sec-h[data-fold]'), function (x) { if (x.getAttribute('data-fold') === name) hd = x; });
     var pin = $('pinbar'), st = $('stack');
     if (!hd || !hd.offsetParent) return;
-    var want = (pin ? pin.offsetHeight : 0) + (st && !st.hidden ? st.offsetHeight : 0) + 6, top = hd.getBoundingClientRect().top;
+    var want = (pin ? pin.offsetHeight : 0) + (st && !st.hidden && st.firstChild ? st.firstChild.offsetHeight : 0) + 6, top = hd.getBoundingClientRect().top;
     if (top < want - 8) window.scrollBy({top: top - want, behavior: 'smooth'});
   }
   /* one card open at a time (his plan of 11/23): opening a card closes every other, so "this card" in the box is always the open one */
@@ -4863,9 +5102,9 @@ window.RM_RUN = function (document, localStorage, claude) {
      Each connected roadmap is its own module, rm:<key>. With no saved arrangement the page is as it always was. */
   var AREAS = ['top', 'left', 'right', 'bottom'];
   var AREA_NAME = {top: 'Top (full width)', left: 'Left (the wide column)', right: 'Right (the narrow column)', bottom: 'Bottom (full width)'};
-  var DEF_AREA = {top: ['chat', 'about'], left: ['feed', 'roadmaps'], right: ['today'], bottom: ['mail', 'texts', 'calendar']};
+  var DEF_AREA = {top: ['chat', 'about'], left: ['feed', 'roadmaps'], right: ['today'], bottom: ['mail', 'texts', 'calendar', 'contacts']};
   /* the card kinds the Cards feed holds (once each a section of its own); a saved arrangement that names one places Cards there */
-  var FEED_KINDS = ['decide', 'small', 'tracked', 'fyi', 'someday', 'handled', 'saidso', 'held'], NOT_PARTS = ['ready', 'changes'];
+  var FEED_KINDS = ['decide', 'small', 'tracked', 'waiting', 'fyi', 'someday', 'handled', 'saidso', 'held'], NOT_PARTS = ['ready', 'changes'];
   function rmKeys() { return ((S.meta && S.meta.roadmaps) || []).map(function (r) { return 'rm:' + r.key; }); }
   function layoutOf(o) {
     o = o || {};
@@ -4897,7 +5136,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     var L = (S.meta && S.meta.labels) || {};
     if (modTitle(nm)) return modTitle(nm);
     if (/^rm:/.test(nm)) { var r = ((S.meta && S.meta.roadmaps) || []).filter(function (x) { return 'rm:' + x.key === nm; })[0]; return 'Roadmap: ' + (r ? r.name : 'not connected now'); }
-    return {feed: 'Cards', decide: 'Needs you', small: 'Needs you, quick answers', tracked: 'Waiting on others', fyi: 'FYI', someday: 'Someday', roadmaps: 'Roadmaps', ready: 'Drafts', mail: 'Email', texts: 'Texts', calendar: 'Calendar', about: L.about || 'Errors', held: 'Hidden', today: 'Today', handled: 'Done', saidso: 'Done under your approvals', changes: 'Change history', chat: 'Talk to your assistant'}[nm] || nm;
+    return {feed: 'Cards', decide: 'Needs you', small: 'Needs you, quick answers', tracked: 'Waiting on others', waiting: 'Waiting', fyi: 'FYI', someday: 'Someday', roadmaps: 'Roadmaps', ready: 'Drafts', mail: 'Email', texts: 'Texts', calendar: 'Calendar', contacts: 'Contacts', about: L.about || 'Errors', held: 'Hidden', today: 'Today', handled: 'Done', saidso: 'Done under your approvals', changes: 'Change history', chat: 'Talk to your assistant'}[nm] || nm;
   }
   /* A section the owner hid stays hidden unless it holds something marked important. */
   function hiddenSec(nm, impIn) {      /* a card kind is shown by the feed's filter, never switched off as a part */
@@ -4943,10 +5182,10 @@ window.RM_RUN = function (document, localStorage, claude) {
   };
   function applyLook() {
     var st = setts(), p = st && st.page, th = p ? p.theme : keepGet('theme'), sz = p ? p.text_size : keepGet('size'), root = document.documentElement;
+    var lk = p ? p.look : keepGet('look');
+    if (!LOOK_FONTS[lk]) { lk = 'glass'; th = 'dark'; }      /* no style chosen yet: the default is Glass, dark */
     if (th === 'light' || th === 'dark') root.setAttribute('data-theme', th); else root.removeAttribute('data-theme');
     if (sz === 'small' || sz === 'large') root.setAttribute('data-size', sz); else root.removeAttribute('data-size');
-    var lk = p ? p.look : keepGet('look');
-    if (!LOOK_FONTS[lk]) { lk = 'glass'; th = 'dark'; }
     {
       root.setAttribute('data-look', lk);
       if (!document.querySelector('link[data-look-fonts="' + lk + '"]')) {
@@ -5277,9 +5516,8 @@ window.RM_RUN = function (document, localStorage, claude) {
   function sGroup(g, title, inside) { SET.parts[g] = {title: title, inner: inside}; return ''; }
   var SET_TREE = [
     {id: 'me', label: 'General', say: 'Profile, appearance, calendar and sign-in.', parts: ['you', 'page', 'calendar', 'signin']},
-    {id: 'people', label: 'Contacts', say: 'Everyone you write with, your address books, and what the assistant learned about them.', parts: ['contacts']},
     {id: 'in', label: 'Inbox', say: 'Sources, filters, notifications and mail.', parts: ['watch', 'filter', 'alerts', 'maildevice', 'mailrules']},
-    {id: 'do', label: 'Automation', say: 'Approvals, writing style, the weekly review, the rule book and learning levels.', parts: ['acting', 'voice', 'review', 'rulebook', 'learning']},
+    {id: 'do', label: 'Automation', say: 'Approvals, writing style, the weekly review, your rules, the rule book and learning levels.', parts: ['acting', 'voice', 'review', 'lessons', 'rulebook', 'learning']},
     {id: 'cost', label: 'AI and usage', say: 'AI model and daily limit.', parts: ['thinking']},
     {id: 'tools', label: 'Tools', say: 'Guided setups, project tools, commands and change history.', parts: ['tools', 'changes']}
   ];
@@ -5636,7 +5874,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (!S.panel.settings) { el.hidden = true; return; }
     el.hidden = false;
     SET.parts = {};
-    var top = '<div class="set-top"><h2>Settings' + (st && st.version ? ' <small class="set-ver">Version ' + h(st.version) + '</small>' : '') + '</h2><div class="set-acts"><button class="btn primary" type="button" data-s="save-all"' + (SET.pending ? ' disabled' : '') + '>Save</button><button class="btn" type="button" data-s="discard-all">Back</button>' + manualLink() + '</div></div>' + (SET.top ? sSaid(SET.top) : '') + toolsBlock() + mailDeviceBlock() + mailRulesBlock() + rbBlock() + ctBlock() + sPart('changes', 'Change history', ($('changes') && $('changes').innerHTML) || '<p class="say">No changes to your assistant yet.</p>');
+    var top = '<div class="set-top"><h2>Settings' + (st && st.version ? ' <small class="set-ver">Version ' + h(st.version) + '</small>' : '') + '</h2><div class="set-acts"><button class="btn primary" type="button" data-s="save-all"' + (SET.pending ? ' disabled' : '') + '>Save</button><button class="btn" type="button" data-s="discard-all">Back</button>' + manualLink() + '</div></div>' + (SET.top ? sSaid(SET.top) : '') + toolsBlock() + mailDeviceBlock() + mailRulesBlock() + lrBlock() + rbBlock() + sPart('changes', 'Change history', ($('changes') && $('changes').innerHTML) || '<p class="say">No changes to your assistant yet.</p>');
     if (!st) { setHtml(el, top + '<div class="none">' + (S.meta ? 'Settings reach this page with my next update, within a few minutes.' : 'Settings show here once my data has reached this page.') + '</div>' + sNav() + infoPop()); return; }
     var a = S.ans && S.ans.settings, p = SET.pending;
     if (p && a && a.at === p.at && (a.status === 'done' || a.status === 'failed')) {
@@ -5850,10 +6088,6 @@ window.RM_RUN = function (document, localStorage, claude) {
       return;
     }
     if (a === 'rd-open') { RDO.open = !RDO.open; render(); if (RDO.open && $('sec-ready')) $('sec-ready').scrollIntoView({block: 'nearest'}); return; }
-    if (a === 'cal-set') {       /* the Choose calendars / Settings links: Settings at its Calendar part, by the breadcrumb */
-      if (!S.panel.settings) { S.panel.settings = 'open'; SET.backTo = window.pageYOffset; setsShut(); }
-      keepDrafts(); acting = 'compose'; render(); setGo('calendar'); render(); window.scrollTo(0, 0); return;
-    }
     if (a === 'set-nav') { var to = b.getAttribute('data-to') || ''; SET.nav = to ? to.split('/') : []; render(); window.scrollTo(0, 0); return; }
     if (a === 'cmd-show') { SET.cmd = b.getAttribute('data-c') || ''; render(); var cb = document.querySelector('.cmd-box [data-s="cmd-copy"]'); if (cb) cb.focus(); return; }
     if (a === 'cmd-close') { if (b.classList.contains('cmd-pop') && e.target !== b) return; SET.cmd = ''; render(); return; }
@@ -5877,7 +6111,6 @@ window.RM_RUN = function (document, localStorage, claude) {
       var pt = ((S.meta && S.meta.ptools) || []).filter(function (x) { return x.id === b.getAttribute('data-t'); })[0];
       if (!pt || b.disabled) return;
       var pf = a === 'pt-go' ? b.getAttribute('data-f') : PT.confirm && PT.confirm.f, px = a === 'pt-go' ? b.getAttribute('data-x') : PT.confirm && PT.confirm.x;
-      if (pt.op === 'remove' && a === 'pt-go') { PT.confirm = {f: pf, x: px}; render(); return; }      /* he is asked first; nothing is sent yet */
       if (pf) ptSend(pt, pf, px);
       return;
     }
@@ -5891,6 +6124,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     }
     if (a.indexOf('mr-') === 0) { mrClick(a, b); return; }
     if (a.indexOf('rb-') === 0) { rbClick(a, b); return; }
+    if (a.indexOf('lr-') === 0) { lrClick(a, b); return; }
     if (a.indexOf('ct-') === 0) { ctClick(a, b); return; }
     if (a === 'reb-ask') { REB.ask = true; render(); return; }
     if (a === 'rld-ask') { RLD.ask = true; render(); return; }
@@ -5902,9 +6136,10 @@ window.RM_RUN = function (document, localStorage, claude) {
     }
     if (a === 'fresh-ask') { FRESH.ask = true; render(); return; }
     if (a === 'fresh-no') { FRESH.ask = false; render(); return; }
-    if (a === 'fresh-go') {
+    if (a === 'fresh-go' || a === 'fresh-back') {
+      var back = a === 'fresh-back';
       FRESH.ask = false;
-      if (S.db) S.db.setAnswer('start-fresh', {id: 'start-fresh', action: 'answer', label: 'Start fresh', text: JSON.stringify({start_fresh: 'confirmed'}), at: isoLocal(new Date()), device: device, sent: false, status: 'saved', result: ''}).then(function () { render(); }, function () { render(); });
+      if (S.db) S.db.setAnswer('start-fresh', {id: 'start-fresh', action: 'answer', label: back ? 'Bring back' : 'Start fresh', text: JSON.stringify({start_fresh: back ? 'bring_back' : 'confirmed'}), at: isoLocal(new Date()), device: device, sent: false, status: 'saved', result: ''}).then(function () { render(); }, function () { render(); });
       render(); return;
     }
     if (a === 'reb-no') { REB.ask = false; render(); return; }
@@ -5998,7 +6233,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (limit) add('warn', 'I\'ve reached today\'s limit on AI use' + (st && st.thinking && st.thinking.daily_limit ? ' (' + st.thinking.runs_today + ' of ' + st.thinking.daily_limit + ')' : '') + '. I read nothing new until midnight, so cards wait. An answer you type is saved, and I read it first tomorrow. The limit is in Settings, under AI and usage.');
     ((ab && ab.problems) || m.problems || []).forEach(function (p) {
       var tx = clk(p && typeof p === 'object' ? p.text : p);
-      if (S.gmNow != null && /^Google Messages/.test(tx)) return;        /* that line is only as new as the last check; the live one below replaces it */
+      if ((S.gmNow != null || !S.gmAsked) && /^Google Messages/.test(tx)) return;        /* only as new as the last check: the live one below replaces it, and none shows before it is asked */
       add('warn', tx);
     });
     if (S.gmNow) add('warn', S.gmNow);
@@ -6026,7 +6261,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     renderStrips();
     var act = document.activeElement, actId = act && act.id, selS = null, selE = null;
     if (act && act.tagName === 'TEXTAREA') { selS = act.selectionStart; selE = act.selectionEnd; }
-    var all = S.items, by = {decide: [], words: [], task: [], small: [], tracked: [], motion: [], fyi: [], someday: [], done: [], closed: [], 'new': [], answered: []};
+    var all = S.items, by = {decide: [], words: [], task: [], small: [], tracked: [], motion: [], waiting: [], fyi: [], someday: [], done: [], closed: [], 'new': [], answered: []};
     var shown = 0, total = 0, ages = {a0: 0, a1: 0, a2: 0, a3: 0}, newN = 0, imp = 0, due = 0, openN = {}, impIn = {};
     all.forEach(function (it) {
       /* An item he answered here stays in one place from the press until the answer is cleared, whatever state the engine
@@ -6036,14 +6271,19 @@ window.RM_RUN = function (document, localStorage, claude) {
       if (it.old_cards && s !== 'done' && !oldRows(it).length && Object.keys(S.oldDone[it.key] || {}).length) return;      /* every row answered: the asking card is finished */
       var gone = s !== 'done' && s !== 'someday' && away(it, a), open = isOpenSect(s) && (!a || back);
       if (s === 'done' && a && ((a.action === 'done' && a.label === 'Put away') || isLater(a))) return;      /* put away: off the page at once */
+      /* Drop is not Done (spec 4.9): a dropped card is out of consideration, off the page and never counted as done, until
+         something new on the matter brings it back */
+      if ((s === 'done' && it.status === 'Dropped') || (a && !back && a.status !== 'failed' && pressName(a) === 'drop')) return;
       total++;
       if (isNew(it)) newN++;
-      if (open) { ages[bucket(it)]++; if (!isR) openN[s] = (openN[s] || 0) + 1; if (it.importance) imp++; if (it.due_date && it.due_date <= today()) due++; }
-      if (it.importance && (open || s === 'fyi')) impIn[SEC_OF[s] || 'decide'] = 1;
+      if (open) { ages[bucket(it)]++; if (!isR) openN[s] = (openN[s] || 0) + 1; if (it.importance && !it.stale) imp++; if (it.due_date && it.due_date <= today() && !it.stale) due++; }
+      if (it.importance && !it.stale && (open || s === 'fyi')) impIn[SEC_OF[s] || 'decide'] = 1;
       if (isR) return;                                                 /* in "Ready to send" */
-      if (match(it)) { if (gone && isLater(a)) by.someday.push(it); else if (gone) by.answered.push(it); else if (s === 'done' && closedOnly(it)) by.closed.push(it); else by[s].push(it); shown++; }
+      /* three kinds of waiting (spec 5.2): Waiting on others (someone else has the next move), Waiting (snoozed, back on its
+         day) and Someday (no date) */
+      if (match(it)) { if (gone && isLater(a)) (onShelf(a) || a.until === 'someday' ? by.someday : by.waiting).push(it); else if (gone) by.answered.push(it); else if (s === 'done' && closedOnly(it)) by.closed.push(it); else by[s].push(it); shown++; }
     });
-    ['small', 'tracked', 'motion', 'fyi', 'someday', 'answered', 'closed', 'done'].forEach(function (k) { by[k] = sortList(by[k]); });
+    ['small', 'tracked', 'motion', 'waiting', 'fyi', 'someday', 'answered', 'closed', 'done'].forEach(function (k) { by[k] = sortList(by[k]); });
     /* "Yours to decide" is ONE list in the engine's rank order; the line names the first card of that list, so both always agree */
     var byS = {}, secOf = function (it) { return byS[it.key] || 'decide'; };
     ['decide', 'words', 'task', 'new'].forEach(function (k) { by[k].forEach(function (it) { byS[it.key] = k; }); });
@@ -6060,6 +6300,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     ['decide', 'tracked', 'today', 'handled'].forEach(function (nm) { $('sec-' + nm).hidden = hiddenSec(nm, impIn); });
     $('sec-fyi').hidden = !by.fyi.length || hiddenSec('fyi', impIn);
     $('sec-someday').hidden = !by.someday.length || hiddenSec('someday', impIn);
+    $('sec-waiting').hidden = !by.waiting.length;
     S.impIn = impIn;
     placeSections();
     renderTop();
@@ -6095,12 +6336,14 @@ window.RM_RUN = function (document, localStorage, claude) {
     $('n-fyi').textContent = by.fyi.length ? String(by.fyi.length) : '';
     setHtml($('someday'), by.someday.length ? listHtml(by.someday.map(function (it) { return [it, 'someday']; }), 'someday') : '');
     $('n-someday').textContent = by.someday.length ? String(by.someday.length) : '';
+    setHtml($('waiting'), by.waiting.length ? listHtml(by.waiting.map(function (it) { return [it, 'someday']; }), 'waiting') : '');
+    $('n-waiting').textContent = by.waiting.length ? String(by.waiting.length) : '';
 
     var hf = handledHtml(by);
     setHtml($('handled'), hf || '<div class="none">' + (emptyWord || (m ? 'Nothing is done yet.' : 'What you answered and what is done will show here.')) + '</div>');
     $('n-handled').textContent = !m ? '' : shut('handled') ? howMany(by.answered.length + by.closed.length + by.done.length) : String(by.answered.length);
 
-    renderToday(); renderRoadmaps(); renderHeld(); renderSaidSo(); renderChanges(); renderReady(); renderMail(); renderTexts(); renderCal(); renderFeed(); modLoad(); modEach(function (p) { if (p.render) p.render(); }); renderFoot(); fillBy(); renderSettings();
+    renderToday(); renderRoadmaps(); renderHeld(); renderSaidSo(); renderChanges(); renderReady(); renderMail(); renderTexts(); renderCal(); renderContacts(); renderFeed(); modLoad(); modEach(function (p) { if (p.render) p.render(); }); renderFoot(); fillBy(); renderSettings();
     checkThink();
     rmSync();
     acting = null;
@@ -6559,7 +6802,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (isSend(rec)) return 'Sending. The result shows where you pressed Send.';
     if (n === 'done') return 'Marked done.';
     if (n === 'got_it') return 'Got it. This card is closed.';
-    if (n === 'later' || n === 'someday') return rec.until === 'someday' ? 'Snoozed to Someday, under Someday, until you bring it back.' : 'Snoozed until ' + laterWords(p.when, rec.until) + '. It comes back by itself.';
+    if (n === 'later' || n === 'someday') return rec.until === 'someday' ? 'Snoozed to Someday, under Someday, until you bring it back.' : 'Snoozed until ' + laterWords(p.when, rec.until) + ', under Waiting. It comes back by itself.';
     if (n === 'bring_back') return 'Back on your page.';
     if (n === 'junk') return ((it.sender && it.sender.address) || 'This sender') + ' is on your junk list. This card is Done.';
     if (n === 'not_needed') return p.scope === 'sender' ? whoOf(it) + ' is on your ignore list. This card is Done.' : p.scope === 'kind' ? 'Done. I\'m writing a rule for your yes.' : 'Done.';
@@ -6767,21 +7010,22 @@ window.RM_RUN = function (document, localStorage, claude) {
     var n = m.held_today != null ? +m.held_today : (hd.today != null ? +hd.today : now.count || 0), old = 0;
     earlier.forEach(function (d) { old += d.count || d.rows.length; });
     var nothing = 'Nothing was hidden today.' + (old ? ' See earlier days.' : '');
-    $('n-held').textContent = n ? n : '';
-    /* in the feed it is one card, the last, that opens the list; the list itself shows under the Hidden filter */
+    var all = n + old;
+    $('n-held').textContent = all ? all : '';
+    /* in the feed it is one card, always the last, that opens every held-back message, today's and earlier days' (spec 5.5);
+       the list itself shows under the Hidden filter */
     var one = FEED.f !== 'held', sec = $('sec-held');
     if (sec) sec.classList.toggle('held-one', one);
     if (one) {
-      setHtml(el, '<article class="card held-card"><span>' + (n ? 'Hidden today: <b>' + n + '</b>.' : 'Nothing was hidden today.') + '</span>' +
-        (n || old ? ' <button class="btn held-see" type="button" data-s="feed-f" data-f="held">' + (n ? 'See them' : 'See earlier days') + '</button>' : '') +
+      setHtml(el, '<article class="card held-card"><span>' + (all ? 'Held back: <b>' + all + '</b>' + (old && n ? ' (' + n + ' today)' : n ? ' today' : '') + '.' : 'Nothing is held back.') + '</span>' +
+        (all ? ' <button class="btn held-see" type="button" data-s="feed-f" data-f="held">See them all</button>' : '') +
         (m.tips && m.tips.hidden ? '<div class="why tip">' + hc(m.tips.hidden) + '</div>' : '') + '</article>');
       return;
     }
     if (!n && !old) { setHtml(el, '<div class="none">' + nothing + '</div>'); return; }
     var inner = (now.rows || []).length ? '<div class="cards">' + now.rows.map(heldRow).join('') + '</div>' + (now.count > now.rows.length ? '<div class="kv">Showing the newest ' + now.rows.length + ' of ' + now.count + '.</div>' : '')
       : '<div class="kv">' + (n ? 'The list has not reached this page yet.' : 'Nothing was hidden today.') + '</div>';
-    if (earlier.length) inner += '<details class="more" data-d="held-earlier"' + (S.open['held-earlier'] ? ' open' : '') + '><summary>Earlier days <span class="cnt">' + old + '</span></summary><div class="inside">' +
-      earlier.map(function (d) { return '<div class="held-day">' + h(fmtD(D(d.date))) + ', ' + (d.count || d.rows.length) + ' hidden</div><div class="cards">' + d.rows.map(heldRow).join('') + '</div>'; }).join('') + '</div></details>';
+    if (earlier.length) inner += earlier.map(function (d) { return '<div class="held-day">' + h(fmtD(D(d.date))) + ', ' + (d.count || d.rows.length) + ' held back</div><div class="cards">' + d.rows.map(heldRow).join('') + '</div>'; }).join('');
     setHtml(el, '<div class="held-in">' + inner + '</div>');
   }
   function gotItAll() {
@@ -6814,6 +7058,8 @@ window.RM_RUN = function (document, localStorage, claude) {
   /* A paper, picture or message opened over the page, with Close back to the card (D8). */
   function viewOpen(it, b) {
     var ref = b.getAttribute('data-ref'), msg = b.getAttribute('data-msg'), v = {key: it.key, name: b.getAttribute('data-name') || b.textContent, kind: b.getAttribute('data-kind') || '', ref: ref, from: b};
+    /* a paper is opened as what it is: a PDF as a PDF (with Download), a picture as a picture */
+    if (!v.kind || v.kind === 'file') { var ext = (/\.([a-z0-9]{2,5})$/i.exec(v.name || '') || [])[1]; ext = ext ? ext.toLowerCase() : ''; if (ext === 'pdf') v.kind = 'pdf'; else if (/^(png|jpe?g|gif|webp|bmp|heic)$/.test(ext)) v.kind = 'image'; }
     if (b.getAttribute('data-sample')) v.kind = 'sample';
     else if (msg != null && msg !== '') { v.kind = 'message'; v.msg = +msg; if (v.msg > 0 && S.db && !S.mail.hosted) viewMsg(v); }
     if (viewPop(v)) return;
@@ -6845,6 +7091,7 @@ window.RM_RUN = function (document, localStorage, claude) {
       var sz = 900, wd = Math.min(sz, screen.availWidth || sz), ht = Math.min(sz, screen.availHeight || sz);
       var lf = Math.max(0, Math.round(((screen.availWidth || wd) - wd) / 2)), tp = Math.max(0, Math.round(((screen.availHeight || ht) - ht) / 2));
       var to = outside ? '' : url;
+      if (phone && !outside) return false;      /* on a phone a new tab would take the page's place: the paper opens over the page instead */
       w = phone ? window.open(to, 'assistant-viewer') : window.open(to, 'assistant-viewer', 'popup=yes,width=' + wd + ',height=' + ht + ',left=' + lf + ',top=' + tp);
       if (w && outside) { try { w.opener = null; } catch (e) {} w.location.href = url; }
     } catch (e) { w = null; }
@@ -6882,7 +7129,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     el.hidden = !v;
     if (!v) { el.innerHTML = ''; el._html = ''; return; }
     var it = find(v.key) || {}, local = !!S.db && !S.mail.hosted && S.live !== 'off';
-    o += '<div class="view-bar"><b class="view-name">' + h(v.name || '') + '</b><span class="view-acts">' + ((v.kind === 'pdf' || v.kind === 'image') && v.ref && local ? '<a class="btn" id="view-dl" href="api/mail/file?ref=' + mailEnc(v.ref) + '" download="' + h(v.name) + '" rel="noopener">Download</a>' : '') + (v.back ? '<button class="btn" type="button" data-a="view-back">Back to the email</button>' : '') + '<button class="btn" id="view-close" data-a="view-close">Close</button></span></div><div class="view-body host" data-key="' + h(v.key) + '">';
+    o += '<div class="view-bar"><b class="view-name">' + h(v.name || '') + '</b><span class="view-acts">' + ((v.kind === 'pdf' || v.kind === 'image') && v.ref && !(S.mail && S.mail.hosted) ? '<a class="btn" id="view-dl" href="api/mail/file?ref=' + mailEnc(v.ref) + '" download="' + h(v.name) + '" rel="noopener">Download</a>' : '') + (v.back ? '<button class="btn" type="button" data-a="view-back">Back to the email</button>' : '') + '<button class="btn" id="view-close" data-a="view-close">Close</button></span></div><div class="view-body host" data-key="' + h(v.key) + '">';
     if (v.kind === 'pdf' && v.ref && local) o += '<div class="none view-wait" role="status">Opening...</div><iframe class="view-pdf" title="' + h(v.name) + '" src="api/mail/file?ref=' + mailEnc(v.ref) + '&amp;view=1"></iframe>';
     else if (v.kind === 'image' && v.ref && local) o += '<div class="none view-wait" role="status">Opening...</div><img class="view-img" alt="' + h(v.name) + '" src="api/mail/file?ref=' + mailEnc(v.ref) + '&amp;view=1">';
     else if (v.kind === 'message' && v.msg > 0 && local) o += v.err ? '<div class="err">' + h(v.err) + '</div>' : v.msgs ? v.msgs.map(function (m) { return mailMsgHtml(m, true); }).join('') : '<div class="none" role="status">Opening...</div>';
@@ -6916,6 +7163,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     var fl = e.target.closest('.fold-line');
     if (fl) {
       var fs = fl.parentNode;
+      if (fs.classList.contains('mail-acct')) { mailFoldSet(fs.getAttribute('data-acct'), true); render(); return; }     /* a mailbox's side line shuts its folders */
       if (fs.tagName === 'DETAILS') fs.open = false;
       else if (fs.tagName === 'ARTICLE') { var fo = fs.querySelector(':scope > .opener'); if (fo) flipCard(fo); }
       else { var fn = fs.querySelector(':scope > .sec-h[data-fold]'); if (fn) flipFold(fn.getAttribute('data-fold')); }
@@ -6934,6 +7182,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     }
     if (a === 'talk-clear') { talkClear(); return; }
     if (a === 'talk-undo') { talkUndo(); return; }
+    if (a === 'msg-card') { msgCard(b); return; }
     if (a.indexOf('mail-') === 0 && mailClick(a, b)) return;
     if (a.indexOf('cp-') === 0 && cpClick(a, b)) return;
     var mpa = modFor(a); if (mpa && mpa.click && mpa.click(a, b, e)) return;
@@ -7042,12 +7291,22 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (a === 'ro-cancel') { var rc0 = pressRec('rule_offer', {do: 'cancel'}, 'Cancelled'); rc0.keepDraft = (it.rule_offer || {}).words || ''; save(it, rc0); render(); var rb = $('ab-' + key); if (rb) rb.focus(); return; }
     if (a === 'ro-discuss') { S.panel[key] = S.panel[key] === 'ro-discuss' ? null : 'ro-discuss'; delete S.err[key]; render(); var rd0 = $('ro-' + key); if (rd0) rd0.focus(); return; }
     if (a === 'ro-send') { roSend(it); return; }
-    if (a === 'pick' || a === 'last-time') {       /* the pick is marked so the engine knows he took it */
-      var pkr = pickRec(it, a === 'pick' ? it.pick : it.last_time);
+    if (a === 'pick') {       /* the pick is marked so the engine knows he took it */
+      if (it.pick && it.pick.do === 'reply' && sendIsOff()) { sendOffAsk(); return; }
+      var pkr = pickRec(it, it.pick);
       if (!pkr) return;
-      if (a === 'pick') pkr.pick = '1';
+      pkr.pick = '1';
       save(it, pkr); return;
     }
+    if (a === 'ls-correct') { S.panel[key] = 'ls-correct'; delete S.err[key]; render(); var lc = $('ls-' + key); if (lc) lc.focus(); return; }
+    if (a === 'ls-cancel') { delete S.panel[key]; render(); return; }
+    if (a === 'ls-send') { lessonSend(it, 'send'); return; }
+    if (a === 'ls-forget') { lessonSend(it, 'forget'); return; }
+    if (a === 'ls-discuss') { S.panel[key] = 'ls-discuss'; delete S.err[key]; render(); var ld0 = $('ld-' + key); if (ld0) ld0.focus(); return; }
+    if (a === 'ls-dcancel') { delete S.panel[key]; delete S.err[key]; render(); return; }
+    if (a === 'ls-dsend') { lessonDiscuss(it, 'discuss'); return; }
+    if (a === 'ls-use') { lessonDiscuss(it, 'use_wording'); return; }
+    if (a === 'ls-keep') { lessonDiscuss(it, 'keep_wording'); return; }
     if (a === 'keep-waiting') { save(it, pressRec('wait_longer', null, 'Keeping waiting')); return; }
     if (a === 'switch') { var sw = b.getAttribute('data-p'); if (sw) save(it, pressRec(sw, null, b.textContent || '')); return; }
     if (a === 'cal-add') {
@@ -7062,6 +7321,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (a === 'no') { save(it, pressRec('no', null, 'No')); return; }
     if (a === 'write-them') {
       /* the writing screen opens with an empty message; the press only records that he chose to write */
+      if (sendIsOff()) { sendOffAsk(); return; }
       if (!sendCfg() || !replyOf(it)) { S.err[key] = sendOff() || 'This card has no email address to write to. Answer in your own words under More.'; render(); return; }
       var wd = wDraft(key, it); if (!S.drafts['w:' + key]) wd.body = '';
       S.drafts['w:' + key] = wd; S.panel[key] = 'write';
@@ -7072,7 +7332,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     }
     if (a === 'upd-go') { save(it, pressRec('update_start', {version: it.update && it.update.version}, 'Update started')); return; }
     if (a === 'upd-no') { save(it, pressRec('update_not_now', {version: it.update && it.update.version}, 'Not now')); return; }
-    if (a === 'rsi-go' && it.rsi) { save(it, pressRec(it.rsi.kind === 'setting' ? 'rsi_apply' : 'rsi_promote', {proposal: it.rsi.id}, it.rsi.kind === 'setting' ? 'Applying' : 'Approving')); return; }
+    if (a === 'rsi-go' && it.rsi) { save(it, pressRec(it.rsi.kind === 'setting' ? 'rsi_apply' : 'rsi_promote', {proposal: it.rsi.id}, 'Promoting')); return; }
     if (a === 'rsi-no' && it.rsi) {     /* Reject: words typed in the card's box first are its reason */
       var rw = (S.drafts[key] || '').trim(), rx = {proposal: it.rsi.id};
       if (rw) rx.words = rw;
@@ -7165,6 +7425,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (t.hasAttribute('data-lad') || t.hasAttribute('data-ladd')) { sLadInput(t); keepDrafts(); return; }
     if (t.hasAttribute('data-ctn')) { CT.notes[t.getAttribute('data-ctn')] = t.value; return; }     /* Contacts: notes kept as typed */
     if (t.hasAttribute('data-ctq')) { CT.q = t.value; clearTimeout(CT.typing); CT.typing = setTimeout(function () { ctLoad(false); }, 300); return; }
+    if (t.hasAttribute('data-lrf')) { LR.text = t.value; return; }     /* Your rules, Edit: kept as typed */
     if (t.hasAttribute('data-rbf')) { RB[t.getAttribute('data-rbf') === 'right' ? 'right' : 'note'] = t.value; return; }     /* Rule book, Edit: kept as typed */
     if (t.hasAttribute('data-rule') || t.hasAttribute('data-radd')) {
       if (sRuleInput(t)) { var rh = t.closest('[data-key]'); acting = rh && rh.getAttribute('data-key'); keepDrafts(); render(); return; }
@@ -7240,10 +7501,10 @@ window.RM_RUN = function (document, localStorage, claude) {
     flipFold(e.target.getAttribute('data-fold'));
   });
 
-  /* ---------- the section index: one row of jump links under the pinned title and search ---------- */
-  /* Every part on show has a link with its count, in page order (Top, Left, Right, Bottom); the part you are reading is marked.
-     On a narrow screen the row scrolls sideways and keeps the marked link in view. */
-  var STK = {sig: '', raf: 0, cur: ''};
+  /* ---------- the stack: each section heading you scroll past stays as its own line, tight under the pinned title and search ---------- */
+  /* A heading joins the stack when it slides up to its line there, in page order: Top parts, then the left and right columns side by side
+     (one after the other on a narrow screen), then the Bottom parts. The part you are reading is marked; pressing a line goes back to it. */
+  var STK = {sig: '', raf: 0, rowH: 0};
   function stackItems() {
     var out = [], order = {top: 0, left: 1, right: 2, bottom: 3};
     [].forEach.call(document.querySelectorAll('.wrap section[id^="sec-"]'), function (sec) {
@@ -7255,44 +7516,59 @@ window.RM_RUN = function (document, localStorage, claude) {
     });
     return out.map(function (it, k) { return [it, k]; }).sort(function (x, y) { return (order[x[0].lane] - order[y[0].lane]) || (x[1] - y[1]); }).map(function (x) { return x[0]; });
   }
+  function stackOne() { return !!(window.matchMedia && window.matchMedia('(max-width:900px)').matches); }
+  /* the line (counted in rows from the top of the stack) a heading of this lane takes, given how many of each lane are already stacked */
+  function stackSlot(lane, c, one) {
+    if (lane === 'top') return c.top;
+    if (lane === 'left') return c.top + c.left;
+    if (lane === 'right') return c.top + (one ? c.left : 0) + c.right;
+    return c.top + (one ? c.left + c.right : Math.max(c.left, c.right)) + c.bottom;
+  }
+  function stackRowH() { return STK.rowH || 28; }
+  function stackH() { var st = $('stack'); return st && !st.hidden && st.firstChild ? st.firstChild.offsetHeight : 0; }
   function updateStack() {
     STK.raf = 0;
     var pin = $('pinbar'), st = $('stack');
     if (!pin || !st || S.panel.settings) return;
-    var pinH = pin.offsetHeight, items = stackItems(), cur = '', best = -1e9;
+    var pinH = pin.offsetHeight, items = stackItems(), rowH = stackRowH(), one = stackOne(), cur = '', best = -1e9;
+    var c = {top: 0, left: 0, right: 0, bottom: 0}, lanes = {top: [], left: [], right: [], bottom: []};
     st.style.top = pinH + 'px';
-    var line = pinH + (st.hidden ? 0 : st.offsetHeight) + 12;
-    items.forEach(function (it) {          /* the first part (in page order) that spans the line under the bar; else the last heading above it */
-      var r = it.sec.getBoundingClientRect(), t = it.hd.getBoundingClientRect().top;
+    items.forEach(function (it) {
+      it.top = it.hd.getBoundingClientRect().top;
+      if (it.top <= pinH + rowH * stackSlot(it.lane, c, one) + 1) { c[it.lane]++; lanes[it.lane].push(it); }
+    });
+    var rows = c.top + (one ? c.left + c.right : Math.max(c.left, c.right)) + c.bottom, line = pinH + rows * rowH + 12;
+    items.forEach(function (it) {          /* the first part (in page order) that spans the line under the stack; else the last heading above it */
+      var r = it.sec.getBoundingClientRect();
       if (!cur && r.top <= line && r.bottom > line) cur = it.sec.id;
-      if (t <= line && t > best) { best = t; STK.last = it.sec.id; }
+      if (it.top <= line && it.top > best) { best = it.top; STK.last = it.sec.id; }
     });
     if (!cur && best > -1e9) cur = STK.last;
-    if (!cur && items.length) cur = items[0].sec.id;
-    var html = items.length < 2 ? '' : '<nav class="st-row-list" aria-label="Parts of the page">' + items.map(function (it) {
+    function row(it) {
       var on = it.sec.id === cur, shut = it.sec.classList.contains('folded');
-      return '<div class="st-row' + (on ? ' on' : '') + (shut ? ' shut' : '') + '" role="button" tabindex="0" data-st="' + h(it.sec.id) + '" aria-label="Go to ' + h(it.name) + '"' + (on ? ' aria-current="true"' : '') + '>' +
+      return '<div class="st-row' + (on ? ' on' : '') + (shut ? ' shut' : '') + '" role="button" tabindex="0" data-st="' + h(it.sec.id) + '" aria-label="Go back to ' + h(it.name) + '"' + (on ? ' aria-current="true"' : '') + '>' +
         h(it.name) + (it.n ? '<span class="st-n">' + h(it.n) + '</span>' : '') + '</div>';
-    }).join('') + '</nav>';
-    if (html !== STK.sig) {
-      var sx = st.firstChild ? st.firstChild.scrollLeft : 0;
-      STK.sig = html; st.innerHTML = html;
-      if (st.firstChild) st.firstChild.scrollLeft = sx;
     }
+    var html = !rows ? '' : '<nav class="st-in" aria-label="Parts of the page you have scrolled past">' + lanes.top.map(row).join('') +
+      (c.left || c.right ? '<div class="st-cols"><div class="st-lane">' + lanes.left.map(row).join('') + '</div><div class="st-lane">' + lanes.right.map(row).join('') + '</div></div>' : '') +
+      lanes.bottom.map(row).join('') + '</nav>';
+    if (html !== STK.sig) { STK.sig = html; st.innerHTML = html; }
     st.hidden = !html;
-    if (cur !== STK.cur && st.firstChild) {
-      STK.cur = cur;
-      var on = st.querySelector('.st-row.on'), row = st.firstChild;
-      if (on && (on.offsetLeft < row.scrollLeft || on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = on.offsetLeft - 16;
-    }
-    var stickH = pinH + (html ? st.offsetHeight : 0);
-    document.documentElement.style.setProperty('--stick-h', stickH + 'px');
-    document.documentElement.style.scrollPaddingTop = (stickH + 8) + 'px';
-    /* blank room after the last part, so the page can always scroll until any heading is tight under the index: no more than that */
+    var r0 = html && st.querySelector('.st-row');
+    if (r0 && r0.offsetHeight && r0.offsetHeight !== STK.rowH) { STK.rowH = r0.offsetHeight; stackSoon(); }
+    /* the bar's own height for panels sized to fit under it (the stack grows as you scroll, so it is left out to keep them still) */
+    document.documentElement.style.setProperty('--stick-h', pinH + 'px');
+    document.documentElement.style.scrollPaddingTop = (pinH + stackH() + 8) + 'px';
+    /* blank room after the last part: only enough for the last open part's heading to scroll up to its line in the stack, no more;
+       a shut part has nothing under its heading to read, so it never adds room */
     var tail = $('tail');
     if (tail) {
-      var room = tail.offsetHeight, docH = document.documentElement.scrollHeight - room, need = 0;
-      items.forEach(function (it) { var y = it.hd.getBoundingClientRect().top + window.pageYOffset - stickH - 6; if (y > need) need = y; });
+      var room = tail.offsetHeight, docH = document.documentElement.scrollHeight - room, need = 0, y0 = window.pageYOffset, c2 = {top: 0, left: 0, right: 0, bottom: 0};
+      items.forEach(function (it) {
+        var s = stackSlot(it.lane, c2, one); c2[it.lane]++;
+        if (it.sec.classList.contains('folded')) return;
+        var y = it.top + y0 - pinH - rowH * s; if (y > need) need = y;
+      });
       var want = Math.max(0, Math.ceil(need - (docH - window.innerHeight)));
       if (want !== room) tail.style.height = want + 'px';
     }
@@ -7300,14 +7576,17 @@ window.RM_RUN = function (document, localStorage, claude) {
   function stackSoon() { if (!STK.raf) STK.raf = requestAnimationFrame(updateStack); }
   window.addEventListener('scroll', stackSoon, {passive: true});
   window.addEventListener('resize', stackSoon);
+  /* going to a part puts its heading on its own line in the stack, tight under the ones above it */
   function stackGo(id) {
     var sec = $(id);
     if (!sec) return;
     if (sec.classList.contains('folded')) { var fh = sec.querySelector(':scope > .sec-h[data-fold]'); if (fh) flipFold(fh.getAttribute('data-fold')); }
     var n = 0;
     (function aim() {
-      var pin = $('pinbar'), st = $('stack'), hd = sec.querySelector(':scope > .sec-h'), r = hd.getBoundingClientRect(), want = pin.offsetHeight + (st.hidden ? 0 : st.offsetHeight) + 6;
-      window.scrollBy(0, r.top - want);
+      var pin = $('pinbar'), hd = sec.querySelector(':scope > .sec-h'), items = stackItems(), one = stackOne(), c = {top: 0, left: 0, right: 0, bottom: 0}, slot = 0;
+      if (!pin || !hd) return;
+      items.some(function (it) { var s = stackSlot(it.lane, c, one); c[it.lane]++; if (it.sec === sec) { slot = s; return true; } return false; });
+      window.scrollBy(0, hd.getBoundingClientRect().top - (pin.offsetHeight + stackRowH() * slot));
       updateStack();
       if (++n < 4) requestAnimationFrame(aim);
     })();
@@ -7369,6 +7648,7 @@ window.RM_RUN = function (document, localStorage, claude) {
   function start(store) {
     S.db = store;
     if (!store) { S.live = 'off'; S.note = 'This page cannot reach its data here. Sign in and open it again.'; render(); return; }
+    gmPoll();       /* the live Google Messages line, asked at once rather than seconds after the published one shows */
     var timer = setTimeout(function () { S.note = S.meta ? 'The data cannot be reached right now, so this may be out of date.' : 'The data cannot be reached yet. This page keeps trying.'; render(); }, 10000);
     store.watch(function (docs, sure, hears) {
       var meta = docs.current || null, parts = {};

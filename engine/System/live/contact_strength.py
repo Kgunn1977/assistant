@@ -11,6 +11,10 @@ Each contact (contacts table) carries, recounted at every pass from the messages
                     less the older it is (halving about every three weeks); 0 when the owner never wrote to them or
                     they never wrote personally, so a mailing list the owner once answered is not a frequent contact
 
+Someone who writes to the owner personally and often (OFTEN_IN_90 such messages in the last 90 days, or OFTEN_IN_EVER in all)
+is a frequent contact too, at level 1, whether or not the owner has written back (spec 7.11: "people who are frequently in
+contact with the user and ask for something should be higher"). Mailing-list, automatic and junk-judged mail never counts.
+
 A person is the sum of their keys (person_id). It is one input: a higher place on the page and a lean toward showing their
 message; it never overrides the owner's own rules, junk lists, or how strict the filter is.
 
@@ -30,6 +34,8 @@ import db
 WINDOW_DAYS = 90
 HALF_LIFE_DAYS = 21
 WEEKS = 13
+OFTEN_IN_90 = 4         # personal messages from them in the last 90 days that make them a frequent contact on their own
+OFTEN_IN_EVER = 12      # or in all the mail held
 COLUMNS = (("received_count", "INTEGER DEFAULT 0"), ("sent_90", "INTEGER DEFAULT 0"), ("received_90", "INTEGER DEFAULT 0"),
            ("weeks_written", "INTEGER DEFAULT 0"), ("strength", "DOUBLE DEFAULT 0"), ("counted_at", "TIMESTAMP"))
 NOT_PERSONAL = ("noise", "ignore", "phishing")
@@ -181,13 +187,14 @@ def levels(con):
     up with the database closed. Empty before the first recount."""
     if not con.execute("SELECT 1 FROM information_schema.columns WHERE table_name = 'contacts' AND column_name = 'strength'").fetchone():
         return {}
-    rows = con.execute("SELECT c.key, p.w, p.st FROM contacts c JOIN (SELECT person_id, sum(coalesce(weeks_written, 0)) AS w, "
-                       "sum(coalesce(strength, 0)) AS st FROM contacts WHERE coalesce(name_source, '') <> 'self' GROUP BY person_id) p "
+    rows = con.execute("SELECT c.key, p.w, p.st, p.r9, p.r FROM contacts c JOIN (SELECT person_id, sum(coalesce(weeks_written, 0)) AS w, "
+                       "sum(coalesce(strength, 0)) AS st, sum(coalesce(received_90, 0)) AS r9, sum(coalesce(received_count, 0)) AS r "
+                       "FROM contacts WHERE coalesce(name_source, '') <> 'self' GROUP BY person_id) p "
                        "ON p.person_id = c.person_id").fetchall()
-    return {k: _words(None, int(w or 0), float(st or 0))[0] for k, w, st in rows}
+    return {k: _words(None, int(w or 0), float(st or 0), int(r9 or 0), int(r or 0))[0] for k, w, st, r9, r in rows}
 
 
-def _words(name, weeks, strength):
+def _words(name, weeks, strength, received_90=0, received=0):
     who = name or "them"
     if weeks >= 7:
         return 3, f"You write to {who} most weeks."
@@ -195,6 +202,8 @@ def _words(name, weeks, strength):
         return 2, f"You write to {who} every few weeks."
     if strength > 0:
         return 1, f"You have written back and forth with {who}."
+    if received_90 >= OFTEN_IN_90 or received >= OFTEN_IN_EVER:
+        return 1, f"{(name or 'They')} write{'s' if name else ''} to you often."
     return 0, ""
 
 
@@ -207,7 +216,8 @@ def for_person(con, person):
         if not row:
             return {"level": 0, "words": ""}
         person = row[0]
-    row = con.execute("SELECT max(name), sum(coalesce(weeks_written, 0)), sum(coalesce(strength, 0)) FROM contacts "
+    row = con.execute("SELECT max(name), sum(coalesce(weeks_written, 0)), sum(coalesce(strength, 0)), sum(coalesce(received_90, 0)), "
+                      "sum(coalesce(received_count, 0)) FROM contacts "
                       "WHERE person_id = ? AND coalesce(name_source, '') <> 'self'", [person]).fetchone()
     if not row or row[2] is None:
         return {"level": 0, "words": ""}
@@ -217,7 +227,7 @@ def for_person(con, person):
                           "AND m.from_key IN (SELECT key FROM contacts WHERE person_id = ?) AND coalesce(s.from_name, '') <> '' "
                           "ORDER BY m.ts DESC LIMIT 1", [person]).fetchone() if _has(con, "mail_state") else None
         name = got[0] if got else None
-    level, words = _words(str(name or "").split(" ")[0] or None, int(row[1] or 0), float(row[2] or 0))
+    level, words = _words(str(name or "").split(" ")[0] or None, int(row[1] or 0), float(row[2] or 0), int(row[3] or 0), int(row[4] or 0))
     return {"level": level, "words": words}
 
 

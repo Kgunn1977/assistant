@@ -150,6 +150,12 @@ def main():
         import think
 
         import offpage
+        try:        # a brand-new home's setup cards go up by themselves, before the first gather (onboard.first_run)
+            import onboard
+            if onboard.first_run(pass_id):
+                parts.append("setup cards put on the page")
+        except Exception as e:  # noqa: BLE001
+            problems.append(f"the setup cards could not be put on the page: {type(e).__name__}: {e}"[:200])
         cal_before = offpage.calendar_before()          # his calendar before the gather: what changes is what he did there
         g = gather.gather(pass_id)
         problems += g["problems"]
@@ -164,15 +170,6 @@ def main():
                 parts.append(said)
         except Exception as e:  # noqa: BLE001
             problems.append(f"the setup cards could not be brought up to date: {type(e).__name__}: {e}"[:200])
-        if g["new_messages"] and limits.enough(limits.LOOKBACK + 240):
-            try:    # each new sender or topic looked up in the history catalog, before the judge sees it (lookback.py)
-                import lookback
-                limits.step("look-back")
-                said = lookback.run(pass_id, g["new_messages"], time.time() + limits.cap(limits.LOOKBACK))
-                if said:
-                    parts.append(said)
-            except Exception as e:  # noqa: BLE001
-                problems.append(f"the look-back step failed: {type(e).__name__}: {e}"[:200])
         try:        # the texts link's connection: it runs with the page; a pass only reads what it last said
             import textlink
             problems += textlink.pass_check()
@@ -220,6 +217,16 @@ def main():
         else:
             parts.append("think: not needed, 0 AI calls")
 
+        if limits.enough(limits.LOOKBACK // 2):
+            try:    # every new card looks back through his older messages over the span in Settings (lookback.py)
+                import lookback
+                limits.step("look-back")
+                said = lookback.run(pass_id, time.time() + limits.cap(limits.LOOKBACK))
+                if said:
+                    parts.append(said)
+            except Exception as e:  # noqa: BLE001
+                problems.append(f"the look-back step failed: {type(e).__name__}: {e}"[:200])
+
         limits.step("people")
         try:        # the people lookup file, then no question for a contact detail that is on file (after the mail is saved)
             import people
@@ -260,6 +267,9 @@ def main():
             if n8:
                 parts.append(f"{n8} project note(s) made into cards")
             n5, n6, n7 = standing.offers(pass_id), standing.apply(pass_id), review.make(pass_id)
+            import card_button
+            if card_button.weekly(pass_id):         # while the Card button is on, once a week: keep it on, or turn it off
+                parts.append("the weekly card about the Card button made")
             import levels
             n9, n10 = levels.act(pass_id), levels.summary(pass_id)
             standing.write_feed()
@@ -332,12 +342,6 @@ def main():
                 parts.append(f"contacts recounted in {time.time() - t1:.0f}s")
         except Exception as e:  # noqa: BLE001
             problems.append(f"contact strength not recounted: {type(e).__name__}: {e}"[:200])
-        try:        # his writing style, learned again from what he sent at most once a day (program code, no AI), after the
-            import voice    # recount it reads; time allowing, never in an update's quick check (voice.py)
-            if limits.enough(120) and not os.environ.get("ASSISTANT_QUICK_PASS") and voice.refresh():
-                parts.append("your writing style learned again from what you sent")
-        except Exception as e:  # noqa: BLE001
-            problems.append(f"your writing style could not be learned: {type(e).__name__}: {e}"[:200])
     except Exception as e:  # noqa: BLE001
         outcome = "failed"
         problems.append(f"the check stopped on an error: {type(e).__name__}: {e}"[:300])

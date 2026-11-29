@@ -137,7 +137,7 @@ def _run(prompt, model, expect, payload):
         if at_cap():
             return ai_steps.Result(False, why=CAP_REACHED)
         _count_run()
-        return ai_steps.own_call(p, m, min(t, RUN_SECONDS), count=False)
+        return ai_steps.own_call(p, m, min(t, RUN_SECONDS), count=False, voice=False)      # judging runs: nobody reads their words
     return ai_steps.agent(prompt, model, expect, RUN_SECONDS, call=once)
 
 

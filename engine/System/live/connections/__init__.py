@@ -1,7 +1,7 @@
 r"""Connections: the ways the assistant reaches an owner's accounts.
 
 One file in this folder per KIND of connection (Microsoft work mail, Google
-mail, Google calendar, texts from a phone's backups). The files ship
+mail, Google calendar). The files ship
 with the product and name nobody. WHICH accounts are connected, their addresses
 and their sign-ins belong to the owner: the list is connections.json in their
 personal folder, and every secret (a sign-in, a token, an app secret) is in the
@@ -10,7 +10,8 @@ can read.
 
 The shape of a connection type, and how to add one, is in CONNECTIONS.md here.
 An add-on made for one owner goes in <home>\taught\connections\ instead and
-is found the same way.
+is found the same way. The owner's own changes supersede the core but never
+change it: a taught type with the same name as one here is used in its place.
 
     types()                 {type name: module} for every connection type
     module(type)            one type's module
@@ -43,11 +44,12 @@ ID = re.compile(r"^c[0-9]{1,4}$")
 
 
 def _folders():
-    return [HERE, os.path.join(paths.TAUGHT, "connections")]
+    """The owner's taught types first: his own changes take the place of the core's, which stays as it is (spec 8.1)."""
+    return [os.path.join(paths.TAUGHT, "connections"), HERE]
 
 
 def types():
-    """Every connection type there is: this folder's, then the owner's taught ones."""
+    """Every connection type there is: the owner's taught ones, then this folder's (his own wins on a shared name)."""
     out = {}
     for folder in _folders():
         if not os.path.isdir(folder):
@@ -107,7 +109,7 @@ def _write(data):
 
 def listed(kind=None, everything=False):
     """The owner's connections that are switched on (all of them with everything=True)."""
-    gone = ("phone_texts",)         # a type that no longer exists (texts come only from the Messages extension): a connection left in the list is ignored, not an error
+    gone = ("phone_texts",)         # a type that no longer exists (texts come only through the Google Messages link, never phone backups): a connection left in the list is ignored, not an error
     return [c for c in _file()["connections"]
             if c.get("type") not in gone and (everything or c.get("on", True)) and (kind is None or c.get("kind") == kind)]
 

@@ -587,7 +587,7 @@ class Door(BaseHTTPRequestHandler):
             return self._send(414, b"", "text/plain")
         route = urlparse(self.path).path.strip("/")
         if route.startswith("api/") and route not in HOLD_OPEN and not (route == "api/answers" and self.headers.get("X-Brief-Key"))                 and update_hold():
-            # an update's check pass has the database: the extension and the page ask again shortly; nothing is lost
+            # an update's check pass has the database: the page asks again shortly; nothing is lost
             return self._json(503, {"error": "updating", "say": "I'm being updated; this page comes back in a minute."},
                               (("Retry-After", "30"),))
         cfg = _load("config")
@@ -626,8 +626,6 @@ class Door(BaseHTTPRequestHandler):
                 return None
             with changed:
                 return self._json(200, {"ok": True, "answers": dict(_answers()["items"])})
-
-        # the Google Messages extension's door: this computer only, the extension's own token only
 
         # sign-in, setup
         if route == "login" and method == "POST":
@@ -711,7 +709,7 @@ class Door(BaseHTTPRequestHandler):
                                       (("Cache-Control", "public, max-age=86400"),))
             except OSError:
                 return self._send(404, b"", "text/plain")
-        if route == "manual" and method in ("GET", "HEAD"):        # "How your page works": behind the same sign-in as everything else
+        if route == "manual" and method in ("GET", "HEAD"):        # Assistant Manual: behind the same sign-in as everything else
             try:
                 with open(MANUAL, "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8", csp=MANUAL_CSP)
@@ -868,7 +866,7 @@ class Door(BaseHTTPRequestHandler):
     def _texts(self, route, method, s):
         """The Texts part's doors, for a signed-in browser. Reading is open to the session; every change (a send, a read mark, taking
         a queued text back, discarding a draft) needs the page's own address and its token, and a text is queued only by the owner's
-        own Send press here: the extension takes it from the queue, and nothing else queues one."""
+        own Send press here: the Google Messages link (textlink.py) takes it from the queue, and nothing else queues one."""
         live = os.path.join(os.path.dirname(HERE), "live")
         if live not in sys.path:
             sys.path.insert(0, live)
@@ -966,7 +964,7 @@ class Door(BaseHTTPRequestHandler):
             if route == "api/mail/body" and method == "GET":         # the email as sent, shown in a frame that runs nothing
                 if not re.fullmatch(r"\d{1,12}", q.get("id") or ""):
                     return self._json(400, {"error": "bad email"})
-                pictures = q.get("pictures") == "1"
+                pictures = q.get("pictures") != "0"          # shown unless the page asks to hide them (Settings: Hide)
                 got = mail.body_doc(int(q["id"]), pictures)
                 if got is None:
                     return self._json(404, {"error": "no html"})
@@ -1124,6 +1122,11 @@ def start():
         import texts_cache
         texts_cache.enable()            # the Texts part reads its own small copy of the texts here (quick search and list), never waiting on the database
     except Exception:  # noqa: BLE001  without it the texts are read from the database itself
+        pass
+    try:        # a brand-new home: its setup cards are on the page from the first time it is served (onboard.first_run)
+        import onboard
+        onboard.first_run("page")
+    except Exception:  # noqa: BLE001  the next check puts them up
         pass
     server = _Server(("127.0.0.1", publish.page_port()), Door)          # 127.0.0.1 only: no other device can connect
     threading.Thread(target=server.serve_forever, name="local-page", daemon=True).start()

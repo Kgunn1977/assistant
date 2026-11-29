@@ -23,7 +23,7 @@ The window has nine steps. "Back" and "Next" move between them, and what you ent
 1. **Start.** Shows whether Python's extra parts and Claude are present. If parts are missing, press "Install the missing parts" and wait for "Installed."
 2. **You.** Your first name, whole name, a sentence or two about what you do and who matters to you, and the areas of your life (Work, Family, and so on).
 3. **Accounts.** Click a kind of account on the left; its full steps appear on the right. Follow them, fill in any boxes that appear on the left, and press "Sign in" or "Connect". Repeat for each account. The kinds are:
-   - Microsoft work or school mail
+   - Microsoft mail (work, school, or personal Outlook.com and Hotmail)
    - Gmail or Google Workspace mail
    - Google Calendar
    - Text messages from an Android phone
@@ -90,11 +90,11 @@ The one-time address works once and for 7 days. If you lose it, press "Make my p
 - in the Claude desktop app, that project's own roadmap page (from the plugin), where you mark finished work as Works or Doesn't work and answer Claude's questions;
 - on your assistant's page, a "Roadmaps" part that lists every such project: its name, its "What's next" lines, every row with its status, how many checks wait to be tried, how many questions are open, when it last changed, and a link that opens the roadmap's own page. This part is for reading. It shows wherever your page lives, on this computer and on your own website.
 
-**What it needs.** The Roadmap plugin added to Claude (its own README says what the plugin needs and how to add it). If the plugin's folder came alongside this assistant, as a folder named `Roadmap` beside `System`, the setup window can add it to Claude for you.
+**What it needs.** Nothing more: the roadmap is part of the assistant plugin, a planning tool of its own with its own settings that also connects to your assistant.
 
 **How to apply it.**
 1. In the setup window go to the "Roadmaps" step.
-2. If it says Claude does not have the Roadmap plugin yet: press "Add the Roadmap plugin to Claude" when that button is offered and wait for "Added", or add the plugin the way its README says. Then close the Claude desktop app completely and open it again. You do this once.
+2. If it says Claude does not have the roadmap yet, the assistant plugin is not added to Claude on this computer: add it (the README says how), then close the Claude desktop app completely and open it again. You do this once.
 3. Press "Apply to a project folder" and choose the project's folder. Do this for each project you want.
 4. The window then says the one thing left for that project, if any: in the Claude desktop app's Code tab, open a session in that folder and send `/assistant:roadmap-setup`. Claude asks what to call the roadmap, makes its page and gives you the link.
 
@@ -130,5 +130,5 @@ A project's roadmap shows on your assistant's page after its first change, withi
 
 ## What it can and cannot do
 
-- It reads. It never deletes, moves or marks your mail, never posts anywhere, never texts, never changes your calendar.
-- The one thing it can send is an email you write on your page and send yourself.
+- It does what you tell it to in Talk to your assistant: it adds, moves and takes off calendar entries, writes emails and texts and sends them when you tell it to, organizes your mail (moves it between folders, marks it read or unread), closes cards and changes your settings.
+- On its own, without your words, it only reads: nothing is sent and nothing on your calendar or in your mail changes unless you press it on your page or tell it to.

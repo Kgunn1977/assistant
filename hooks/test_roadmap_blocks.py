@@ -362,10 +362,9 @@ def switch(cmd, claude):
     r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "roadmap_setup.py"), "--project", P, cmd], capture_output=True, text=True, env=env)
     return r.returncode == 0 and "Refused" not in r.stderr
 
-SAVED = os.path.join(P, ".claude", "roadmap-saved")
-check("switch-off run inside Claude goes through: the records saved first, then the arrangement put aside",
+check("switch-off run inside Claude goes through: the arrangement put aside, no saved copy made",
       (switch("switch-off", True), os.path.isfile(CFG), os.path.isdir(os.path.join(P, ".claude", "roadmap-off")),
-       len(os.listdir(SAVED)) == 1 and os.path.isfile(os.path.join(SAVED, os.listdir(SAVED)[0], "config.json"))), (True, False, True, True))
+       os.path.exists(os.path.join(P, ".claude", "roadmap-saved"))), (True, False, True, False))
 code, _, _ = as_process("roadmap_blocks.py", {"hook_event_name": "UserPromptSubmit", "session_id": DIR, "cwd": P, "prompt": "Go."})
 code2, _, _ = as_process("roadmap_blocks.py", {"hook_event_name": "PreToolUse", "session_id": DIR, "cwd": P, "tool_name": "Agent", "tool_input": {"prompt": "x"}})
 check("switched off: the blocks stand down and write nothing", (code, code2, os.path.isdir(os.path.join(P, ".claude", "roadmap"))), (0, 0, False))
@@ -376,31 +375,6 @@ as_process("roadmap_blocks.py", {"hook_event_name": "UserPromptSubmit", "session
 as_process("roadmap_blocks.py", {"hook_event_name": "PreToolUse", "session_id": DIR, "cwd": P, "tool_name": "Agent", "tool_input": {"prompt": "x"}})
 code, out, _ = as_process("roadmap_blocks.py", {"hook_event_name": "UserPromptSubmit", "session_id": DIR, "cwd": P, "prompt": "Next."})
 check("switched back on: the reminder works again", (code, "told the plan" in out), (0, True))
-
-# ---- switch-off saves the records; switch-on restores them from the saved copy (a made-up project) ----
-import shutil
-MADE = os.path.join(tempfile.mkdtemp(), "Made Up Garden Shed")
-made_rm = os.path.join(MADE, ".claude", "roadmap")
-os.makedirs(made_rm)
-made_files = {"config.json": '{"name": "Garden shed", "page_url": "https://example.com/made-up"}', "ids.json": '{"r1": "row-0001"}',
-              "logbook.jsonl": '{"at": "2030-01-02", "said": "made-up entry"}' + chr(10)}
-for n, body in made_files.items():
-    with open(os.path.join(made_rm, n), "w", encoding="utf-8") as fh:
-        fh.write(body)
-def made_switch(cmd):
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
-    env["CLAUDECODE"] = "1"
-    return subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "roadmap_setup.py"), "--project", MADE, cmd], capture_output=True, text=True, env=env).returncode
-def made_read(folder):
-    return {n: open(os.path.join(folder, n), encoding="utf-8").read() for n in sorted(os.listdir(folder))}
-rc = made_switch("switch-off")
-made_saved = os.path.join(MADE, ".claude", "roadmap-saved")
-saved_one = os.path.join(made_saved, os.listdir(made_saved)[0]) if os.path.isdir(made_saved) and os.listdir(made_saved) else ""
-check("made-up project: switch-off saves config, ids and logbook", (rc, os.path.isdir(made_rm), bool(saved_one) and made_read(saved_one) == made_files), (0, False, True))
-shutil.rmtree(os.path.join(MADE, ".claude", "roadmap-off"))     # only the saved copy is left
-rc = made_switch("switch-on")
-check("made-up project: switch-on restores the records from the saved copy", (rc, os.path.isdir(made_rm) and made_read(made_rm) == made_files), (0, True))
-shutil.rmtree(os.path.dirname(MADE), ignore_errors=True)
 
 # ---- the lock also covers the project's own hook scripts, and refuses putting changed settings in place ----
 check("Write a project hook script", bool(lock.decide({"tool_name": "Write", "tool_input": {"file_path": ".claude/hooks/guard.py"}, "cwd": P})), True)
@@ -910,10 +884,10 @@ check("writer skill: a Ready status is written only with checks the person alone
       ('"Ready, waiting for your look"' in wrule, '"Ready, known fault"' in wrule, "`needs_person`" in wrule, "Checked by Claude, <date>" in wrule, "do not write the status" in wrule, "receipt" in wrule, "Never invent a check" in wrule), (True,) * 7)
 check("manual: both Ready statuses need checks with needs_person and the Checked by Claude line, else refused; a row with none is shown as a fault",
       ("refused by the plugin's guard" in manual, '{"id", "text", "needs_person"}' in manual, "No checks to try: tell Claude" in manual, "the writer refuses to write it" in manual), (True, True, True, True))
-check("manual: Done, confirmed also means Claude checked it, with the shown_working line", ('Checked by Claude, <date>: <what was checked>' in manual, "needs nothing from the person" in manual), (True, True))
-check("director skill: Ready only with checks sent together; work Claude checked is Done, confirmed with the shown_working line",
-      ("only when it carries checks" in dskill, "the writer refuses a Ready status for a row with none" in dskill, '"Done, confirmed" with `shown_working` reading "Checked by Claude, <date>: <what you checked>"' in dskill,
-       "needs nothing from the person" in dskill), (True,) * 4)
+check("manual: Done, confirmed only on the person's checks or word; Claude never confirms its own work", ("Claude never confirms its own work" in manual, '"You confirmed it, <date>"' in manual), (True, True))
+check("director skill: Ready only with checks sent together; work Claude checked is Ready for the person to confirm, never Done, confirmed",
+      ("only when it carries checks" in dskill, "the writer refuses a Ready status for a row with none" in dskill, "You can't judge your own work" in dskill,
+       "never on yours" in dskill), (True,) * 4)
 check("page: a Ready row with no checks is shown as a fault in its tag, its colour, its filter and its count, and not as still to try",
       ('NOCHK_SHORT = "No checks to try: tell Claude"' in page_src, "function noChecks(it) { return CHECK_STATES.indexOf(it.status) >= 0 && !checksOf(it).length; }" in page_src,
        'short: NOCHK_SHORT, c: "--s-fault"' in page_src, "var st = tagOf(it);" in page_src.split("function makeRow", 1)[1][:200],

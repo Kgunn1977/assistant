@@ -57,6 +57,53 @@ def prompt_text(name, **slots):
     return text
 
 
+VOICE_FILE = os.path.join(paths.PROMPTS, "voice.md")     # the one writing guide: every step that writes text people read gets it
+
+
+def voice_guide():
+    """The writing guide's text, or "" when the file is gone."""
+    try:
+        with open(VOICE_FILE, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def add_voice(cmd):
+    """cmd (a Claude command line) with the writing guide added to its system prompt: the one place every text-writing run
+    gets the guide, so no step can skip it. Handles --append-system-prompt (its text) and --append-system-prompt-file (a
+    copy of the file with the guide on the end, beside it); with neither, adds the guide as its own."""
+    guide = voice_guide()
+    if not guide:
+        return list(cmd)
+    cmd = list(cmd)
+    if "--append-system-prompt" in cmd:
+        i = cmd.index("--append-system-prompt") + 1
+        cmd[i] = f"{cmd[i]}\n\n{guide}"
+    elif "--append-system-prompt-file" in cmd:
+        i = cmd.index("--append-system-prompt-file") + 1
+        try:
+            with open(cmd[i], encoding="utf-8") as f:
+                base = f.read()
+            with open(cmd[i] + ".voice", "w", encoding="utf-8") as f:
+                f.write(base.rstrip() + "\n\n" + guide + "\n")
+            cmd[i] = cmd[i] + ".voice"
+        except OSError:
+            cmd += ["--append-system-prompt", guide]
+    else:
+        cmd += ["--append-system-prompt", guide]
+    return cmd
+
+
+def check_voice(step, text):
+    """The plain script check on text a step wrote (voice_check.py): flags are logged, never acted on."""
+    try:
+        import voice_check
+        voice_check.log(step, text)
+    except Exception:  # noqa: BLE001  a check never stops a step
+        pass
+
+
 GUARD_SETTINGS = os.path.join(paths.PERSONAL, "guard_settings.json")    # written by the plugin's lay-down: only the guard hooks
 
 
@@ -81,13 +128,16 @@ def run_settings(name, extra=None):
     return ["--settings", path]
 
 
-def _call(prompt, model, timeout, resume=None, count=True, tools="Read,Write,Edit,Glob,Grep"):
+def _call(prompt, model, timeout, resume=None, count=True, tools="Read,Write,Edit,Glob,Grep", voice=True):
     """One Claude run. count: False for a run that is not the owner's (the grader's, counted in its own store).
-    tools: the built-in tools it may use; "" for none (a plain text run: the RSI coach's)."""
+    tools: the built-in tools it may use; "" for none (a plain text run: the RSI coach's).
+    voice: the writing guide goes in with every run; False only for a run whose words nobody reads (the grader's judging runs)."""
     cmd = [claude_exe(), "-p", "--model", model, "--output-format", "json",
            "--permission-mode", "acceptEdits", "--tools", tools,
            "--allowedTools", "Read,Glob,Grep", "--strict-mcp-config", "--setting-sources", "",
            "--append-system-prompt", GUARD] + run_settings("step")
+    if voice:
+        cmd = add_voice(cmd)
     if resume:
         cmd += ["--resume", resume]
     t0 = dt.datetime.now()
@@ -112,6 +162,8 @@ def _call(prompt, model, timeout, resume=None, count=True, tools="Read,Write,Edi
         return Result(False, session=j.get("session_id"), secs=secs, cost=j.get("total_cost_usd") or 0,
                       why=str(j.get("result") or j.get("subtype"))[:300])
     out = (j.get("usage") or {}).get("output_tokens") if isinstance(j.get("usage"), dict) else None
+    if voice and not tools:         # a plain text run: its reply is the written text (the agent steps are checked in agent())
+        check_voice("text run", j.get("result") or "")
     return Result(True, j.get("result") or "", j.get("session_id"), secs, j.get("total_cost_usd") or 0,
                   out_tokens=out if isinstance(out, int) else None)
 
@@ -120,8 +172,11 @@ def _call(prompt, model, timeout, resume=None, count=True, tools="Read,Write,Edi
 own_call = _call
 
 
-def agent(prompt, model, expect, timeout=AGENT_TIMEOUT, call=None):
-    """One job that must write the file expect; tried twice. call: what starts each try, _call unless given."""
+def agent(prompt, model, expect, timeout=AGENT_TIMEOUT, call=None, voice=True):
+    """One job that must write the file expect; tried twice. call: what starts each try, _call unless given.
+    voice: False for a job whose words nobody reads (it runs without the writing guide and is not checked against it)."""
+    if not voice and call is None:
+        call = lambda p, m, t: _call(p, m, t, voice=False)      # noqa: E731
     prompt += f"\n\nWrite your output file to exactly this path: {expect}"
     total, cost, res = 0.0, 0.0, None
     for _ in range(2):
@@ -134,7 +189,37 @@ def agent(prompt, model, expect, timeout=AGENT_TIMEOUT, call=None):
         if res.ok:
             break
     res.secs, res.cost = total, cost
+    if res.ok and voice and expect.endswith(".json"):
+        check_voice(os.path.basename(expect), _written_text(expect))
     return res
+
+
+# fields of an output file that hold ids, keys, dates or reasons for the program, not words the owner reads
+_NOT_WORDS = {"id", "ids", "key", "kind", "state", "area", "disposition", "meaning", "pick", "do", "press", "next_check", "date",
+              "start", "end", "evidence", "attach_to", "message", "messages", "same_matter_as", "leaned_on", "recommended_choice",
+              "reopen", "covered", "waiting_on", "keys", "conv"}
+
+
+def _written_text(path):
+    """The words in a JSON output file a person reads, one string per line."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    out = []
+
+    def walk(x, key=""):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                walk(v, k)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v, key)
+        elif isinstance(x, str) and key not in _NOT_WORDS:
+            out.append(x)
+    walk(data)
+    return "\n".join(out)
 
 
 def fix(res, message, model):

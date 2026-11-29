@@ -96,13 +96,13 @@ def _limited_script(path, *args, timeout=limits.SCRIPT):
 ai_steps.script = _limited_script
 
 
-def _logged_call(prompt, model, timeout, resume=None):
+def _logged_call(prompt, model, timeout, resume=None, **kw):
     if not limits.enough(30):
         return ai_steps.Result(False, why=f"not started: {OUT_OF_TIME}")
     limits.step(f"Claude ({_current['step']})")
     want = min(timeout, limits.AI)
     given = limits.cap(want)
-    res = _engine_call(prompt, model, given, resume)
+    res = _engine_call(prompt, model, given, resume, **kw)
     if not res.ok and given < want and str(res.why or "").startswith("timed out"):     # cut short by the pass's limit
         res.why = f"stopped after {given:.0f}s: {OUT_OF_TIME}"
     rec = {"at": common.now().isoformat(timespec="seconds"), "pass": _current["pass"],
@@ -408,7 +408,7 @@ def judge_prompt(payload, owner_filter=None, cards=False):
 # --- one brain: the judging run writes the cards (the judgment rebuild, phase 2) ----------------------------------
 BRAIN_SAYS = """ONE UNDERSTANDING: you also write the card {OWNER} sees for every matter you leave open, from the same reading that made its verdict, so what you decided, what you recommend, what you ask and the buttons always agree.
 Add "cards" to the same file: one entry for every item_key that a "task" verdict names or a task_update leaves at needs_me or waiting_them, and for no other, each `{"item_key": "<that key>", ...the card's fields below}`.
-The payload's `cards_now` holds each open matter that already has a card: its key, the card's open questions (`open_asks`), what {OWNER} already answered or decided on it and what was done (`history`, `latest_answer`); never ask again what those answer. `important_list` is what deserves a phone notification. A message's or a card's `owner_last_time` is what {OWNER} did on the last card like it (the same sender) instead of the pick: when it answers the card's first question it is one of your `choices`, word for word; weigh it for the `pick`.
+The payload's `cards_now` holds each open matter that already has a card: its key, the card's open questions (`open_asks`), what {OWNER} already answered or decided on it and what was done (`history`, `latest_answer`); never ask again what those answer. `important_list` is what deserves a phone notification. `owner_rules` and each message's or card's `rules_that_may_apply` are the rules {OWNER} taught you: use them as the `rules_used` field below says; each rule's `source` (email, text, ...) is the only kind of message it is for, so a rule never applies to a matter from another source. A rule whose action is to make a card for a kind of message (taught by {OWNER}'s Card press on an email you had kept off the page) means a message of that kind is not hidden: it gets a card.
 THE CARD'S FIELDS, as the card writer's own instructions give them (where they say an entry in `items`, read the card you write):
 """
 
@@ -438,37 +438,74 @@ def _sender_of(ids):
             con.close()
 
 
-def _last_time_label(sender, area=None, kind=None):
-    """What he did instead of the pick on the last card like this one, as its button's words, or None."""
+def _rules():
+    """The rules learned from his answers, in use, with their weights (lesson_rules.for_thinking). Never raises."""
     try:
-        import picks
-        h = picks.habit({"sender": sender, "area": area, "kind": kind})
-        return h["label"] if h else None
+        import lesson_rules
+        return lesson_rules.for_thinking()
     except Exception as e:  # noqa: BLE001  one hint less never costs a card
-        common.log_line(os.path.join(common.LOGS, "errors.log"), f"pick habit: {type(e).__name__}: {e}")
+        common.log_line(os.path.join(common.LOGS, "errors.log"), f"lesson rules: {type(e).__name__}: {e}")
+        return []
+
+
+def _may_apply(text, section, rules, src=None):
+    """The ids of the rules that could apply to one matter, of its own message source only (lesson_rules.may_apply); []
+    when there are none."""
+    if not rules:
+        return []
+    try:
+        import lesson_rules
+        return lesson_rules.may_apply(text, section, rules, src)
+    except Exception as e:  # noqa: BLE001
+        common.log_line(os.path.join(common.LOGS, "errors.log"), f"lesson rules: {type(e).__name__}: {e}")
+        return []
+
+
+def _source(r, msgs=()):
+    """The message source of a card or a message (email, text ...), for the rules of that source only; None when unknown."""
+    try:
+        import lesson_rules
+        m = next((x for x in msgs or () if isinstance(x, dict) and x.get("channel")), None)
+        if m:
+            return lesson_rules.source_word(m["channel"])
+        return lesson_rules.source_of(r)
+    except Exception:  # noqa: BLE001
         return None
+
+
+def _section(r):
+    try:
+        import rule_book
+        return rule_book.section(r)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _msg_text(m):
+    return " ".join(str(m.get(k) or "") for k in ("subject", "says", "text", "body", "snippet", "title"))
 
 
 def brain_context(seen):
     """What the judging run needs beyond the judge's own payload to write the cards: the open matters' cards (cards_now),
-    the notification list, and on each message from outside what he did last time on a card from that sender."""
+    the notification list, the rules learned from his answers (owner_rules), and on each card and message the rules that
+    could apply to it (rules_that_may_apply)."""
     keys = {str(t.get("key")) for t in seen.get("open_tasks") or [] if t.get("key")}
     have = {r["source_key"][5:]: r for r in items.rows("state <> 'done' AND starts_with(source_key, 'task:')")
             if r["source_key"][5:] in keys} if keys else {}
-    now_cards = []
+    now_cards, rules = [], _rules()
     with db.reading():
         for k, r in have.items():
             e = {"key": k, "card": r["id"], "title": r["title"], "state": r["state"], "open_asks": list(r.get("asks") or []),
                  "history": _history(r), "latest_answer": r.get("answer")}
-            lt = _last_time_label(_sender_of(r["source_messages"]), r.get("area"), r.get("kind"))
-            if lt:
-                e["owner_last_time"] = lt
+            ids = _may_apply(f"{r.get('title')} {r.get('detail')}", _section(r), rules, _source(r))
+            if ids:
+                e["rules_that_may_apply"] = ids
             now_cards.append(e)
     msgs = []
     for m in seen.get("messages") or []:
-        lt = _last_time_label({"key": str(m.get("from")).strip().lower()}) if m.get("direction") == "in" and m.get("from") else None
-        msgs.append(dict(m, owner_last_time=lt) if lt else m)
-    return {"cards_now": now_cards, "important_list": common.important_lines(), "messages": msgs}
+        ids = _may_apply(_msg_text(m), None, rules, _source(m))
+        msgs.append(dict(m, rules_that_may_apply=ids) if ids else m)
+    return {"cards_now": now_cards, "important_list": common.important_lines(), "messages": msgs, "owner_rules": rules}
 
 
 def _brain_keys(doc):
@@ -675,9 +712,9 @@ def _reopened(e, r):
     return [done[str(q).strip().lower()] for q in e.get("reopen") or [] if isinstance(q, str) and str(q).strip().lower() in done]
 
 
-def _item_entry(r, new_set):
-    """One item as the item writer sees it, with the owner's earlier answers on it, and what he did on the last card like it
-    when it wasn't my pick (picks.last_time: by its sender, as items.sender_for names one, else its area and kind)."""
+def _item_entry(r, new_set, rules=()):
+    """One item as the item writer sees it, with the owner's earlier answers on it, and the rules learned from his answers
+    that could apply to it (rules_that_may_apply)."""
     msgs = [m for m in (_message(i, whole=r.get("status") == "Shown at your asking") for i in r["source_messages"][:6]) if m]
     out = {"id": r["id"], "area": r["area"], "kind": r["kind"], "state": r["state"],
            "title": r["title"], "detail": r["detail"], "has_draft_waiting": bool(r["draft"]),
@@ -686,15 +723,10 @@ def _item_entry(r, new_set):
            "latest_answer": r.get("answer"),
            "new_message_ids": sorted(new_set & set(r["source_messages"])),
            "messages": msgs}
-    try:
-        import picks
-        who = next((m["from_address"] for m in sorted(msgs, key=lambda m: m["when"], reverse=True)
-                    if m["direction"] == "in" and m["channel"] in ("email", "sms") and m.get("from_address")), None)
-        lt = picks.last_time(dict(r, sender={"key": str(who).strip().lower()} if who else None))
-        if lt:
-            out["owner_last_time"] = lt["label"]
-    except Exception as e:  # noqa: BLE001  one hint less never costs the card
-        common.log_line(os.path.join(common.LOGS, "errors.log"), f"pick last time: {type(e).__name__}: {e}")
+    ids = _may_apply(" ".join([str(r.get("title") or ""), str(r.get("detail") or "")] + [_msg_text(m) for m in msgs]),
+                     _section(r), rules, _source(r, msgs))
+    if ids:
+        out["rules_that_may_apply"] = ids
     return out
 
 
@@ -759,22 +791,23 @@ def _write_batch(work, loose, new_set, goals, picked=()):
     import rsi_loop
     import wouldhide
     rows = {r["id"]: r for r in items.rows("state <> 'done'") if not rsi_loop.is_card(r) and not wouldhide.is_card(r)}
+    rules = _rules()
     with db.reading():          # one connection for every message read below, never three opens per message
-        entries = [_item_entry(r, new_set) for r in work]
+        entries = [_item_entry(r, new_set, rules) for r in work]
         loose_msgs = [m for m in (_message(i) for i in loose) if m]
     for m in loose_msgs:
         if m["id"] in picked:
             m["asked_for_card"] = True
-        if m["direction"] == "in" and m.get("from_address"):
-            lt = _last_time_label({"key": str(m["from_address"]).strip().lower()})
-            if lt:
-                m["owner_last_time"] = lt
+        ids = _may_apply(_msg_text(m), None, rules, _source(m))
+        if ids:
+            m["rules_that_may_apply"] = ids
     payload = {
         "today": common.ai_today().strftime("%A, %B %d, %Y"),
         "goals": goals,
         "important_list": common.important_lines(),
         "items": entries,
         "loose_messages": loose_msgs,
+        "owner_rules": rules,
         "open_items": [{"id": r["id"], "area": r["area"], "title": r["title"]} for r in rows.values()
                        if r["id"] not in {w["id"] for w in work}],
     }
@@ -858,7 +891,6 @@ def _commit_items(out, payload, rows):
         people.settle_entry(e)
     pid = _current["pass"]
     for iid, e in got.items():
-        _grow(e, rows[iid]["source_messages"], rows[iid].get("area"), rows[iid].get("kind"))
         # a question the owner already answered on this item is never shown again as open
         asks = _drop_settled(e.get("asks"), rows[iid])
         if len(asks) < len(e.get("asks") or []):
@@ -894,7 +926,6 @@ def _commit_items(out, payload, rows):
         answers.name_what_is_needed(e)
         dates.store_fields(e)
         ids = sorted({int(i) for i in e["messages"]}, reverse=True)
-        _grow(e, ids, e.get("area"), e.get("kind"))
         m = _message(ids[0])
         ts = dt.datetime.fromisoformat(m["when"])
         ref = f"{m['from']}, {m['channel']}, {ts.month}/{ts.day} {ts.strftime('%I:%M %p').lstrip('0')} ({m['id']})"
@@ -943,16 +974,6 @@ def _commit_items(out, payload, rows):
     mine = [e["pick"] for e in written if isinstance(e.get("pick"), dict)]
     picks.note_written(len(mine), sum(len(json.dumps(p, ensure_ascii=False)) for p in mine), len(written))
     return []
-
-
-def _grow(e, message_ids, area, kind):
-    """The choices grow: what he did instead of the pick on the last card from this sender (else of this area and kind) becomes
-    one of this card's choices (picks.grow). Never raises."""
-    try:
-        import picks
-        picks.grow(e, {"sender": _sender_of(message_ids), "area": area, "kind": kind})
-    except Exception as ex:  # noqa: BLE001  one choice less never costs the card
-        common.log_line(os.path.join(common.LOGS, "errors.log"), f"pick grow: {type(ex).__name__}: {ex}")
 
 
 def put_brain_cards(work):

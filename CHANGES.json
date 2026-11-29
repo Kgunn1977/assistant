@@ -1,4 +1,16 @@
 {
+ "0.1.20": [
+  "Starts fresh: setup is nine cards on your page, from welcome to your autonomy levels, and asks how far back to read (one year unless you choose)",
+  "One voice: every card, reply and draft is written to the same approved writing guide",
+  "Learning: your answers become rules with a strength that grows or shrinks; each new rule shows on its card with Correct it, Discuss and Don't learn from this",
+  "When an answer goes against a rule and the reason is not plain, I ask what is different and refine the rule",
+  "A Card button on every email and text turns it into a card, and each new card looks back over older messages for context",
+  "Sending off: starting an email says sending is off and offers to turn it on; nothing is drafted until it is on",
+  "Several emails from one instruction show a list to confirm before more than one goes",
+  "Forward from a card keeps the original message and its attachments",
+  "The junk card lists every email judged junk; people often in touch rank higher; a rule shows once on a card",
+  "Section headings stack under the top bar as you scroll"
+ ],
  "0.1.19": [
   "Looks: Studio, Midnight, Poster and Chartroom removed; new pages open in Glass dark",
   "Cards: each question on a card is answered and acted on separately; the card closes when all are answered",

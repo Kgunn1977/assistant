@@ -337,6 +337,21 @@ def _decides_for_someone(item, rec, press):
     return kind_of(item, rec) == "button"
 
 
+def _go_ahead_acts(item, press):
+    """True for Go ahead (approve) pressed on a card's own yes-or-no question with a recommendation: his yes to it, so it is
+    acted on like his words (spec 4.8: "There's no point in asking me a question if you're not going to do anything useful
+    with it."), not only recorded. Not a rule, an update, a draft (Check and send), a standing offer, a project write or a
+    rule change card, which have their own approve."""
+    if not item or not press or press.get("name") != "approve":
+        return False
+    key = str(item.get("source_key") or "")
+    if key.startswith(("rule:", "live:standing-", "live:projwrite-", "live:project-", "live:rsi-", "live:update-", "live:test-")):
+        return False
+    if item.get("draft") or item.get("rule") or (isinstance(item.get("update"), dict) and item["update"].get("version")):
+        return False
+    return bool(str(item.get("recommended") or item.get("rec_front") or "").strip() or _open_asks(item))
+
+
 def _question_no(item, rec):
     """The number of the question this answer is for (1 for the first), when the page said and the card has it. A choice
     button whose number did not come with it (a page or site that dropped it) is found by its words among the card's
@@ -447,13 +462,14 @@ def _redo_of(item, rec):
     return got[k - 1] if 1 <= k <= len(got) else None
 
 
-def after_one_answer(follow, item, others, said, changed=None, new="", before=None):
+def after_one_answer(follow, item, others, said, changed=None, new="", before=None, answering=None):
     """What the assistant's reply to one answer on a card of several may do to the card: the card's other open questions
     stay asked with their own buttons whatever the reply decided (the ones it settled leave), each answered question keeps
     its answer and what was done for it (changed: the answered question whose answer was changed to new), and once nothing
     is left asked the card closes with one line per answer, unless something waits on the owner (an email in Drafts for his
     Send, a step only he can take). follow: the record the reply made (changed in place and returned); item: the card as
-    it stood when the reply was asked for; others: its open questions this answer was not for."""
+    it stood when the reply was asked for; others: its open questions this answer was not for; answering: the question
+    this answer was for (new: his words), which is answered by them."""
     f = follow.get("fields") if isinstance(follow, dict) else None
     if not isinstance(f, dict):
         return follow
@@ -464,10 +480,21 @@ def after_one_answer(follow, item, others, said, changed=None, new="", before=No
         follow["did"] = "\n".join(x for x in str(follow.get("did") or "").split("\n")
                                   if not ((m := SETTLED_LINE.match(x)) and m.group(1).strip().lower() in mine))
         lines = [m for m in (SETTLED_LINE.match(x) for x in follow["did"].split("\n")) if m]
+    own = " ".join(str(answering or "").split())
+    if own and not changed:
+        # the question his answer was for is answered by it, whether or not the reply named it as settled: it stays
+        # closed on the card (it closed on the page the moment he saved), never asked again by the same reply
+        if own.lower() not in {m.group(1).strip().lower() for m in lines} | \
+                {" ".join(str(a["ask"]).split()).lower() for a in answered_of(item)}:
+            follow["did"] = "\n".join(x for x in (str(follow.get("did") or ""),
+                                                  f'Answered by you: "{own}" ({" ".join(str(new or "").split())[:200]})') if x)
+            lines = [m for m in (SETTLED_LINE.match(x) for x in follow["did"].split("\n")) if m]
     asks = [a for a in (f["asks"] if "asks" in f else _open_asks(item)) if str(a or "").strip()]
     if f.get("state") in ("done", "handled"):
         asks = [a for a in asks if a not in others] if "asks" in f else []
     asks += [a for a in keep if str(a).strip().lower() not in {str(x).strip().lower() for x in asks}]
+    if own and not changed:
+        asks = [a for a in asks if " ".join(str(a).split()).lower() != own.lower()]
     f["asks"] = asks
     extra = _extra(f, item)
     answered = [dict(a) for a in (answered_of({"extra": extra, "asks": asks}) or answered_of(item))]
@@ -703,7 +730,7 @@ def apply_files(pass_id=None, con=None):
         for path, rec in files:
             # words typed in the box while the listener was off, a press on a roadmap, a Save in Settings, a Rebuild
             # press: each acted on below, in the order pressed, once this connection is closed
-            if rec.get("id") in ("chat", "rebuild", "settings", "voice-learn", "mail-reload") or str(rec.get("id") or "").startswith(("rm:", "tool:", "pt:", "rule-book:", "contact-note:")):
+            if rec.get("id") in ("chat", "rebuild", "settings", "voice-learn", "mail-reload") or str(rec.get("id") or "").startswith(("rm:", "tool:", "pt:", "rule-book:", "contact-note:", "lesson:", "lesson-rule:")):
                 if rec.get("action") == "answer":
                     later.append(rec)
                 _file_done(path)
@@ -796,6 +823,14 @@ def _act_later(rec):
     elif iid.startswith("rule-book:"):  # Keep, Edit or Retire in Settings, Rule book, pressed while nothing listened
         import rule_book
         rule_book.act(rec)
+    elif iid.startswith("lesson-rule:"):    # Edit or Delete in Settings, Your rules, pressed while nothing listened
+        import lesson_rules
+        lesson_rules.act(rec)
+    elif iid.startswith("lesson:"):         # his words on a card's lesson, given while nothing listened
+        import lesson_rules
+        cid, said = lesson_rules.answer(rec)
+        if cid and said and not said.startswith("Not done"):
+            _save(_set(cid, did=said))
     elif iid.startswith("contact-note:"):   # Save on a contact's notes, pressed while nothing listened
         import contacts_book
         contacts_book.act(rec)
@@ -931,12 +966,13 @@ def _set(iid, did=None, **fields):
 STATES = ("in_motion", "yours", "question", "done", "handled")
 
 
-def think_on(item, text, model=None, at=None, rules=True, lead=None):
+def think_on(item, text, model=None, at=None, rules=True, lead=None, pressed=None):
     """Words the owner typed on one card. They go to the same chat as the box at the top (chat.handle, with the card
     attached): the same Claude, instructions, saved rules, actions and conversation. Returns (record to land, plain
-    result, timing dict); the record is None when no run could be made."""
+    result, timing dict); the record is None when no run could be made. pressed: the answer he gave by a button on the
+    card's question, which is his authority for the action that answer leads to (a calendar entry)."""
     import chat
-    out = chat.handle(text, at=at, card=item, rules=rules, own_step=lead)
+    out = chat.handle(text, at=at, card=item, rules=rules, own_step=lead, pressed=pressed)
     timing = {"think": float((out.get("secs") or {}).get("think") or 0), "api": 0.0, "tries": int((out.get("secs") or {}).get("runs") or 0),
               "rule_offer": out.get("rule_offer") or ""}       # a rule the answer gave or asked about: proposed under the box
     said = str(out.get("result") or "")
@@ -991,6 +1027,14 @@ def card_record(item, act, text, said, made, when=None):
                                      "choices": card_ex.get("choices"), "recommended_choice": card_ex.get("recommended_choice"),
                                      "ask_choices": card_ex.get("ask_choices")},
                                     item.get("extra"), answered=True))
+    cal = item.get("calendar")
+    if isinstance(cal, dict) and cal.get("title") and old_asks and old_asks[0] in settled:
+        # the event went with the card's first question (its Add to calendar sits there): once his words settle that
+        # question the event leaves the card's front, so its buttons never move onto a question the reply asks next
+        # (Send it now?); it is kept beside the card as answered
+        extra = _extra(fields, item)
+        extra["calendar_answered"] = cal
+        fields.update(extra=extra, calendar=None)
     if item.get("draft") and not (item.get("draft") or {}).get("outbox_id") and (fields.get("state") in ("done", "handled") or rewrote):
         fields["draft"] = None
     left_with_you = fields.get("state", state) in ("question", "yours")
@@ -1007,18 +1051,22 @@ def card_record(item, act, text, said, made, when=None):
     return _set(item["id"], did=did, **fields)
 
 
-CLOSED_ON_SAVE = "Closed when you saved your words: nothing more is needed from you."
+CLOSED_ON_SAVE = "Closed when you saved your words."
 
 
-def close_if_free(rec, item):
-    """Save closes the card (the owner's ask of 11/23): once his words are acted on, a card the assistant left with nothing
-    for him (handled) is Done. One that still waits on him (a question, a step only he can take) stays open with the
-    answer showing; one now waiting on someone else stays under Waiting, and one whose email waits in Drafts for his Send
-    stays too. Changes rec in place and returns it."""
+def close_if_free(rec, item, others=None):
+    """Save sends his words and closes the card in one step (spec 4.5: "I could just hit save and it sends it and closes the
+    card."): once his words are acted on, the card is Done whatever the reply left on it, a question or an email in Drafts
+    (that waits in Drafts for his Send) included. Only a card now waiting on someone else stays, under Waiting, and an answer
+    to one question of several closes that question alone while the card's other questions are still open (spec 4.7).
+    Changes rec in place and returns it."""
     f = rec.get("fields") if isinstance(rec, dict) else None
-    if isinstance(f, dict) and (f.get("state") or item.get("state")) == "handled" and f.get("status") != "Email in Drafts":
-        f["state"] = "done"
-        rec["did"] = (rec.get("did") + "\n" if rec.get("did") else "") + CLOSED_ON_SAVE
+    if not isinstance(f, dict) or (f.get("state") or item.get("state")) in ("done", "in_motion"):
+        return rec
+    if [a for a in (others or []) if str(a or "").strip()] and [a for a in (f.get("asks") or []) if str(a or "").strip()]:
+        return rec
+    f["state"] = "done"
+    rec["did"] = (rec.get("did") + "\n" if rec.get("did") else "") + CLOSED_ON_SAVE
     return rec
 
 
@@ -1067,6 +1115,11 @@ def think_pending(pass_id, limit=5):
     minutes was never read (the listener was off or stopped). Read it now."""
     cutoff = common.now() - dt.timedelta(minutes=3)
     n, problems = 0, []
+    try:        # answers whose reason was not yet worked out into a rule (lesson_rules.py)
+        import lesson_rules
+        lesson_rules.run_pending()
+    except Exception as e:  # noqa: BLE001
+        common.log_line(os.path.join(common.LOGS, "errors.log"), f"lessons pending: {type(e).__name__}: {e}")
     import settings_page
     if settings_page.at_limit():        # the day's limit on thinking runs: typed answers wait, and are read first tomorrow
         return 0, []
@@ -1103,6 +1156,11 @@ def _owner_send(rec):
     t0 = time.time()
     snap = common.read_json(common.ITEMS_JSON, {}).get("items") or []
     item = next((i for i in snap if i.get("id") == rec.get("id")), None)
+    if item is None and rec.get("origin") == "chat" and rec.get("id"):     # drafted in this same reply: not on the page's copy yet
+        try:
+            item = items.card_for(rec["id"], wait=True)
+        except TimeoutError:
+            item = None
     rec.setdefault("at", common.now().isoformat(timespec="seconds"))
     ready = item is not None and str(item.get("source_key") or "").startswith("live:ready-")
     if ready:       # a draft in Ready to send: the card as it stands now, never the page's copy of it
@@ -1110,7 +1168,7 @@ def _owner_send(rec):
             con = db.connect()    # waits for a pass to let go; a busy store is never "already sent"
         except TimeoutError:
             said = "Not sent: I'm checking for messages right now, so nothing went out. Try again in a minute."
-            return {"ok": True, "items": [], "result": said, "thought": False, "sent": False, "secs": {"own": round(time.time() - t0, 3)}}
+            return {"ok": True, "items": [], "result": said, "thought": False, "sent": False, "busy": True, "secs": {"own": round(time.time() - t0, 3)}}
         try:
             now_card = _row(con, item["id"])
         finally:
@@ -1394,6 +1452,42 @@ def _record(rec, t0, item, name, happened, ok, claude_ran, press=None, calls=Non
     elif ok and not typed and (press or button):
         _rule_book("on_press", item, name, meaning or presses._row_meaning(name, choice, happened), button or "-", choice,
                    rec.get("at"), calls, pick, took, text if name == "choice" else "")
+
+
+def _lesson_after(before, rec, press, kind, pick):
+    """His answer on a card, for the rules (lesson_rules.after_answer): a choice's words, a standard press or his typed
+    words. Never in the way of a press."""
+    try:
+        import lesson_rules
+        picked = presses.chosen(rec) if not press else None
+        if press and press.get("name") == "choice":
+            said = rec.get("label") or rec.get("text") or ""
+            name, choice, words = "choice", said or "-", said
+        elif press:
+            name, choice, words = press.get("via") or press.get("name"), presses.choice_of(press), ""
+        elif picked and "bad" not in picked:
+            name, choice, words = "choice", rec.get("label") or rec.get("text") or "-", rec.get("label") or rec.get("text") or ""
+        elif kind in ("typed", "waits"):
+            name, choice, words = "words", "-", (rec.get("text") or "").strip()
+        else:
+            return None
+        return lesson_rules.after_answer(before, name, choice, words, pick, str(rec.get("pick") or "") == "1")
+    except Exception as e:  # noqa: BLE001
+        common.log_line(os.path.join(common.LOGS, "errors.log"), f"lesson: {type(e).__name__}: {e}")
+        return None
+
+
+def _lesson_shown(item):
+    """The card's lesson as it stands now (lesson_rules.on_card), put on the card sent back to the page and in Live\\items.json,
+    so the waiting line shows from the press until the guess or question replaces it. Never in the way of a press."""
+    try:
+        import lesson_rules
+        if isinstance(item, dict) and item.get("id"):
+            item["lesson"] = lesson_rules.on_card(item)
+            if (item["lesson"] or {}).get("state") == "working":    # a step already finished put its own card there
+                _patch_snapshot([item])
+    except Exception as e:  # noqa: BLE001
+        common.log_line(os.path.join(common.LOGS, "errors.log"), f"lesson shown: {type(e).__name__}: {e}")
 
 
 def _pick_before(before):
@@ -1840,6 +1934,21 @@ def _rule_offer(before, item, press, rec, on_update):
     return it, said, True
 
 
+def _lesson_answer(rec, t0):
+    """Why, what is different, a correction, Don't learn from this or Discuss, on a card's lesson: the rules change (or, in a
+    Discuss, the talk goes on), and the card shows what was said in its history."""
+    import lesson_rules
+    cid, said = lesson_rules.answer(rec)
+    ok = not str(said or "").startswith("Not done")
+    item = None
+    if cid and ok:
+        item, _ = _land(_set(cid, did=said))
+    text = str(rec.get("text"))
+    ran = not any(f'"{op}"' in text for op in ("forget", "use_wording", "keep_wording"))     # presses with no AI run
+    _record(rec, t0, item or {"id": rec["id"], "title": "A card's lesson"}, "lesson", said, ok, ok and ran)
+    return {"ok": True, "items": [item] if item else [], "result": said, "thought": True, "secs": {"own": round(time.time() - t0, 3)}}
+
+
 def act_on_answer(answer, on_update=None):
     """Act on one answer now. See the module text for what comes back."""
     t0 = time.time()
@@ -1869,7 +1978,7 @@ def act_on_answer(answer, on_update=None):
             said = voice.learn_now()
             _record(rec, t0, {"id": "voice-learn", "title": "Learn style now"}, "voice_learn", said, True, False)
             return {"ok": True, "items": [], "result": said, "thought": False, "secs": {"own": round(time.time() - t0, 3)}}
-        if rec.get("id") == "start-fresh":  # Settings, Rule book: Start fresh (start_fresh.py), only with his yes to its question
+        if rec.get("id") == "start-fresh":  # Settings, Rule book: Start fresh (start_fresh.py), only with his yes to its question, or Bring back
             if rec.get("action") != "answer":
                 return {"ok": True, "items": [], "result": "", "thought": False, "secs": {}}
             import start_fresh
@@ -1890,10 +1999,18 @@ def act_on_answer(answer, on_update=None):
             out = rebuild.act(rec)
             _record(rec, t0, {"id": "rebuild", "title": "Rebuild all cards"}, "rebuild", out.get("result"), True, False)
             return out
-        test = _as_it_stands(rec["id"]) if rec.get("id") and not str(rec["id"]).startswith(("ready", "mail", "change", "tool:", "pt:", "rm:", "rule-scan:")) else None
+        test = _as_it_stands(rec["id"]) if rec.get("id") and not str(rec["id"]).startswith(("ready", "mail", "msg-card", "change", "tool:", "pt:", "rm:", "rule-scan:")) else None
         import onboard
         if onboard.is_setup(test):  # a setup card: its own steps (onboard.py), never the card writer or Claude's reading of a card
             return onboard.handle(rec, on_update=on_update)
+        import card_button
+        if card_button.is_offer(test):  # the weekly card about the Card button: Keep it on or Turn it off (card_button.py)
+            out = card_button.handle(rec, on_update=on_update)
+            _record(rec, t0, {"id": test["id"], "title": test.get("title")}, "card_button", out.get("result") or out.get("error"), out.get("ok"), False)
+            return out
+        import send_list
+        if send_list.is_list(test):     # the list of emails to send at once: Send them or Don't send (send_list.py)
+            return send_list.handle(rec)
         if is_test(test):           # a made-up card: before Send, the lists and Claude, so nothing leaves it
             item, _ = _land(_test_record(test, rec))
             return {"ok": True, "items": [item] if item else [], "thought": False, "secs": {},
@@ -1938,12 +2055,13 @@ def act_on_answer(answer, on_update=None):
                 out = {"ok": True, "items": [], "result": "Not done: your mail is being updated this moment. Press it again in a minute."}
             _record(rec, t0, {"id": rec["id"], "title": "Email"}, "mail_unsub", out.get("result") or out.get("error"), out.get("ok"), False)
             return out
-        if str(rec.get("id") or "").startswith("mail-card:"):      # Card on picked emails in the Mail part (mail_card.py): teaches nothing
+        if str(rec.get("id") or "").startswith(("mail-card:", "msg-card:")):      # Card on picked emails in the Mail part, or on one message in Texts or another channel's part (mail_card.py): it teaches too (lesson_rules)
             if rec.get("action") != "answer":
                 return {"ok": True, "items": [], "result": "", "thought": False, "secs": {}}
             import mail_card
             out = mail_card.make(rec)
-            _record(rec, t0, {"id": rec["id"], "title": "Email"}, "mail_card", out.get("result") or out.get("error"), out.get("ok"), bool(out.get("thought")))
+            _record(rec, t0, {"id": rec["id"], "title": "Email" if str(rec["id"]).startswith("mail-card:") else "Message"}, "mail_card",
+                    out.get("result") or out.get("error"), out.get("ok"), bool(out.get("thought")))
             return out
         if str(rec.get("id") or "").startswith("contact-note:"):   # Settings, Contacts: Save on a person's notes (contacts_book.py)
             if rec.get("action") != "answer":
@@ -1953,6 +2071,18 @@ def act_on_answer(answer, on_update=None):
             _record(rec, t0, {"id": rec["id"], "title": "Contacts"}, "contact_note", out.get("result"),
                     not str(out.get("result") or "").startswith("Not saved"), False)
             return out
+        if str(rec.get("id") or "").startswith("lesson-rule:"):    # Settings, Your rules: Edit or Delete (lesson_rules.py)
+            if rec.get("action") != "answer":
+                return {"ok": True, "items": [], "result": "", "thought": False, "secs": {}}
+            import lesson_rules
+            out = lesson_rules.act(rec)
+            _record(rec, t0, {"id": rec["id"], "title": "Your rules"}, "lesson_rule", out.get("result"),
+                    not str(out.get("result") or "").startswith("Not done"), False)
+            return out
+        if str(rec.get("id") or "").startswith("lesson:"):         # his words or press on a card's lesson (lesson_rules.py)
+            if rec.get("action") != "answer":
+                return {"ok": True, "items": [], "result": "", "thought": False, "secs": {}}
+            return _lesson_answer(rec, t0)
         if str(rec.get("id") or "").startswith("rule-book:"):      # Settings, Rule book: Keep, Edit or Retire (rule_book.py)
             if rec.get("action") != "answer":
                 return {"ok": True, "items": [], "result": "", "thought": False, "secs": {}}
@@ -2174,6 +2304,8 @@ def act_on_answer(answer, on_update=None):
                 _asked_told(item, asked, "Cancelled", result)
         # a choice pressed on a card from someone's request is his decision on it: read like his words, so it is acted on
         chosen = kind == "button" and _decides_for_someone(before, rec, press) and not settings_page.at_limit()
+        go_ahead = kind == "button" and ok_press and _go_ahead_acts(before, press) and not teach.is_card(item)             and not settings_page.at_limit()
+        chosen = chosen or go_ahead
         if kind == "typed" or chosen:
             if on_update:
                 try:
@@ -2195,6 +2327,11 @@ def act_on_answer(answer, on_update=None):
             elif chosen and n and several(before or item):      # the press names its own question; only his own words carry authority
                 words = (f'My answer to the question "{asked[n - 1]}", pressed on the card: "{words}". Act on it for that '
                          "question only" + ("; the card's other questions are still open." if others else "."))
+            elif go_ahead:  # Go ahead on the card's question: his yes to what it recommends, acted on now
+                rq = str((before or item).get("recommended") or (before or item).get("rec_front") or "").strip()
+                ask = asked[0] if asked else ""
+                words = (f'My answer to the question "{ask}", pressed on the card: "Yes, go ahead"'
+                         + (f' (you recommended: {rq})' if rq else "") + ". Act on it now.")
             elif chosen:    # the press and its question are in the card's history; only his own words carry authority
                 words = f'My answer, pressed on the card (its history has the question): "{words}". Act on it.'
             elif n:         # Other on one question: his words are that question's answer
@@ -2211,15 +2348,17 @@ def act_on_answer(answer, on_update=None):
                 follow = _set(item["id"], did=f"It reads like a rule to keep, so I offered it: \"{got['rule']}\"", **fields)
                 secs["think"] = round(time.time() - t0 - secs["own"], 2)
             else:
-                follow, result, timing = think_on(item, words, at=rec.get("at"))
+                follow, result, timing = think_on(item, words, at=rec.get("at"),
+                                                  pressed=("Yes" if go_ahead else (rec.get("text") or "")) if chosen else None)
                 secs["think"] = round(timing["think"], 2)
                 secs["think_api"] = round(timing["api"], 2)
                 if follow:      # what the run decided, and that a run was made, stay on the card
                     follow["fields"]["last_press"] = presses._mark("words", _when(rec), result, claude=True,
                                                                    was=presses._was(before) if before else None)
                     if one or several(before or item):      # a card of several: its answered questions are kept on it
-                        after_one_answer(follow, item, others, result, changed=redo, new=rec.get("text") or "", before=before)
-                    close_if_free(follow, item)
+                        after_one_answer(follow, item, others, result, changed=redo, new=rec.get("text") or "", before=before,
+                                         answering=asked[n - 1] if one and not redo and 1 <= n <= len(asked) else None)
+                    close_if_free(follow, item, others)
                     if timing.get("rule_offer"):        # the answer gave or asked about a rule: the four buttons ask it
                         follow, result = _offer_after(before or item, follow, rec.get("text") or "", timing["rule_offer"], result, rec)
                 else:
@@ -2240,8 +2379,12 @@ def act_on_answer(answer, on_update=None):
         result = dates.show(result) if isinstance(result, str) else result      # the line he reads says Today or a date, never a stored day mark
         out = {"ok": True, "items": [item] + more, "result": result, "thought": thought, "secs": secs}
         mark = item.get("last_press") if isinstance(item.get("last_press"), dict) else {}
+        pick_was = _pick_before(before)
         _record(rec, t0, item, (press or {}).get("name") or ("words" if kind in ("typed", "waits", "rule words") else None),
-                result, mark.get("ok", True), thought, press, pick=_pick_before(before))
+                result, mark.get("ok", True), thought, press, pick=pick_was)
+        if mark.get("ok", True) and before:        # the reason behind the answer, kept as a rule (lesson_rules.py)
+            if _lesson_after(before, rec, press, kind, pick_was):
+                _lesson_shown(item)     # the card the page gets back already says what its lesson is doing
         for k in [k for k, v in _recent.items() if time.time() - v[0] > 60]:
             _recent.pop(k, None)
         _recent[same] = (time.time(), out)

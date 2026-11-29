@@ -38,7 +38,7 @@ def _section_words(section):
 
 GROUPS = {
     "you": ("first_name", "full_name", "about", "page_title", "page_subtitle", "areas"),
-    "watch": ("important", "own_domains", "ignore_senders", "keep_words", "paused", "every_minutes", "texts_browser"),
+    "watch": ("important", "own_domains", "ignore_senders", "keep_words", "paused", "every_minutes", "texts_browser", "card_button", "lookback_days"),
     "calendar": ("calendars",),
     "alerts": ("on", "mail", "quiet_from", "quiet_to"),
     "page": ("theme", "look", "text_size", "order", "hidden", "titles", "open_if_filled", "feed_order", "done_days", "snooze_days", "clock", "later_offers", "group_by", "sort_by", "group_kinds", "mail_order", "mail_pictures"),
@@ -55,12 +55,12 @@ LATER_OFFERS = ("today", "tomorrow", "next_week", "date", "someday")
 # width, left is the wide column, right the narrow one; on a phone they stack top, left, right, bottom. Each connected
 # roadmap is its own module, "rm:<key>". The default is the page as it was before modules could be moved.
 AREAS = ("top", "left", "right", "bottom")
-DEFAULT_AREA = {"top": ("chat", "about"), "left": ("feed", "roadmaps"), "right": ("today",), "bottom": ("mail", "texts", "calendar")}
+DEFAULT_AREA = {"top": ("chat", "about"), "left": ("feed", "roadmaps"), "right": ("today",), "bottom": ("mail", "texts", "calendar", "contacts")}
 # the card kinds the Cards feed holds (once each a part of its own): a saved arrangement naming one places Cards there; Ready to send
 # (now Drafts, in Mail) and Changes to your assistant (now Change history, in Settings) are no longer parts of the arrangement
-FEED_KINDS = ("decide", "small", "tracked", "fyi", "someday", "handled", "saidso", "held")
+FEED_KINDS = ("decide", "small", "tracked", "waiting", "fyi", "someday", "handled", "saidso", "held")
 # Card order ranks the Cards filters' kinds (Hidden is always last); an order saved as single kinds reads as their filters
-FEED_GROUPS = {"needs": ("decide", "small"), "waiting": ("tracked", "someday"), "fyi": ("fyi",), "done": ("handled", "saidso")}
+FEED_GROUPS = {"needs": ("decide", "small"), "waiting": ("tracked", "waiting", "someday"), "fyi": ("fyi",), "done": ("handled", "saidso")}
 NOT_PARTS = ("ready", "changes")
 CORE_MODULES = tuple(m for a in AREAS for m in DEFAULT_AREA[a] if m != "roadmaps")
 LOOKS = ("glass", "workshop", "broadsheet",
@@ -70,6 +70,8 @@ EVERY = (15, 30, 60)
 DONE_DAYS = (3, 7, 14, 30)
 SNOOZE_DAYS = (0, 1, 3, 7)
 SIGNIN_DAYS = (1, 7, 30, 90)
+LOOKBACK_DAYS = (30, 90, 180, 365, 730)         # the look-back's span for each new card (lookback.py); one year by default
+LOOKBACK_DEFAULT = 365
 # the models the thinking steps can be started on (ai_steps.py takes these names), in plain words
 MODELS = (("haiku", "Fastest and cheapest"), ("sonnet", "Faster and cheaper"), ("opus", "Most careful, the default"))
 DEFAULT_MODEL = "opus"
@@ -89,7 +91,7 @@ LABEL = {"first_name": "your first name", "full_name": "your whole name", "about
          "ignore_senders": "senders to ignore", "keep_words": "the words that keep a mailing", "paused": "Check for new messages", "every_minutes": "Check every",
          "on": "phone notifications", "mail": "mail notifications", "quiet": "quiet hours", "theme": "light or dark", "look": "the page's style", "text_size": "text size",
          "mail_order": "the order of mailboxes", "order": "the order of sections", "hidden": "which sections show", "titles": "the names of sections", "open_if_filled": "which sections open only when they hold something", "done_days": "how long Done cards stay",
-         "snooze_days": "the default snooze date", "feed_order": "Card order", "texts_browser": "what the texts link does when Messages is opened in a browser", "clock": "12 or 24 hour times", "mail_pictures": "pictures from the internet in emails", "days": "how long a sign-in lasts",
+         "snooze_days": "the default snooze date", "feed_order": "Card order", "texts_browser": "what the texts link does when Messages is opened in a browser", "card_button": "the Card button on messages", "lookback_days": "how far back I look for each new card", "clock": "12 or 24 hour times", "mail_pictures": "pictures from the internet in emails", "days": "how long a sign-in lasts",
          "model": "the AI model", "daily_limit": "the daily limit on AI use",
          "later_offers": "snooze options", "fast_sort": "the fast first look for plain junk",
          "strict": "how strict the filter is", "nothing_needed": "things that need nothing", "first_time": "first-time senders",
@@ -239,6 +241,18 @@ def texts_browser():
     the default) or "let_browser" (it waits, and the 15-minute check takes the session back)."""
     t = _s().get("texts")
     return "let_browser" if isinstance(t, dict) and t.get("browser") == "let_browser" else "take_back"
+
+
+def card_button():
+    """The Card button on every message, in every channel: on unless he turned it off (card_button.py)."""
+    c = _s().get("card_button")
+    return not (isinstance(c, dict) and c.get("on") is False)
+
+
+def lookback_days():
+    """How far back each new card looks in his history (lookback.py): his choice, one year by default."""
+    got = _part("lookback").get("days")
+    return got if got in LOOKBACK_DAYS else LOOKBACK_DEFAULT
 
 
 def every_minutes():
@@ -485,7 +499,8 @@ def for_page():
         "watch": {"important": common.important_lines(),
                   "own_domains": [str(d) for d in (me.get("own_domains") or [])], "ignore_senders": ignored(),
                   "keep_words": [str(k) for k in (me.get("keep_words") or []) if str(k).strip()],
-                  "paused": paused(), "paused_since": paused_since(), "every_minutes": every_minutes(), "texts_browser": texts_browser()},
+                  "paused": paused(), "paused_since": paused_since(), "every_minutes": every_minutes(), "texts_browser": texts_browser(),
+                  "card_button": card_button(), "lookback_days": lookback_days()},
         "alerts": {"on": bool(str(alerts.get("topic") or "").strip()), "topic": str(alerts.get("topic") or "").strip(),
                    "server": str(alerts.get("server") or "").strip(),
                    "mail": alerts.get("mail") if alerts.get("mail") in ("matters", "every", "none") else "matters", "quiet_from": quiet[0], "quiet_to": quiet[1]},
@@ -503,7 +518,7 @@ def for_page():
                  "snooze_days": page.get("snooze_days") if page.get("snooze_days") in SNOOZE_DAYS else 0,
                  "clock": "24" if str(page.get("clock")) == "24" else "12",
                  "mail_pictures": "hide" if page.get("mail_pictures") == "hide" else "show",      # shown unless he chose Hide
-                 "later_offers": [x for x in LATER_OFFERS if x in page["later_offers"]] if isinstance(page.get("later_offers"), list)
+                 "later_offers": [x for x in LATER_OFFERS if x in page["later_offers"] or x == "next_week"] if isinstance(page.get("later_offers"), list)
                  and page.get("later_offers") else list(LATER_OFFERS),
                  "group_by": _ordermod().settings()[0], "sort_by": _ordermod().settings()[1],
                  "group_kinds": page.get("group_kinds") is not False},        # the bar at the top of Cards: on unless he turned it off
@@ -634,6 +649,12 @@ def check(body):
             out["paused"] = v["paused"]
         if "every_minutes" in v:
             out["every_minutes"] = _one_of(v["every_minutes"], EVERY, "every_minutes")
+        if "card_button" in v:
+            if not isinstance(v["card_button"], bool):
+                raise Refused("Card button on messages: choose On or Off.")
+            out["card_button"] = v["card_button"]
+        if "lookback_days" in v:
+            out["lookback_days"] = _one_of(v["lookback_days"], LOOKBACK_DAYS, "lookback_days")
     elif group == "alerts":
         if "on" in v:
             if not isinstance(v["on"], bool):
@@ -764,9 +785,9 @@ def check(body):
         out["mail_order"] = list(dict.fromkeys(x.strip().lower() for x in mo))
     if group == "page" and "later_offers" in v:
         lo = v["later_offers"]
-        if not isinstance(lo, list) or not lo or any(x not in LATER_OFFERS for x in lo):
-            raise Refused("Snooze must offer at least one of its choices.")
-        out["later_offers"] = [x for x in LATER_OFFERS if x in lo]
+        if not isinstance(lo, list) or any(x not in LATER_OFFERS for x in lo):
+            raise Refused("Those are not Snooze's choices.")
+        out["later_offers"] = [x for x in LATER_OFFERS if x in lo or x == "next_week"]      # Next week is always on Snooze (spec 4.10)
     return group, out
 
 
@@ -885,6 +906,15 @@ def _write(group, vals):
         t = s.get("texts") if isinstance(s.get("texts"), dict) else {}
         t["browser"] = vals["texts_browser"]
         s["texts"] = t
+    if group == "watch" and "card_button" in vals:      # turned on again: the weekly offer to turn it off counts from now
+        c = s.get("card_button") if isinstance(s.get("card_button"), dict) else {}
+        c["on"] = vals["card_button"]
+        c["since"] = common.now().isoformat(timespec="seconds")
+        s["card_button"] = c
+    if group == "watch" and "lookback_days" in vals:
+        lb = s.get("lookback") if isinstance(s.get("lookback"), dict) else {}
+        lb["days"] = vals["lookback_days"]
+        s["lookback"] = lb
     if group == "alerts" and "mail" in vals:
         s.setdefault("alerts", dict(common.DEFAULT_SETTINGS["alerts"]))["mail"] = vals["mail"]
     if group == "alerts" and "quiet" in vals:
@@ -943,6 +973,9 @@ def save(body):
                                                   f"I'm checking for new messages again, next within {every_minutes()} minutes.")
         if len(changed) > 1:
             effect += " The rest starts the next time I check for messages."
+    elif group == "watch" and changed == ["card_button"]:
+        effect = ("Every message in every channel has its Card button now." if vals["card_button"]
+                  else "The Card button is off on every message. Turn it back on here any time.")
     else:
         effect = {"you": "It shows on your page now, and I use it from the next time I check for messages.",
                   "watch": "It starts the next time I check for messages.",

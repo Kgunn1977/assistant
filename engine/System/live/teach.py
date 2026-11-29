@@ -37,7 +37,7 @@ Reply with one JSON object and nothing else:
  "note": "one short plain sentence to {OWNER} on what the rule will and will not catch"}
 
 How to write the rule:
-- It names a KIND of message by what it is (a shipping notice, a meeting recap, a weekly report, a reply-all thank you), never only
+- It names a KIND of message by what it is (a sale announcement, a podcast episode notice, a weekly report, a reply-all thank you), never only
   this one message. Name the sender in it only when the kind is particular to that sender.
 - {WAY_WORDS}
 - Keep any exception that plainly matters ("unless something is late", "unless it asks me a question").

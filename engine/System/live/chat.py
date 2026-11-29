@@ -69,7 +69,8 @@ def box_turns(turns):
 
 def for_page():
     """The short running conversation the page shows: the box's own."""
-    return {"turns": [{k: t.get(k) for k in ("who", "text", "source", "at", "change", "scan", "desktop", "cards") if k not in ("change", "scan", "desktop", "cards") or t.get(k)}
+    return {"turns": [{k: t.get(k) for k in ("who", "text", "source", "at", "change", "scan", "desktop", "cards", "send_offer")
+                       if k not in ("change", "scan", "desktop", "cards", "send_offer") or t.get(k)}
                       for t in box_turns(load()["turns"])[-SHOW_TURNS:]]}
 
 
@@ -298,6 +299,10 @@ def about_me():
         out["done_for_them_today_by_standing_approval"] = feed.get("today") or 0
     except Exception:  # noqa: BLE001
         pass
+    try:        # his settings as they stand: the box can change any of them on his words (the setting ACTION)
+        out["settings_you_can_change"] = settings_now()
+    except Exception:  # noqa: BLE001
+        pass
     try:        # where the page can be opened (never its password or a key)
         import settings_page
         out["the_page_can_be_opened_at"] = settings_page.for_page()["pc_only"]["lives"]
@@ -312,9 +317,12 @@ TASK_KEY = "chat"        # tasks kept from the box are named <TASK_KEY>:<when>[-
 
 
 _batch = [""]           # the reply being acted on: drafts written in one reply share it, for Send all
-CLAIM = re.compile(r"\b(i'?ve|i have|i|they'?re|they are|it'?s|it is|emails? (is|are)|drafts? (is|are))\b[^.?!]*\b(put|placed|added|made|drafted|written|wrote|waiting|in|on)\b[^.?!]*"
-                   r"(ready to send|drafts|your page)", re.I)
-NOT = re.compile(r"\b(can'?t|cannot|couldn'?t|not|haven'?t|didn'?t|won'?t|no|nothing|unable|if|will|would|could|can|shall|when|once|tell me|ask)\b|'ll\b", re.I)   # a promise or a condition is not a claim
+# a claim that this reply itself wrote an email onto the page: a writing verb, then where it went. Bare "in"/"on" and
+# "waiting" are no claim: a list, a close or a send names drafts already there ("they're still in Drafts", "on your page")
+CLAIM = re.compile(r"\b(i'?ve|i have|i|it'?s|it is|it has been|emails? (is|are|has been|have been)|drafts? (is|are|has been|have been)|"
+                   r"repl(y|ies) (is|are|has been|have been))\b[^.?!]*\b(put|placed|added|made|drafted|written|wrote|saved|created)\b"
+                   r"[^.?!]*\b(ready to send|drafts|your page|email part)\b", re.I)
+NOT = re.compile(r"\b(can'?t|cannot|couldn'?t|not|haven'?t|didn'?t|won'?t|no|nothing|unable|if|will|would|could|can|shall|when|once|tell me|ask|still|already)\b|'ll\b", re.I)   # a promise, a condition or a draft already there is not a claim
 
 
 def claims_draft(said):
@@ -334,7 +342,13 @@ def _do_all(actions, text, when, first=0):
     """Every ACTION line of one reply, in order. One that cannot be read or fails never stops the others.
     Returns (items changed, a line to add to the reply or '')."""
     changed, extras = {}, []
-    for n, action in enumerate(actions[:MOST_ACTIONS], first):
+    # emails he said to write and send never count toward the cap: every one he told the box to send goes (spec 9.11)
+    mail = [a for a in actions if isinstance(a, dict) and a.get("type") in ("draft", "send")]
+    rest = [a for a in actions if not (isinstance(a, dict) and a.get("type") in ("draft", "send"))]
+    keep = {id(a) for a in mail + rest[:MOST_ACTIONS]}
+    for n, action in enumerate(actions, first):
+        if id(action) not in keep:
+            continue
         if not isinstance(action, dict):
             extras.append("One of the things you asked for could not be read, so I skipped it.")
             continue
@@ -347,7 +361,16 @@ def _do_all(actions, text, when, first=0):
             changed[it.get("id")] = it
         if extra:
             extras.append(extra)
-    if len(actions) > MOST_ACTIONS:
+    try:        # the emails his words said to send: one goes now; more than one waits for his yes on a list (spec 9.10)
+        got, extra = _send_queued(text, when)
+    except Exception as e:  # noqa: BLE001
+        got, extra = [], "Sending failed, so nothing more was sent. The emails are still in Drafts."
+        common.log_line(os.path.join(common.LOGS, "errors.log"), f"chat send: {type(e).__name__}: {e}")
+    for it in got or []:
+        changed[it.get("id")] = it
+    if extra:
+        extras.append(extra)
+    if len(rest) > MOST_ACTIONS:
         extras.append(f"I did the first {MOST_ACTIONS} things you asked for; tell me the rest again.")
     return list(changed.values()), " ".join(extras)
 
@@ -371,6 +394,11 @@ def _do(action, text, when, n=0):
         return _asked(text, action.get("text"), "rule", when, n)
     if kind == "draft":        # an email the chat wrote: a card in Ready to send; sent only by a send ACTION on his words
         import ready
+        import send
+        if not send.switched_on():      # sending off (Kevin 11/29, "1b"): no draft; the reply offers to turn sending on
+            _held_off.append(n)
+            _draft_refused.append(n)
+            return [], (send.NOT_STARTED if len(_held_off) == 1 else "")
         if action.get("attach_paths"):      # files from his computer that his own words name: kept like a file he adds on the page
             got, why = _files_from_paths(action.get("attach_paths"), text)
             if why:
@@ -378,9 +406,10 @@ def _do(action, text, when, n=0):
             action = dict(action, files=list(action.get("files") or []) + got)
         iid, said = ready.make(action, when, n, _batch[0])
         if not iid:
+            _draft_refused.append(n)
             return [], said
         _made_now.append(iid)
-        item = items_mod().card_for(iid)
+        item = items_mod().card_for(iid, wait=True)     # on the page's copy now, so a send in this same reply closes it
         if item is None:
             return [], ""
         answers._patch_snapshot([item])
@@ -432,7 +461,7 @@ def _do(action, text, when, n=0):
     if kind == "text_send":    # a text sent on his own words by the Texts part's own Send code (texts.queue_send)
         return [], _text_send(action, text)
     if kind == "press":        # one of a card's own buttons, pressed for him (answers.act_on_answer, as the page's press)
-        return _press(action, when)
+        return _press(action, when, text)
     if kind == "page":         # one of the page's own tool buttons (Refresh mail, Learn style now, Reload all email history)
         return _page_button(action, when, text)
     if kind == "cards":        # a search of every card (card_search.py): in the box it runs the chat again with what was found
@@ -440,6 +469,8 @@ def _do(action, text, when, n=0):
         got = card_search.for_action(action)
         return [], (f"{got['count']} card(s) found ({got['open']} open, {got['closed']} closed): "
                     + ", ".join(f"{c['id']} {c['header']}" for c in got["cards"][:10]))[:900]
+    if kind == "cards_done":   # every open card on a topic closed as done, and the list of what was closed (spec 1.3)
+        return _cards_done(action, text, when)
     if kind == "mail":         # one email's own buttons: label, mark read or unread, star, archive, delete (mail.act, as pressed)
         return _mail_press(action, when)
     if kind == "text":         # the Texts part's own presses: mark read, take back a text waiting to go, throw away a text draft
@@ -448,6 +479,8 @@ def _do(action, text, when, n=0):
         return [], _signature(action)
     if kind == "roadmap":      # a mark, an answer or a note on a project's roadmap shown on the page (roadmap_press.handle)
         return [], _roadmap(action, when) if text else "A roadmap press goes only on your own words, so nothing was sent to it."
+    if kind == "setting":      # one of his settings (or approvals) changed, saved by Settings' own Save code (settings_page.save)
+        return [], _setting(action, text)
     if kind == "project_tool":  # Settings, Tools: turn a project's roadmap or questions file on or off (project_tools.handle)
         return [], _project_tool(action, when) if text else "That goes only on your own words, so nothing was changed."
     import mods
@@ -456,6 +489,10 @@ def _do(action, text, when, n=0):
 
 
 _made_now = []          # the Ready to send cards drafted in this message: "send" with no id sends these
+_draft_refused = []     # draft lines of this message the program refused (their reason is already in the reply)
+_held_off = []          # draft lines of this message not written because sending is switched off (the reply offers to turn it on)
+_to_send = []           # the Drafts cards his words said to send in this reply, sent (or listed) once its ACTION lines are done
+_listed = {}            # batch: the Drafts cards put on that message's list to confirm (send_list.py)
 _sent_now = []          # what this message really sent or changed: {"what": "email" | "text" | "calendar" | "mail", "ok": bool}
 # his words that ask for a calendar change, and words that put it off or only ask about it (rule B11)
 CAL_WORDS = {"add": r"\b(add|put|schedule|book|set up|block( out| off)?|calendar)\b",
@@ -463,6 +500,8 @@ CAL_WORDS = {"add": r"\b(add|put|schedule|book|set up|block( out| off)?|calendar
              "delete": r"\b(cancel|delete|remove|clear|take\b[^.!?]{0,40}\boff)\b"}
 CAL_NOT = r"\b(don'?t|do not|never|not yet|hold off|should i|should we|whether)\b|\b(did|has|have|had|does|is|was)\b[^.!?]{0,30}\b(cancell?ed|moved|added)\b"
 _typed = [None]         # when the owner typed this message (the page's own time): his words are the authority only while fresh
+_pressed = [None]       # his answer by a button on the card's question: a question is asked to act on its answer (spec 4.8)
+PRESSED_NO = r"^\s*(no|nope|not\b|don'?t|do not|never|skip|cancel|leave it|later|wait)"
 PRESSES_FOR_HIM = ("done", "got_it", "later", "bring_back", "junk", "never_junk", "undo", "not_needed", "always_show", "wait_longer",
                    "write_them", "drop", "old_keep", "read", "discard", "should_have_seen")  # never a yes he gives only on a card (standing, write, rule_offer)
 PAGE_BUTTONS = {"refresh_mail": ("mail-pull:", "Refresh mail"), "learn_voice": ("voice-learn", "Learn style now"),
@@ -486,6 +525,8 @@ def _calendar(action, text):
     if do not in ("add", "change", "delete"):
         return "I could not tell what to do on your calendar, so nothing was changed."
     why = _his_words_refuse(text, CAL_WORDS[do], CAL_NOT)
+    if why and _pressed[0] is not None and _pressed[0].strip() and not re.search(PRESSED_NO, _pressed[0], re.I):
+        why = ""        # he answered the card's question by its button: that answer is his say-so for the entry it leads to
     if why:
         return f"Nothing was changed on your calendar: {why}. Tell me plainly to do it."
     body = {k: action.get(k) for k in ("title", "calendar", "day", "all_day", "start", "end", "place", "notes", "find", "on_day") if k in action}
@@ -499,44 +540,156 @@ def _calendar(action, text):
     return calendar_view.said(out, do)
 
 
+SETTING_WORDS = r"\b(set|change|turn|switch|make|use|put|pause|stop|start|resume|add|remove|drop|raise|lower|move|rename|call|show|hide|keep|let|allow|give)\b"
+
+
+def _setting(action, text):
+    """{"type": "setting", "group": "<a Settings group>", "values": {field: value}}: saved by Settings' own Save code on his words,
+    as if he pressed Save there. The box is a full way in to his assistant (spec 1.1)."""
+    import settings_page
+    group, values = str(action.get("group") or ""), action.get("values")
+    if not group or not isinstance(values, dict) or not values:
+        return "I could not tell which setting to change, so nothing was changed."
+    why = _his_words_refuse(text, SETTING_WORDS, CAL_NOT)
+    if why:
+        return f"Nothing was changed in your settings: {why}. Tell me plainly to do it."
+    saved, said = settings_page.save({"settings": {"group": group, "values": values}})
+    _sent_now.append({"what": "setting", "ok": bool(saved), "group": group})
+    return said
+
+
+def settings_now():
+    """His settings as they stand, by group, in the shape a setting ACTION carries (for the box's facts)."""
+    import settings_page
+    out = {}
+    for g in settings_page.GROUPS:
+        try:
+            out[g] = settings_page._present(g)
+        except Exception:  # noqa: BLE001  a group that cannot be read now is left out
+            pass
+    return out
+
+
+DONE_WORDS = r"\b(close|done|finish|finished|clear|mark|complete|completed|dismiss|wrap)\b"
+
+
+def _cards_done(action, text, when):
+    """{"type": "cards_done", "words": "the topic", "kind", "button", "ids": [...]}: every open card the search finds (card_search.py,
+    every card) or the ids name is closed as done by Done's own code, and the reply lists each card closed. On his own words."""
+    import answers
+    import card_search
+    why = _his_words_refuse(text, DONE_WORDS, CAL_NOT)
+    if why:
+        return [], f"No card was closed: {why}. Tell me plainly to close them."
+    ids = [str(i) for i in action.get("ids") or [] if str(i or "").strip()]
+    words, kind, button = str(action.get("words") or ""), str(action.get("kind") or ""), str(action.get("button") or "")
+    if not ids and not (words.strip() or kind.strip() or button.strip()):
+        return [], "I could not tell which cards you meant, so I closed none."
+    found = card_search.search(words, kind, button, "open", 200)["cards"] if (words.strip() or kind.strip() or button.strip()) else []
+    if ids:
+        snap = {i.get("id"): i for i in (common.read_json(common.ITEMS_JSON, {}) or {}).get("items") or []}
+        found = [c for c in found if c["id"] in ids] if found else \
+            [{"id": i, "header": (snap.get(i) or {}).get("header") or (snap.get(i) or {}).get("title")} for i in ids if i in snap]
+    if not found:
+        return [], "I found no open card like that, so I closed none."
+    changed, closed, failed = {}, [], []
+    for c in found:
+        rec = {"id": c["id"], "at": when.isoformat(timespec="seconds"), "text": "", "label": "Done", "origin": "chat", "action": "done"}
+        try:
+            out = answers.act_on_answer(rec)
+        except Exception as e:  # noqa: BLE001  one card that fails never stops the rest
+            out = {"ok": False, "error": type(e).__name__}
+        if out.get("ok"):
+            closed.append(c)
+            for it in out.get("items") or []:
+                changed[it.get("id")] = it
+        else:
+            failed.append(c)
+    _sent_now.append({"what": "cards", "ok": bool(closed)})
+    line = f"Closed {len(closed)} card{'s' if len(closed) != 1 else ''} as done" + (": " + "; ".join(
+        f"{c.get('header') or c['id']}" for c in closed) if closed else "") + "."
+    if failed:
+        line += f" {len(failed)} could not be closed: " + "; ".join(str(c.get("header") or c["id"]) for c in failed) + "."
+    return list(changed.values()), line[:2000]
+
+
 def _ready_card(iid):
     snap = (common.read_json(common.ITEMS_JSON, {}) or {}).get("items") or []
     card = next((i for i in snap if i.get("id") == iid), None)
     if card is None:
-        card = items_mod().card_for(iid)
+        card = items_mod().card_for(iid, wait=True)
     return card
 
 
 def _send(action, text, when):
     """{"type": "send", "id": "<a card in Drafts>"} or {"type": "send"} for the emails drafted earlier in this same reply. Each goes
-    through the page's own Send code (answers._owner_send, send.py) with his words as its authority; nothing goes without them."""
-    import answers
+    through the page's own Send code (answers._owner_send, send.py) with his words as its authority; nothing goes without them.
+    Each is queued here and sent once the reply's ACTION lines are done (_send_queued): more than one waits on his list."""
     import ready
     iid = str(action.get("id") or "").strip()
-    ids = [iid] if iid else list(_made_now)
+    went = {s.get("id") for s in _sent_now if s.get("what") == "email" and s.get("ok")}
+    ids = [iid] if iid else [i for i in _made_now if i not in went]     # a second "send" in one reply never resends what went
     if not ids:
-        return [], "I could not tell which email to send, so nothing was sent."
+        if not iid and not _made_now and _draft_refused:     # the email was refused before Drafts: its reason is said already
+            return [], "So nothing was sent."
+        return [], "" if (not iid and _made_now) else "I could not tell which email to send, so nothing was sent."
     why = _his_words_refuse(text)
     if why:
         return [], f"Nothing was sent: {why}. Say \"send it\" when you want it to go."
-    changed, lines = [], []
-    for one in ids[:8]:
+    lines = []
+    for one in ids:            # every email he said to send goes, or waits on his list: none is sent twice
         card = _ready_card(one)
         d = (card or {}).get("draft") if isinstance((card or {}).get("draft"), dict) else None
         if not card or not str(card.get("source_key") or "").startswith(ready.KEY) or not d or card.get("state") == "done":
             lines.append("That email is not waiting in Drafts (it was already sent or put away), so nothing was sent.")
             continue
-        src = d.get("source") if isinstance(d.get("source"), dict) else None
-        kind = d.get("type") if d.get("type") in ("new", "reply", "reply_all", "forward") and (src or d.get("type") == "new") else "new"
-        files = [{"name": f.get("name"), "ref": f.get("ref")} for f in d.get("files") or [] if isinstance(f, dict) and f.get("ref")]
-        names = [f["name"] for f in files] + [n for n in d.get("attach") or [] if n not in [f["name"] for f in files]]
-        p = {"account": d.get("account") or "", "to": list(d.get("to") or []), "cc": list(d.get("cc") or []), "bcc": list(d.get("bcc") or []),
-             "subject": str(d.get("subject") or "").strip(), "body": str(d.get("body") or ""), "type": kind,
-             "source": src.get("message") if src and kind != "new" else None, "files": files, "attach": names}
-        p["shown"] = {"account": p["account"], "to": p["to"], "cc": p["cc"], "bcc": p["bcc"], "type": kind, "attach": names}
+        if one not in _to_send and one not in _listed.get(_batch[0], []):
+            _to_send.append(one)
+    return [], " ".join(lines)
+
+
+def _send_queued(text, when):
+    """The emails this reply's send lines named. One, with none sent or listed before in this message, goes now on his words
+    (the page's own Send code). More than one in the message goes on a list in Cards instead (send_list.py): nothing is sent
+    until he presses Send them there. Returns (items changed, the program's line)."""
+    import send_list
+    ids, went = list(_to_send), {s.get("id") for s in _sent_now if s.get("what") == "email" and s.get("ok")}
+    _to_send.clear()
+    ids = [i for i in ids if i not in went]
+    if not ids:
+        return [], ""
+    for k in [k for k in _listed if k != _batch[0]]:      # only this message's list is kept
+        del _listed[k]
+    listed = _listed.get(_batch[0], [])
+    if len(ids) + len(listed) + len(went) > 1:
+        _listed[_batch[0]] = listed + [i for i in ids if i not in listed]
+        item = send_list.make(_listed[_batch[0]], when, _batch[0])
+        if item is None:
+            return [], "Those emails are not waiting in Drafts (already sent or put away), so nothing was sent."
+        return [item], send_list.said(item)
+    return _send_now(ids, text, when)
+
+
+def _send_now(ids, text, when):
+    """Each email sent now through the page's own Send code (answers._owner_send, send.py) with his words as its authority."""
+    import answers
+    import ready
+    changed, lines = [], []
+    for one in ids:
+        card = _ready_card(one)
+        d = (card or {}).get("draft") if isinstance((card or {}).get("draft"), dict) else None
+        if not card or not str(card.get("source_key") or "").startswith(ready.KEY) or not d or card.get("state") == "done":
+            lines.append("That email is not waiting in Drafts (it was already sent or put away), so nothing was sent.")
+            continue
+        p = ready.payload(d)
+        names = p["attach"]
         rec = {"id": one, "action": "answer", "origin": "chat", "label": "Talk to your assistant", "at": when.isoformat(timespec="seconds"),
                "said": {"words": text, "at": _typed[0] or when.isoformat(timespec="seconds")}, "text": json.dumps({"send_email": p})}
         out = answers._owner_send(rec)
+        for _ in range(3):         # the store busy with a check: wait for it and send, rather than leave the email unsent
+            if out.get("sent") or not out.get("busy"):
+                break
+            out = answers._owner_send(rec)
         changed += out.get("items") or []
         _sent_now.append({"what": "email", "ok": bool(out.get("sent")), "id": one})
         lines.append(str(out.get("result") or ""))
@@ -565,7 +718,24 @@ def _text_send(action, text):
             "It shows under Texts as sent once your phone has sent it.")
 
 
-def _press(action, when):
+PART_WORDS = re.compile(r"\b(morning|afternoon|evening|night|tonight)\b", re.I)
+CLOCK_WORDS = re.compile(r"\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b", re.I)
+
+
+_time_words = [""]      # the owner's words of the message being answered, for a snooze's time of day only (never a send's authority)
+
+
+def _said_time(text):
+    """The time of day the owner's own words give for a snooze, as HH:MM or a part of the day, or ''."""
+    m = CLOCK_WORDS.search(str(text or ""))
+    if m and 1 <= int(m.group(1)) <= 12:
+        h = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "p" else 0)
+        return f"{h:02d}:{m.group(2) or '00'}"
+    m = PART_WORDS.search(str(text or ""))
+    return {"tonight": "evening"}.get(m.group(1).lower(), m.group(1).lower()) if m else ""
+
+
+def _press(action, when, text=""):
     """{"type": "press", "id": "<card>", "name": "<one of the card's own buttons>", ...}: the press, as the page sends it."""
     import answers
     iid, name = str(action.get("id") or ""), str(action.get("name") or "")
@@ -580,9 +750,11 @@ def _press(action, when):
         if not any(i.get("id") == iid for i in snap):
             return [], "I could not tell which card you meant, so I left it alone."
     press = {"name": name}
-    for k in ("when", "until", "scope", "days", "part", "words"):
+    for k in ("when", "until", "at", "scope", "days", "part", "words"):
         if action.get(k) not in (None, ""):
             press[k] = action[k]
+    if name == "later" and press.get("when") not in ("someday", "today") and not press.get("at") and _said_time(text or _time_words[0]):
+        press["at"] = _said_time(text or _time_words[0])      # "remind me the morning of the dentist visit": it comes back that morning, never at the day's start
     out = answers.act_on_answer({"id": iid, "action": "answer", "text": json.dumps({"press": press}), "label": "Talk to your assistant",
                                  "at": when.isoformat(timespec="seconds"), "origin": "chat"})
     if not out.get("ok"):
@@ -1105,7 +1277,31 @@ FOLLOW_UPS = 2           # more runs in one message to do what the reply said it
 QUEUE = os.path.join(common.HOME, "chat", "queue.json")
 QUEUED_SAYS = "I'll finish this the next time I check for messages, within 15 minutes, and tell you here."
 NO_DRAFT_SAYS = "I did not put any email on your page this time. Ask me again and I will write it."
-NOT_DONE_SAYS = "Nothing was sent or changed on your calendar this time. Tell me plainly what to do and I will do it."
+NOT_DONE_SAYS = "I have not sent anything or changed your calendar yet."
+# a reply that said it sent, added or changed something no ACTION line did: sent back once more to do it, in this message
+UNDONE_STEP = ("(your reply said something was sent, added or changed, but no ACTION line of it did that: do now every part "
+               "of his words you can, each with its ACTION line; a reply he asked for is a draft ACTION now, even when another "
+               "part still needs a detail; for a part that truly needs a detail you do not have, ask for exactly that detail; "
+               "never say something was done that no ACTION line of yours does)")
+CARD_NO = re.compile(r"\b(?:(?:the|this|that)\s+)?(?:card\s+)?(L\d{3,})\b(?:\s+card\b)?", re.I)
+
+
+def no_card_numbers(said, card=None):
+    """The reply with any card number put as the card's own title (the writing guide: a card is named by its title, never
+    its number); a number not found becomes "that card"."""
+    if not said or not CARD_NO.search(said):
+        return said
+    snap = {i.get("id"): i for i in (common.read_json(common.ITEMS_JSON, {}) or {}).get("items") or []}
+    if card and card.get("id"):
+        snap.setdefault(card["id"], card)
+
+    def one(m):
+        it = snap.get(m.group(1).upper())
+        if card and it is not None and it.get("id") == card.get("id"):
+            return "this card"
+        t = " ".join(str((it or {}).get("short_header") or (it or {}).get("title") or "").split())
+        return f'the card "{t}"' if t else "that card"
+    return CARD_NO.sub(one, said)
 
 
 def promises(said, made_drafts, did_task):
@@ -1195,7 +1391,7 @@ def card_facts(card):
 _scan_note = [None]         # what a rule saved in this message did to other cards: its Undo goes on the reply's turn
 
 
-def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open_card=None):
+def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open_card=None, pressed=None):
     """One message from the owner, in the box at the top or typed on a card (card: that card, decorated). Returns what
     act_on_answer returns: ok, items changed, the reply as result; for a card also card_action (what the run decided
     about the card) and made (the Ready to send cards written for it). own_step: the run is the assistant's own next
@@ -1208,6 +1404,7 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
         return {"ok": False, "error": "There were no words to answer.", "items": []}
     about = {"id": card.get("id"), "title": str(card.get("short_header") or card.get("title") or "")[:200]} if card else None
     with _one:                  # one message at a time, in order: a second one waits for the first reply
+        _time_words[0] = own_step or text     # the owner's words a snooze's time of day is read from (own_step quotes them)
         turns = load((card or {}).get("id"))["turns"]       # a card's own conversation, or the box's
         if at and any(t.get("who") == "you" and t.get("at") == at and t.get("text") == text for t in turns):      # the same message, delivered twice
             last = next((t for t in reversed(turns) if t.get("who") == "assistant"), {})
@@ -1224,9 +1421,12 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
         _batch[0] = when.strftime("%Y%m%d-%H%M%S-%f")       # one message, one batch: two messages in a second never share it
         _scan_note[0] = None
         _made_now.clear()
+        _draft_refused.clear()
+        _held_off.clear()
         _sent_now.clear()
         _asked_now.clear()
         _typed[0] = at or when.isoformat(timespec="seconds")
+        _pressed[0] = str(pressed) if pressed is not None and card else None
         false_done = False
         # a line starting with "/" would be taken as a command to the session itself, not as the owner's words
         words = ("(typed on the page) " + text) if text.startswith("/") else text
@@ -1240,6 +1440,7 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
         held_rules, asked_rule = [], ""      # on a card: rule ACTIONs held, and a rule question taken out of the words
         n_run = 0
         while True:
+            false_done = False
             told = instructions(found, load((card or {}).get("id"))["turns"], card=card, open_card=open_card)
             reply, why, secs_run, rep = _run(words, told, {"card": card.get("id")} if card else {})
             think += secs_run
@@ -1278,10 +1479,16 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
             k_sent = len(_sent_now)
             got, extra = _do_all(rest, "" if own_step else text, when, len(actions) - len(acts))
             changed += got
-            new = [i for i in got if str(i.get("source_key") or "").startswith("live:ready-")]
+            # only an email a draft ACTION wrote in this message: a Drafts card a send, list or close only touched is not new
+            have = {i.get("id") for i in made}
+            new = [i for i in got if i.get("id") in _made_now and i.get("id") not in have]
             made += new
             drafts = [a for a in rest if (a or {}).get("type") == "draft"]
-            if drafts:
+            program_says = (any((a or {}).get("type") in ("send", "text_send", "calendar", "setting", "cards_done") for a in rest)
+                            or any(s["what"] == "mail" for s in _sent_now[k_sent:]))
+            if program_says:
+                pass            # the program's own lines say what was sent, listed or closed: its words are not judged as a claim
+            elif drafts:
                 # an email's own words are never shown in the chat: they are on the page, in Ready to send
                 bodies = [str(a.get("body") or "") for a in drafts]
                 if any(len(b) > 40 and (b[:40] in said or b[-40:] in said) for b in bodies) or len(said) > 600 or len(new) != len(drafts):
@@ -1289,7 +1496,7 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
             elif claims_draft(said) and not made:
                 # it says it put an email on the page, but no draft ACTION put one there: never claim what was not done
                 said, false_claim = "", True
-            if any((a or {}).get("type") in ("send", "text_send", "calendar") for a in rest) or any(s["what"] == "mail" for s in _sent_now[k_sent:]):
+            if program_says:
                 said = ""       # what was sent or changed, to whom and from where, is said by the program's own lines alone
             elif claims_done(said) and not any(s["ok"] for s in _sent_now) and not got and not made:
                 said, false_done = "", True     # it says it sent or changed something no ACTION line did
@@ -1307,7 +1514,7 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
                 if on_file:
                     card_action["ask"] = keep[0] if keep else ""
             ran = [f"setup {' '.join(tools.setup_args(a))[:200]}: {tools.run_setup(tools.setup_args(a))}" for a in setups[:MOST_ACTIONS]]
-            next_step = [str(a.get("for") or "") for a in looks] + owed + on_file
+            next_step = [str(a.get("for") or "") for a in looks] + owed + on_file + ([UNDONE_STEP] if false_done else [])
             searched = []
             if finds:           # the cards search it asked for: every card, open and closed, handed back in this same message
                 import card_search
@@ -1319,6 +1526,7 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
                 import card_rules
                 said, asked = card_rules.offer_in(said)
                 asked_rule = " ".join(x for x in (asked_rule, asked) if x)
+            said = no_card_numbers(said, card)
             if said:
                 said_parts.append(said)
             if extra:
@@ -1334,8 +1542,9 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
             if not next_step:
                 break
             if n_run > FOLLOW_UPS:
-                if queue:
-                    queue_job(" ".join(next_step)[:600], text, (card or {}).get("id"))
+                later = [x for x in next_step if x != UNDONE_STEP]      # a false claim is said below, never queued
+                if queue and later:
+                    queue_job(" ".join(later)[:600], text, (card or {}).get("id"))
                     said_parts.append(QUEUED_SAYS)
                 break
             # one more run, now: told what it still owes, with a fresh search for it
@@ -1344,7 +1553,7 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
             found = found_for(" ".join(next_step) + " " + text, load((card or {}).get("id"))["turns"], card)
             if searched:
                 found["card_search"] = searched
-        gone = {s.get("id") for s in _sent_now if s["what"] == "email" and s["ok"]}
+        gone = {s.get("id") for s in _sent_now if s["what"] == "email" and s["ok"]} | set(_listed.get(_batch[0], []))  # listed: its own line
         waiting = [i for i in made if i.get("id") not in gone]
         if waiting:
             said_parts.append(f"I put {len(waiting)} email{'s' if len(waiting) != 1 else ''} in Drafts, in the Email part of your page; "
@@ -1354,8 +1563,9 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
         if false_done:
             said_parts.append(NOT_DONE_SAYS)
         said = " ".join(dict.fromkeys(p for p in said_parts if p))
+        held_off = bool(_held_off)       # read here: the next message clears it once this one lets go
         _add({k: v for k, v in {"who": "assistant", "text": said, "source": source, "at": common.now().isoformat(timespec="seconds"),
-                                "card": about, "scan": _scan_note[0]}.items() if v})
+                                "card": about, "scan": _scan_note[0], "send_offer": held_off}.items() if v})
     if about_cards and not card and not own_step:       # what was said about cards up top goes on each card too
         changed += copy_to_cards(about_cards, text, said, at or when.isoformat(timespec="seconds"))
     secs = {"own": round(t_found, 2), "waited": 0, "think": round(think, 2), "all": round(time.time() - t0, 2), "runs": n_run}
@@ -1363,10 +1573,22 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
                     f"chat{' on ' + about['id'] if about else ''} | found {secs['own']}s runs {n_run} run {secs['think']}s all {secs['all']}s"
                     f" | action {','.join(str((a or {}).get('type')) for a in actions) or None} | refused reads {len(denied)}")
     out = {"ok": True, "items": changed, "result": said[:1900], "thought": True, "secs": secs, "denied": denied,
-           "card_action": card_action, "made": [i.get("id") for i in made], "failed": reply is None and n_run == 1}
+           "card_action": card_action, "made": [i.get("id") for i in made], "failed": reply is None and n_run == 1,
+           "send_offer": held_off}
     if card is not None:
         import answers
-        out["card_record"] = answers.card_record(card, card_action, text, said, out["made"], when)
+        act = card_action
+        if held_off and isinstance(act, dict) and act.get("card"):     # its front was written for the email not made: kept as it was
+            act = {k: v for k, v in act.items() if k != "card"}
+        out["card_record"] = answers.card_record(card, act, text, said, out["made"], when)
+        if held_off:        # no email was written (sending off): the card offers to turn sending on, and never waits on a reply
+            f = out["card_record"]["fields"]
+            ex = answers._extra(f, card)      # what the answer already changed in it, else the card's own
+            ex["send_offer"] = {"at": when.isoformat(timespec="seconds")}
+            if f.get("state") == "in_motion" and card.get("state") != "in_motion":     # waiting only on the email not written
+                f.update(state="yours", checkback_date=None)
+                ex.pop("waiting_on", None)
+            f["extra"] = ex
         added = next((s for s in _sent_now if s["what"] == "calendar" and s["ok"] and s.get("do") == "add"), None)
         if added and isinstance(card.get("calendar"), dict):        # the card's event is on the calendar now: never added twice
             out["card_record"]["fields"]["calendar"] = dict(card["calendar"], added=added.get("id"))
@@ -1379,7 +1601,8 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--instructions"]:      # a Claude session in the assistant's folder reads what the page's chat is given
         sys.stdout.reconfigure(encoding="utf-8")
         turns = load()["turns"]
-        print(instructions(found_for("", turns), turns))
+        import ai_steps
+        print(instructions(found_for("", turns), turns) + "\n\n" + ai_steps.voice_guide())     # the page's chat gets the guide the same way (convo.run)
         sys.exit(0)
     r = handle(" ".join(sys.argv[1:]))
     print(json.dumps({k: r.get(k) for k in ("ok", "result", "secs", "error")}, indent=1))

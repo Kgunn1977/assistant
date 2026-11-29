@@ -8,7 +8,8 @@ Every kind of work (rule_book.SECTIONS) starts at level 1. Only the owner raises
 
 What I may do on my own is fixed here (guardrail A19): a card's pick when it is Got it, Drop, Snooze to tomorrow or Keep
 waiting, and only where that same pick has matched what he did at least GOOD_SHARE of the time over GOOD_MIN or more of his
-answers in that kind of work ("things it's good at"). In Reply drafts, raising the level is his standing approval to send
+answers in that kind of work ("things it's good at"), or where a rule learned from his answers is heavy enough to act on
+(lesson_rules.DO_AT) and says that pick. In Reply drafts, raising the level is his standing approval to send
 that kind of message (his answer 1 of 11/25): the reply I drafted goes through send.send_level and every check there
 (guardrails B1, B5 and B12): one person's own email, no copy, attachment or link, 800 characters or less, within the daily
 send limit. Nothing is ever sent at level 1, and no other kind of work sends.
@@ -238,12 +239,22 @@ def act(pass_id, handoff=None):
                 continue
             if p["press"] == "got_it" and card.needs(it) != "nothing":
                 continue
-            if good_at(sec, p)[0] and _press(it, sec, n, p["press"], pass_id):
+            if (good_at(sec, p)[0] or _rule_backs(it, p)) and _press(it, sec, n, p["press"], pass_id):
                 done += 1
         return done
     except Exception as e:  # noqa: BLE001
         common.log_line(os.path.join(common.LOGS, "errors.log"), f"levels act: {type(e).__name__}: {e}")
         return 0
+
+
+def _rule_backs(it, p):
+    """A rule learned from his answers, heavy enough to act on, says this pick (lesson_rules.backs)."""
+    try:
+        import lesson_rules
+        return lesson_rules.backs(it, p)
+    except Exception as e:  # noqa: BLE001
+        common.log_line(os.path.join(common.LOGS, "errors.log"), f"levels rule: {type(e).__name__}: {e}")
+        return False
 
 
 def is_mine(last):

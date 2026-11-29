@@ -8,8 +8,8 @@ HOW TO WRITE EACH ONE, for someone who cannot see it and may have to act:
 - Note detail that would change a decision: damage and exactly where, quantities, condition, installed or loose.
 - A personal or social photo gets one honest sentence.
 - Too blurry or small to read: say so. Most images arrive at 600px on the long edge. Never guess a number.
-- No preamble like "This image shows". Plain text, no markdown, no em dashes.
-- {OWNER} may read these on a card: short whole sentences in plain words, the point first. Mark anything you are unsure of as a guess.
+- No preamble like "This image shows". Plain text, no markdown.
+- {OWNER} may read these on a card.
 
 Use the Read tool on each file path. Each item's thread context (the text sent with it, the next message in the thread) is your best clue to what it is.
 

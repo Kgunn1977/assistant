@@ -190,7 +190,7 @@ finally:
     con.close()
 out["look-back built context for the new sender"] = [ctx.get("found", 0) >= 6, ctx.get("in_count"), ctx.get("out_count"),
     "within" in (ctx.get("summary") or ""), "contractor" in (ctx.get("summary") or ""), fetched >= 1, "Pat Lane" in words]
-out["daily cap counted"] = lookback.used_today() >= 1
+out["look-back keeps its last run, no daily cap"] = [bool(lookback._count().get("since")), hasattr(lookback, "used_today")]
 
 # tips: the first card with a pick gets it, a second never does
 a, _ = items.upsert("test:tip-a", "t", kind="question", state="question", area="Personal", title="Made-up card A", asks=["A?"],
@@ -282,7 +282,7 @@ WANT = {
     "cards in order": ["welcome", "email", "texts", "calendar", "channels", "lookback", "about", "progress", "noticed", "levels"],
     "today's mail pulled once the catalog is built": [True, True],
     "look-back built context for the new sender": [True, 3, 3, True, True, True, True],
-    "daily cap counted": True,
+    "look-back keeps its last run, no daily cap": [True, False],
     "tip on the first card with a pick only": [True, False],
     "contacts: one-time sender, address book and phone book listed with the fields": [
         True, True, True, True, True, True, ["theirs", "yours"], ["cards", "decisions", "messages"]],
