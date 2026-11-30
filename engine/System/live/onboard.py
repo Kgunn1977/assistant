@@ -44,7 +44,7 @@ SPANS = {"One year (recommended)": 365, "Two years": 730, "Six months": 182, "Th
 DEFAULT_SPAN = "One year (recommended)"
 START, SKIP, NEXT, NONE_NOW, GOT_IT, IM_DONE = "Start", "Skip for now", "Next", "None for now", "Got it", "I'm done"
 YES, NOT_QUITE, SKIP_THIS = "Yes, that's right", "Not quite", "Skip this one"
-TEXTS_WHERE = "Show me where"
+TEXTS_SIGN_IN = "Sign in to Google Messages"
 AREA = "System"
 NOTICED_MOST = 5                # noticed cards made from the catalog at setup
 VOICE_SENT_MOST = 25            # sent emails whose text is read to learn the writing voice
@@ -56,7 +56,7 @@ TOPICS = ("What should I call you, and what's your full name?",
           "What do you most want help with? What slips through the cracks, or takes more of your time than it should?",
           "What areas does your life split into? For example Work, Family, House, Church.")
 OPEN_SETTINGS = "Open Settings"
-POINTERS = (OPEN_SETTINGS,)     # buttons the page acts on itself (it goes there); the card stays as it is
+POINTERS = (OPEN_SETTINGS, TEXTS_SIGN_IN)     # buttons the page acts on itself (it goes there); the card stays as it is
 AT_COMPUTER = "/assistant:change accounts"     # what he sends to Claude on the computer for a provider's one-time registration
 ANYTHING_ELSE = "Anything else I should know about you or how you like to work? When you're finished, press I'm done."
 
@@ -245,8 +245,8 @@ def _fields(step, st):
                     why=_step_line("email", "your email"))
     if step == "texts":
         return dict(q, title="Connect your texts",
-                    detail="Your texts come straight from Google Messages. Open Texts on this page and press Sign in there; "
-                           "this card ticks itself off once your texts are connected.",
+                    detail=f"Your texts come straight from Google Messages. Press {TEXTS_SIGN_IN} below: the sign-in opens under "
+                           "Texts, with its steps. This card ticks itself off once your texts are connected.",
                     asks=["Connect your texts?"], why=_step_line("texts", "your texts"))
     if step == "calendar":
         return dict(q, title="Connect your calendar",
@@ -332,7 +332,7 @@ def choices(item):
     if step == "email":
         return _connect_buttons(_types("email")) + ([NEXT] if _connected("email") else [SKIP])
     if step == "texts":
-        return [TEXTS_WHERE, SKIP]
+        return [TEXTS_SIGN_IN, SKIP]
     if step == "calendar":
         return _connect_buttons(_types("calendar")) + [SKIP]
     if step == "channels":
@@ -596,8 +596,8 @@ def _act(step, item, text, when):
         _note(iid, said, when)
         return said, None
     if step == "texts":
-        if text == TEXTS_WHERE:
-            said = "Open Texts on this page (in the menu) and press Sign in. This card ticks itself off once your texts are connected."
+        if not (generic or text in (SKIP, NEXT)):
+            said = f"Press {TEXTS_SIGN_IN} to connect your texts, or {SKIP}."
             _note(iid, said, when)
             return said, None
         said = "Your texts are connected." if _texts_connected() else "Skipped for now. You can sign in from Texts any time."

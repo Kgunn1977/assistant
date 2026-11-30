@@ -6799,6 +6799,15 @@ window.RM_RUN = function (document, localStorage, claude) {
   setInterval(function () { if (Object.keys(S.think).length || LINE.queue.length) checkThink(); }, 2000);
   /* A setup card's button that is an action on the page (onboard.py): Settings opened at its place. True when the label is one. */
   function goPlace(label) {
+    if (label === 'Sign in to Google Messages') {          /* the sign-in panel under Texts, opened */
+      if (S.panel.settings) delete S.panel.settings;
+      S.tx.linkOpen = true; S.tx.linkErr = ''; FEED.f = 'all'; render();
+      var sec = $('sec-texts'), box = $('tx-cookies');
+      if (sec && sec.classList.contains('folded')) { keepFold('sec:texts', true); render(); box = $('tx-cookies'); }
+      if (box) { box.scrollIntoView({block: 'center'}); box.focus({preventScroll: true}); }
+      else toast('Texts work on the page served from your computer.', '');
+      return true;
+    }
     var nav = {'Open Settings': ['tools', 'tools']}[label];
     if (!nav) return false;
     S.panel.settings = 'open'; SET.backTo = window.pageYOffset; setsShut(); SET.nav = nav; render();
