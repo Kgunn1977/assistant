@@ -117,7 +117,8 @@ def accounts():
     for c in connections.listed("email"):
         a = str(c.get("address") or "").lower()
         if a:
-            out.append({"address": a, "send": a in can_send, "can": connections.can(c)})
+            out.append({"address": a, "send": a in can_send, "can": connections.can(c),
+                        "service": {"google_mail": "Gmail", "microsoft_mail": "Microsoft"}.get(c.get("type"), "your mail service")})
     import settings_page
     return settings_page.mail_ordered(out, lambda x: x["address"])
 

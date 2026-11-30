@@ -3484,7 +3484,7 @@ window.RM_RUN = function (document, localStorage, claude) {
         (shut ? '' : '<button type="button" class="fold-line in" aria-expanded="true" aria-label="Hide the folders of ' + h(a.address) + '"></button>') + '<ul>';
       fs.forEach(function (f) {
         var path = String(f.path), n = f.unread != null ? f.unread : f.stored_unread, on = m.account === a.address && (f.id ? m.view === 'folder' && m.folder === f.id : m.view === 'inbox');
-        o += '<li class="mail-d' + Math.min(path.split('/').length - 1, 5) + '"><button class="mail-fold' + (on ? ' on' : '') + '" type="button" data-a="mail-folder" data-acct="' + h(a.address) + '" data-fid="' + h(f.id) + '">' + h(path.split('/').pop()) + (n ? ' <b>' + n + '</b>' : '') + '</button></li>';
+        o += '<li class="mail-d' + Math.min(path.split('/').length - 1, 5) + '"><button class="mail-fold' + (on ? ' on' : '') + '" type="button" data-a="mail-folder" data-acct="' + h(a.address) + '" data-fid="' + h(f.id) + '">' + h(path.split('/').pop()) + (n ? ' <b' + (f.unread != null ? ' title="' + h(mailService(a.address).replace(/^y/, 'Y') + "'s own unread count") + '"' : '') + '>' + n + '</b>' : '') + '</button></li>';
       });
       o += '</ul></div>';
     });
@@ -3616,6 +3616,15 @@ window.RM_RUN = function (document, localStorage, claude) {
       (r.snippet ? '<span class="src">' + h(r.snippet) + '</span>' : '') +
       '<span class="src">' + h(when) + (r.account ? ' to ' + h(r.account) : '') + (r.unread ? ' (unread)' : '') + (ro ? ' (a draft, read only here)' : '') + (r.snoozed ? ' (snoozed until ' + h(fmtDT(D(r.snoozed))) + ')' : '') + '</span></span></li>';
   }
+  /* does a mailbox in view show the mail service's own unread count (which also counts mail this list does not hold)? */
+  function mailTheirs() {
+    var m = S.mail;
+    return (m.fold || []).some(function (a) { return (!m.account || a.address === m.account) && (a.folders || []).some(function (f) { return f.unread > 0; }); });
+  }
+  function mailService(address) {
+    var a = ((S.mail && S.mail.accounts) || []).filter(function (x) { return x && x.address === address; })[0];
+    return (a && a.service) || 'your mail service';
+  }
   function mailListHtml() {
     var m = S.mail, o = '';
     if (m.note) o += '<div class="wnote" role="status">' + h(m.note) + '</div>';
@@ -3623,7 +3632,8 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (m.rows.length && m.view !== 'drafts') o += '<label class="check mail-all"><input type="checkbox" data-a="mail-sel-all"' + (m.rows.every(function (r) { return m.sel[r.id]; }) ? ' checked' : '') + '> Select all shown</label>';
     if (m.rows.length) o += '<ul class="rows mail-list">' + m.rows.map(mailRowHtml).join('') + '</ul>';
     else if (m.loading && !m.note) o += '<div class="none" role="status">Getting your mail.</div>';
-    else if (m.loaded && !m.err) o += '<div class="none">' + (m.q ? 'No mail matches that.' : emptySay(m.view === 'unread' ? 'No unread mail.' : m.view === 'snoozed' ? 'Nothing is snoozed.' : 'No mail here.')) + '</div>';
+    else if (m.loaded && !m.err) o += '<div class="none">' + (m.q ? 'No mail matches that.' : emptySay(m.view === 'unread' ? 'No unread mail.' : m.view === 'snoozed' ? 'Nothing is snoozed.' : mailTheirs() ? 'Nothing to list here yet.' : 'No mail here.')) + '</div>';
+    if (m.loaded && !m.err && !m.q && mailTheirs()) o += '<div class="wnote">This list starts from setup. Mail from before then may be only in your mail service.</div>';
     if (m.rows.length && m.loading) o += '<div class="wnote" role="status">Updating.</div>';
     if (m.more) o += '<div class="acts"><button class="btn" type="button" data-a="mail-older"' + (m.loadingMore ? ' disabled' : '') + '>' + (m.loadingMore ? 'Getting older mail' : 'Older') + '</button></div>';
     return o;
