@@ -5714,7 +5714,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       else if (s2 === 'undoing') r += '<span class="said">Being undone. ' + (x.part === 'rsi' ? 'The rule book is being put back.' : 'Your files are being put back.') + '</span>';
       else if (s2 === 'working') r += '<span class="said">Being made' + (x.step ? ': ' + hc(x.step) : '') + '.</span>';
       else if (S.chgAsk[x.id]) {
-        /* a rule change the assistant made on its own at learning level 3: the Undo puts his rules back, not files */
+        /* a rule change the assistant made on its own at autonomy level 3: the Undo puts his rules back, not files */
         r += '<div class="chg-warn"><b>Undo this change?</b><span>' + (x.part === 'rsi' ? 'The rule book goes back as it was before I changed it on my own. I take out the change I made.' : 'Your files go back as they were before it.') + '</span>' +
           (by.length ? '<span><b>Later changes were built on this one:</b> ' + by.map(function (b) { return hc(b.words); }).join('; ') + '. They may stop working. You can undo them first.</span>' : '') +
           ((x.cannot_take_back || []).length ? '<span><b>Cannot be taken back:</b> ' + x.cannot_take_back.map(hc).join('; ').replace(/([^.!?])$/, '$1.') + '</span>' : '') + '</div>' +
@@ -5775,7 +5775,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   var SET_TREE = [
     {id: 'me', label: 'General', say: 'Profile, appearance, calendar and sign-in.', parts: ['you', 'page', 'calendar', 'signin']},
     {id: 'in', label: 'Inbox', say: 'Sources, filters, notifications and mail.', parts: ['watch', 'filter', 'alerts', 'maildevice', 'mailrules']},
-    {id: 'do', label: 'Automation', say: 'Approvals, writing style, the weekly review, the rule book, the decision log and learning levels.', parts: ['acting', 'voice', 'review', 'rules', 'rulebook', 'learning']},
+    {id: 'do', label: 'Automation', say: 'Approvals, writing style, the weekly review, the rule book, the decision log and autonomy levels.', parts: ['acting', 'voice', 'review', 'rules', 'rulebook', 'learning']},
     {id: 'cost', label: 'AI and usage', say: 'AI model and daily limit.', parts: ['thinking']},
     {id: 'tools', label: 'Tools', say: 'Guided setups, project tools, commands and change history.', parts: ['tools', 'changes']}
   ];
@@ -6098,7 +6098,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       var two = sChoices(x), names = two.length === 2 ? two.map(function (c) { return [c[0] ? '1' : '0', c[1]]; }) : [['0', 'Off'], ['1', 'On']];
       return sPick(g, f, lab, now ? '1' : '0', names, help);
     }
-    if (x.control === 'choice' && x.says) {     /* a learning level: what the level picked does on its own, said before Save */
+    if (x.control === 'choice' && x.says) {     /* an autonomy level: what the level picked does on its own, said before Save */
       var sv = x.says[String(sVal(g, f, now))];
       return sPick(g, f, lab, now, sChoices(x), (sv ? '<b>' + hc(sv) + '</b>' + (Object.keys(sDraft(g)).length ? ' Press Save to make it take effect.' : '') + (help ? '<br>' : '') : '') + help);
     }
@@ -7056,7 +7056,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       else toast('Texts work on the page served from your computer.', '');
       return true;
     }
-    var nav = {'Open Settings': ['tools', 'tools']}[label];
+    var nav = {'Open Settings': ['tools', 'tools'], 'Open Autonomy levels': ['do', 'learning']}[label];
     if (!nav) return false;
     S.panel.settings = 'open'; SET.backTo = window.pageYOffset; setsShut(); SET.nav = nav; render();
     window.scrollTo(0, 0);

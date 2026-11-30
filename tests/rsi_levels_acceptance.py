@@ -1,4 +1,4 @@
-r"""Acceptance: learning levels and scores per section in Settings (the RSI plan, "The four parts" 4 and "Scoring"). In a scratch
+r"""Acceptance: autonomy levels and scores per section in Settings (the RSI plan, "The four parts" 4 and "Scoring"). In a scratch
 home with a made-up score history; nothing outside the scratch folder is touched, nothing goes to Claude.
 
 1. A home with no setting reads level 1 for every section; a value not understood reads 1; a 2 or a 3 reads as saved.
@@ -118,14 +118,14 @@ def main():
               [{s: 1 for s in secs}, {f: 1 for f in fields}, {f: [1, none] for f in fields}])
         check("1. a value not understood reads 1; a 2 or a 3 reads as saved",
               got["odd"], {"mailings": 1, "bills": 3, "page": 1, "calendar": 2, "replies": 1, "followups": 1})
-        check("Settings data: the Learning levels part, a choice per section named in plain words, with its (i) words",
+        check("Settings data: the Autonomy levels part, a choice per section named in plain words, with its (i) words",
               [got["group"], got["labels"], got["shape"]],
-              [[{"id": "learning", "label": "Learning levels", "can_save": True}],
+              [[{"id": "learning", "label": "Autonomy levels", "can_save": True}],
                ["Mailings and unsubscribe", "Bills and receipts", "What reaches the page", "Calendar", "Reply drafts", "Follow-ups and clearing"],
                ["Mailings and unsubscribe", "choice", [{"value": 1, "label": "1 - I suggest, you press"}, {"value": 2, "label": "2 - I do it and tell you"},
                                                        {"value": 3, "label": "3 - I do it quietly"}], True]])
         check("2. every section's level saves and reads back; the RSI daily cap beside it is kept",
-              got["save_all_2"][0:1] + [got["save_all_2"][1].startswith("the learning level for mailings and unsubscribe, ")] + got["save_all_2"][2:],
+              got["save_all_2"][0:1] + [got["save_all_2"][1].startswith("the autonomy level for mailings and unsubscribe, ")] + got["save_all_2"][2:],
               [True, True, {s: 2 for s in secs}, 12])
         check("2. a second save changes only the sections it names",
               [got["save_some_1"][0], got["save_some_1"][2]],

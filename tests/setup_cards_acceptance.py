@@ -4,7 +4,7 @@ sign-in cannot be tested here), Claude is stood in for, nothing is sent.
 
 - The desktop interview hands the rest to the page (setup_home.py cards): its next question is no longer the name.
 - A made-up new home walks the setup cards in order (welcome, email, texts, calendar, other channels, how far back, about
-  you, the catalog's progress, here's what I noticed, learning levels) and no new mail is pulled in before the catalog is
+  you, the catalog's progress, here's what I noticed, autonomy levels) and no new mail is pulled in before the catalog is
   built; the catalog holds envelopes only (no body) until a look-back reads one.
 - Once built, today's mail comes in; a new sender is looked up in the catalog and its context built (with the history
   read), and the judge's payload carries it.

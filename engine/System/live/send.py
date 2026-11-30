@@ -13,7 +13,7 @@ THE RULE, IN CODE. The live system sends exactly four kinds of thing (1, 2, 2b a
      no link; sending is on and the account may send; the daily cap on such sends is not used up. Every such
      send is recorded with which approval allowed it. A draft that does not clearly fit is never sent: it
      stays on its card for the owner, as always.
-  2b. A reply the assistant drafted, when the owner raised Reply drafts to learning level 2 or 3 in Settings (his answer
+  2b. A reply the assistant drafted, when the owner raised Reply drafts to autonomy level 2 or 3 in Settings (his answer
      of 11/25: raising a kind of reply to level 2 or 3 is the standing approval to send that kind of message). send_level()
      below is the only code that sends this way; the level is read fresh from Settings at the send, and every check of a
      standing approval holds (rule B12): only to the one person who wrote the card's own email, no copy, attachment or link,
@@ -422,7 +422,7 @@ def send_standing(item, entry_id, handoff=None):
 
 
 def level_fit(item, level):
-    """(the message as it would go, None) when this card's draft fits a send at learning level 2 or 3 (rule B12), else (None,
+    """(the message as it would go, None) when this card's draft fits a send at autonomy level 2 or 3 (rule B12), else (None,
     the plain reason). Sends nothing. The recipient is the one person who wrote the card's own email, as the mail service
     gave it (the card's `reply`), never an address found in anybody's words; the account is the one that email came to."""
     d = item.get("draft") if isinstance(item.get("draft"), dict) else None
@@ -449,7 +449,7 @@ def level_fit(item, level):
 
 
 def send_level(item, level, handoff=None):
-    """Send one reply I drafted because the owner raised Reply drafts to learning level 2 or 3. The level is read fresh from
+    """Send one reply I drafted because the owner raised Reply drafts to autonomy level 2 or 3. The level is read fresh from
     Settings now and must match, so a lowering made a moment ago stops this send. Returns {"ok", "sent", "result",
     "message"}; never raises."""
     import replay_guard

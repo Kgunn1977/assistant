@@ -5,7 +5,7 @@ The order: a welcome card (Start); connect email accounts, then texts, then cale
 to connect?" (email and texts are the core; any other channel is an add-on); how far back to look (default one
 year: it only catalogs envelopes, catalog.py); the open-ended "about you" interview, which never ends before the owner says
 done; a progress card while the catalog builds; "here's what I noticed" cards (the writing voice included), whose yes makes
-a first rule; and a closing card on learning levels. One card at a time: the next is made when one is answered.
+a first rule; and a closing card on autonomy levels. One card at a time: the next is made when one is answered.
 
 No new message is pulled in until the catalog is built (holding(): gather.py, textlink.py and mail.py ask it). Everything
 here runs inside the existing pass and the page's own answer handling: nothing runs on a timer of its own.
@@ -58,7 +58,8 @@ TOPICS = ("What should I call you, and what's your full name?",
           "What do you most want help with? What slips through the cracks, or takes more of your time than it should?",
           "What areas does your life split into? For example Work, Family, House, Church.")
 OPEN_SETTINGS = "Open Settings"
-POINTERS = (OPEN_SETTINGS, TEXTS_SIGN_IN)     # buttons the page acts on itself (it goes there); the card stays as it is
+OPEN_LEVELS = "Open Autonomy levels"
+POINTERS = (OPEN_SETTINGS, TEXTS_SIGN_IN, OPEN_LEVELS)     # buttons the page acts on itself (it goes there); the card stays as it is
 AT_COMPUTER = "/assistant:change accounts"     # what he sends to Claude on the computer for a provider's one-time registration
 ANYTHING_ELSE = "Anything else I should know about you or how you like to work? When you're finished, press I'm done."
 
@@ -68,11 +69,12 @@ TIPS = {
     "snooze": "Tip: a snoozed card comes back by itself on the day you chose. It waits under Snoozed meanwhile.",
     "hidden": "Tip: Hidden holds what I didn't think needed you. Open it now and then; if something there should have shown, say so and I learn.",
 }
-LEVELS_WORDS = ("I learn from everything you do here and off the page: every press, every answer, the mail you send. Each kind of "
-                "work (mailings, bills, your page, calendar, replies, follow-ups) has a level. Level 1: I suggest and you press. "
-                "Level 2: for things I'm good at, I do them myself and tell you, with undo. Level 3: I do them quietly and they "
-                "show up in a daily summary. Everything starts at Level 1. You raise one in Settings, Learning levels, once "
-                "you've seen me suggest well often enough; it says there exactly what I'll do on my own before it takes effect.")
+LEVELS_WORDS = ("Learning runs in every area at every level: I learn from everything you do here and off the page, every press, "
+                "every answer and the mail you send. An autonomy level only sets what I may do on my own in one kind of work "
+                "(mailings, bills, your page, calendar, replies, follow-ups). Level 1: I suggest and you press. Level 2: for things "
+                "I'm good at, I do them myself and tell you, with undo. Level 3: I do them quietly and they show up in a daily "
+                "summary. Everything starts at Level 1. You raise one in Settings, Automation, Autonomy levels, once you've seen "
+                "me suggest well often enough; it says there exactly what I'll do on my own before it takes effect.")
 
 
 # --- state -------------------------------------------------------------------------------------------------------------
@@ -351,8 +353,8 @@ def _fields(step, st):
                            + "You can look around the page meanwhile; new messages start coming in once it's built.",
                     asks=[], why=_step_line("progress", "the catalog"), status="Building" if not p["done"] else "Built")
     if step == "levels":
-        return dict(q, title="How I learn to do more", detail=LEVELS_WORDS, asks=["Ready to go?"],
-                    why=_step_line("levels", "learning levels") + " This is the last setup card.")
+        return dict(q, title="Autonomy levels: how much I do on my own", detail=LEVELS_WORDS, asks=["Ready to go?"],
+                    why=_step_line("levels", "autonomy levels") + " This is the last setup card.")
     raise ValueError(f"no setup step {step}")
 
 
@@ -402,7 +404,7 @@ def choices(item):
     if step == "progress" and st.get("progress_shown_built"):
         return [NEXT]
     if step == "levels":
-        return [GOT_IT]
+        return [OPEN_LEVELS, GOT_IT]
     return []
 
 

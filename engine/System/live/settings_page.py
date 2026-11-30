@@ -24,7 +24,7 @@ import common
 import filters
 import rule_book
 
-# Learning levels, one per kind of work (the rule book's sections; the judgment rebuild, "Kinds of work and levels"): 1 I suggest
+# Autonomy levels, one per kind of work (the rule book's sections; the judgment rebuild, "Kinds of work and levels"): 1 I suggest
 # and he presses, 2 I do what I'm good at and tell him, with Undo, 3 I do it quietly and list it in a morning summary (levels.py;
 # guardrails A15, A19, B12). In Reply drafts, 2 or 3 is his standing approval to send those replies. Kept in settings.json under "rsi": {"levels": {section: level}}; a home with none, or a value not
 # taken, reads 1.
@@ -48,7 +48,7 @@ GROUPS = {
     "acting": ("ladder", "offer_after", "send_cap"),            # standing approvals: standing.py holds the kinds, levels and checks
     "review": ("review_day", "review_time"),        # the weekly review: review.py
     "voice": ("level", "greetings", "signoffs", "phrases", "never", "styles", "people"),     # the owner's voice for drafts: voice.py
-    "learning": tuple(LEARN),       # a learning level per section: learning_levels()
+    "learning": tuple(LEARN),       # an autonomy level per section: learning_levels()
 }
 LATER_OFFERS = ("today", "tomorrow", "next_week", "date", "someday")
 # The page's modules and the four areas they are placed in (Settings, "How the page looks"): top and bottom run the full
@@ -105,7 +105,7 @@ LABEL = {"first_name": "your first name", "full_name": "your whole name", "about
          "review_day": "the day of your weekly review", "review_time": "the time of your weekly review",
          "level": "Tone", "greetings": "Greetings", "signoffs": "Sign-offs", "phrases": "Common phrases", "never": "Phrases to avoid",
          "styles": "How you write on each channel", "people": "How you write to certain people",
-         **{f: "the learning level for " + rule_book.SECTION_WORDS[s].lower() for f, s in LEARN.items()}}
+         **{f: "the autonomy level for " + rule_book.SECTION_WORDS[s].lower() for f, s in LEARN.items()}}
 
 
 _said = {}      # extra words a save wants on its result line (two rules that pull against each other)
@@ -300,7 +300,7 @@ def done_days():
 
 
 def learning_levels():
-    """{section: learning level} for every section of the rule book: the saved level where it is 1, 2 or 3, else 1 (a home
+    """{section: autonomy level} for every section of the rule book: the saved level where it is 1, 2 or 3, else 1 (a home
     with none, or a value not understood)."""
     got = _part("rsi").get("levels")
     got = got if isinstance(got, dict) else {}

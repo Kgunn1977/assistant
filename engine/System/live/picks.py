@@ -2,7 +2,7 @@ r"""The pick: what the assistant predicts the owner will do with each card (the 
 
 Every open card carries one pick, shown on the page as its first button; one press does it. The card writer writes it
 (prompts\items.md, `pick`); a card it did not write, or wrote with no usable pick, gets the program's own (default()).
-Learning level 1 only: nothing is done until he presses.
+Autonomy level 1 only: nothing is done until he presses.
 
     DOES                          choice, press, reply, none
     from_writer(raw, choices)     a written pick, checked; None when it cannot be used

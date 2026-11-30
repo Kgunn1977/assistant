@@ -405,7 +405,7 @@ WANT = {
     "C2. the loop stopped at 10 rounds, the cap not reached, the job done": [10, False, True, [], 9, []],
     "C3. it is in Change history with Undo": [
         "learned", "I changed this myself: Add a rule (always show): \"Show every message about the shed paint\"",
-        "your rules (changed on its own at learning level 3)", True],
+        "your rules (changed on its own at autonomy level 3)", True],
     "C3. Undo is refused while the rules changed since; then it puts the rules back; a second Undo is refused": [
         False, "Not undone: your rules changed after it was made (a later change, or your own edit). Undo the later change first, "
                "or change your rules in Settings. Nothing was changed.",

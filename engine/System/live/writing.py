@@ -8,7 +8,7 @@ nothing (rule_book._append).
 
     on_sent(drafted, sent, channel, to, ...)   the row and the profile's lesson for one sent draft; never raises
     score()                                    how much of my drafts he kept, from the rule book's active rows
-    score_line()                               the same in plain words, for Settings beside the learning levels
+    score_line()                               the same in plain words, for Settings beside the autonomy levels
 """
 import os
 import uuid

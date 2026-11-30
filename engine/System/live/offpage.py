@@ -54,7 +54,7 @@ def _subject(s):
 
 def _page_sends():
     """[(when, channel, subject or the text's hash, card id, level)] for each send the page made (its own log of sends: send.py
-    writes the emails, texts.py the texts); level: sent by me on my own at learning level 2 or 3 (levels.py), else None."""
+    writes the emails, texts.py the texts); level: sent by me on my own at autonomy level 2 or 3 (levels.py), else None."""
     out = []
     try:
         with open(os.path.join(common.LOGS, "sent.log"), encoding="utf-8") as f:
@@ -136,7 +136,7 @@ def _sent(new_ids, cards, about):
         hit = next(((item, lv) for when, ch, s, item, lv in page if key and ch == channel and s == key
                     and abs((when - ts).total_seconds()) <= PAGE_SEND_HOURS * 3600), None)
         if hit and hit[1]:
-            continue                # I sent it on my own at a learning level: not something he did
+            continue                # I sent it on my own at an autonomy level: not something he did
         from_page = hit[0] if hit else False
         card = _card_for(cards, about, thread, person)
         if from_page and not card:

@@ -7,7 +7,7 @@ owner, made-up people and 20 made-up sent emails and texts; the humanize run, th
 - Drafts use it: an email draft to Jo opens and closes the way he writes to Jo; a text draft is shaped to how he texts.
 - Learning from edits: a page Send of a draft he rewrote writes a rule book row (Reply drafts) saying what changed, and Jo's
   style and the email length move; an unchanged send is a full match; a text he rewrote counts too, from the page or his phone.
-- The replies score shows in Settings beside the learning levels, and each row reads in plain words in the rule book.
+- The replies score shows in Settings beside the autonomy levels, and each row reads in plain words in the rule book.
 
     python tests\writing_acceptance.py
 """
@@ -118,7 +118,7 @@ out["3. a text sent from the page against my draft counts"] = [q.get("ok"), sum(
 
 sc = writing.score()
 lv = {d["id"]: d for d in settings_data.defs(settings_page.for_page())["settings"] if d["group"] == "learning"}
-out["4. the replies score in Settings beside the learning levels"] = [sc["drafts"], sc["unchanged"], 0 < (sc["kept"] or 0) < 100,
+out["4. the replies score in Settings beside the autonomy levels"] = [sc["drafts"], sc["unchanged"], 0 < (sc["kept"] or 0) < 100,
     lv["learn_replies"]["help"].startswith("Not enough of your answers yet. You kept "), "went out unchanged" in lv["learn_replies"]["help"],
     "You kept" in lv["learn_mailings"]["help"]]
 rb = settings_data.rule_book()
@@ -143,7 +143,7 @@ WANT = {
     "3. the profile moved": [True, True, True, True],
     "3. an unchanged send is a full match": [True, "unchanged", 1.0, "matched"],
     "3. a text sent from the page against my draft counts": [True, 1],
-    "4. the replies score in Settings beside the learning levels": [3, 1, True, True, True, False],
+    "4. the replies score in Settings beside the autonomy levels": [3, 1, True, True, True, False],
     "4. the rule book reads them in plain words": ["You rewrote my draft before sending it", "You rewrote my draft before sending it",
                                                    "You sent my draft unchanged"],
 }

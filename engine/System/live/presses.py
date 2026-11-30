@@ -57,7 +57,7 @@ _MEANING_OF = {"approve": "agrees", "no": "disagrees", "not_needed": "not-needed
 # The switchable standard buttons (the RSI plan, "Cards and buttons"): program code decides which a card shows (card.switches,
 # guardrail A4), each is its own press with its meaning fixed here, never sent by the page, and each names the show-or-hide
 # call it asks for, so the grader counts it against the call made (grader.signal). Pressing one records it and closes the card;
-# it changes no setting, list or rule itself. At learning level 1 (level 2 while no rule change is open for the section) answers.py
+# it changes no setting, list or rule itself. At every autonomy level, while no rule change is open for the section, answers.py
 # then offers a rule through the teach flow, as "This kind of message" does: a rule card, nothing in force until Approve.
 SWITCHES = {"hide_like_this": {"label": "Hide mailings like this", "meaning": "contradicts-show", "call": "hide"},
             "keep_showing": {"label": "Keep showing these", "meaning": "agrees", "call": "show"}}

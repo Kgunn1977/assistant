@@ -1,6 +1,6 @@
 r"""Levels per kind of work (the judgment rebuild, phase 5; the owner's words of 11/25, "Kinds of work and levels").
 
-Every kind of work (rule_book.SECTIONS) starts at level 1. Only the owner raises one, in Settings, under Learning levels:
+Every kind of work (rule_book.SECTIONS) starts at level 1. Only the owner raises one, in Settings, under Autonomy levels:
 
     Level 1   I show my pick as the first button on each card, and do nothing until he presses it.
     Level 2   For the things I'm good at, I do them myself and tell him: the card keeps a note of what I did, with Undo.
@@ -37,7 +37,7 @@ GOOD_MIN, GOOD_SHARE = 5, 0.8
 PRESS_PREFIX = "level_"             # the press a level action leaves on its card: level_got_it, level_drop, level_sent ...
 SUMMARY_PREFIX = "live:level-summary-"
 SUMMARY_HOUR = 6
-DEVICE = "learning level {n}"
+DEVICE = "autonomy level {n}"
 SEND_SECTION = "replies"
 
 

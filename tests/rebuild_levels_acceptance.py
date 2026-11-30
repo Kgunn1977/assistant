@@ -151,7 +151,7 @@ v1 = common.rulebook().check_send({"account": "me@example.test", "to": ["pat@exa
                                                        "reply": {"via": "email", "to": ["pat@example.test"], "account": "me@example.test"}}})
 out["5 B12"] = [v["ok"], [b["rule"] for b in v["broken"]], v1["ok"], [b["rule"] for b in v1["broken"]]]
 book = {r["id"]: r["says"] for r in json.load(open(os.path.join(sys.argv[1], "rules", "rulebook.json"), encoding="utf-8"))["rules"]}
-out["5 guardrails"] = ["learning level 2 or 3" in book["B1"], "learning level 2 or 3" in book["B6"], "B12" in book, "A19" in book]
+out["5 guardrails"] = ["autonomy level 2 or 3" in book["B1"], "autonomy level 2 or 3" in book["B6"], "B12" in book, "A19" in book]
 print(json.dumps(out, default=str))
 '''
 

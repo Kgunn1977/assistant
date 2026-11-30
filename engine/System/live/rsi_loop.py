@@ -6,12 +6,12 @@ owner (the RSI plan, "Running and cost", "The four parts" 4, "Cards and buttons"
   No job is queued for a section that already has one waiting, or while its rule change card is open.
 - Run by the listener after the press is handled, in a worker of its own (never the chat's one-job-at-a-time queue), one
   section at a time, until the queue is empty or the RSI daily cap is reached (then the jobs wait for the next run).
-  Level 1 (the default): the job does nothing more; teaching on cards is the Level 1 flow. Level 2: coach.coach(section).
+  Learning runs at every autonomy level. Levels 1 (the default) and 2: coach.coach(section); its change waits on a card.
   Level 3 (guardrail A15 as amended, only in a section the owner set to Level 3): rounds of grade, coach and grade-draft
   (coach.coach), each draft promoted on its own only by coach.self_promote (it scores higher than his live rules and breaks
   no answer they matched) and recorded in Change history with Undo; any other draft is closed as rejected with why. It stops
   when every answer matches, after ROUNDS rounds, or at the RSI daily cap (the job then waits). A setting or list change
-  is never made on its own: it gets its Promote card as at Level 2.
+  is never made on its own: it gets its Promote card as at the other levels.
 - A proposal that is fully scored (a rule change) or names its one setting or list exactly (a setting change) becomes a rule
   change card, written here (guardrail A4): the one change and its reason, "Fixes N of your past corrections, breaks M"
   and both scores, with Promote and Reject (a setting or list change is made by rsi_apply under the same Promote). Scores outside Settings are
@@ -264,10 +264,7 @@ def _job(job, runner, ask, made):
     import settings_page
     sec = job["section"]
     level = settings_page.learning_levels().get(sec, settings_page.LEARN_DEFAULT)
-    if level not in (2, 3):         # Level 1: the job does nothing more, so no "Pick change" or "Rule change" card is made
-        _log(f"{sec}: level 1: nothing more is done")
-        return "done"
-    if level == 3:
+    if level == 3:                  # the level only says whether a change may be made on its own; the coach runs at every level
         return _improve(job, runner, ask, made)
     if open_card(sec):
         _log(f"{sec}: a rule change card is already open")

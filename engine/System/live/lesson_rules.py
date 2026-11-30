@@ -42,7 +42,7 @@ answer was worth (WORTH: a typed reason or corrected guess 3, choosing something
 recommendation 1), the newest event counting in full and each older one a little less (RECENT, by order of his answers,
 never by the clock: nothing fades with time). A rule made from one answer is held at NEW_RULE_MOST, below the line, so it
 is only offered as a choice; below RECOMMEND_AT the rule's action is offered as a choice; from RECOMMEND_AT it is the
-recommendation; from DO_AT it may be done for him, only where he raised the learning level (levels.act). A rule whose
+recommendation; from DO_AT it may be done for him, only where he raised the autonomy level (levels.act). A rule whose
 weight falls to 0 or below is retired: kept in the list, marked retired, and not used (it comes back only if a taken-back
 answer lifts it above 0). A narrower rule beats a general one; otherwise the heavier wins. His edit in Settings is final
 for the wording only; it changes no weight and is not checked.
@@ -200,7 +200,7 @@ def _use_words(rule):
     if u == "offer":
         return f"I offer it as a choice. At weight {RECOMMEND_AT:g} I recommend it."
     if w >= DO_AT:
-        return "I recommend it, and I may do it for you where you raised the learning level."
+        return "I recommend it, and I may do it for you where you raised the autonomy level."
     return "I recommend it on cards it fits."
 
 

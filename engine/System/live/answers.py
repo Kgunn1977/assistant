@@ -1501,18 +1501,13 @@ def _pick_before(before):
 
 
 def _switch_teaches(item):
-    """A switchable button (presses.SWITCHES) offers a rule through the teach flow at learning level 1, and at levels 2 and 3
-    while no rule change is open for the card's section (rsi_loop.open_card): "teach"; "waiting" when one is open; None
-    otherwise (it only records). A rule offered this way is a rule card at every level: nothing is in force until Approve."""
+    """A switchable button (presses.SWITCHES) offers a rule through the teach flow at every autonomy level, while no rule
+    change is open for the card's section (rsi_loop.open_card): "teach"; "waiting" when one is open; None when that cannot be
+    told (it only records). Nothing is in force until Approve."""
     try:
         import rsi_loop
         import rule_book
-        import settings_page
-        sec = rule_book.section(item)
-        level = settings_page.learning_levels().get(sec, 1)
-        if level == 1 or (level in (2, 3) and rsi_loop.open_card(sec) is None):
-            return "teach"
-        return "waiting" if level in (2, 3) else None
+        return "teach" if rsi_loop.open_card(rule_book.section(item)) is None else "waiting"
     except Exception as e:  # noqa: BLE001  the press stands; only the offer is left out, and the reason is logged
         common.log_line(os.path.join(common.LOGS, "errors.log"), f"switch teach: {type(e).__name__}: {e}")
         return None

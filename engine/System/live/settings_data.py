@@ -33,7 +33,7 @@ GROUPS = (("you", "Profile", True), ("watch", "Sources", True), ("calendar", "Ca
           ("page", "Appearance", True), ("signin", "Sign-in", True),
           ("filter", "Filters", True), ("acting", "Approvals", True), ("voice", "Writing style", True),
           ("review", "Weekly review", True),
-          ("learning", "Learning levels", True),
+          ("learning", "Autonomy levels", True),
           ("thinking", "AI and usage", True))
 
 
@@ -320,17 +320,18 @@ def rules():
         return {"label": "Rule book", "explain": "", "sections": [], "count": 0}
 
 
-LEVEL_WORDS = ((1, "1 - You teach me on the cards"), (2, "2 - I propose, you promote or reject"), (3, "3 - Automatic, up to 10 tries"))
+LEVEL_WORDS = ((1, "1 - I suggest, you press"), (2, "2 - I do it and tell you"), (3, "3 - I do it quietly"))
 NO_SCORE = "Not enough of your answers yet"
-LEARNING_EXPLAIN = ("How I learn and how much I do on my own in each kind of work. Every kind starts at Level 1: I show my "
-                    "pick on each card, you press, and you teach me on the cards. Level 2: when I miss, I write one change "
-                    "in a draft beside your live rules and show it to you on a card with both scores, the change, and one "
-                    "choice: Promote or Reject. I never promote one on my own. What I'm good at, or what a rule you've "
-                    "confirmed many times says, I also do myself and tell you, with Undo. Level 3 is automatic: I try one "
-                    "change at a time and promote it only when it scores higher and breaks nothing that passed before, and "
-                    "I stop after 10 tries; what I do on my own is listed in one summary card each morning. Under each one "
-                    "I say exactly what that level does before you save it, sending included. The line under it is how often my picks matched what you did, "
-                    "and how often my show or hide calls did. Under Reply drafts it also says how much of my drafts you kept, once you have sent one: each sent draft is compared with what went out and kept in the decision log.")
+LEARNING_EXPLAIN = ("How much I may do on my own in each kind of work. Learning runs in every area at every level. Every kind "
+                    "starts at Level 1: I show my pick on each card, you press, and you teach me on the cards. Level 2: what I'm "
+                    "good at, or what a rule you've confirmed many times says, I also do myself and tell you, with Undo. Level 3: "
+                    "I do it quietly and list it in one summary card each morning. At every level, when I miss, I may write one "
+                    "change in a draft beside your live rules; at Levels 1 and 2 it waits on a card with both scores and one "
+                    "choice, Promote or Reject. At Level 3 I try one change at a time and promote it only when it scores higher "
+                    "and breaks nothing that passed before, and I stop after 10 tries. Under each one I say exactly what that "
+                    "level does before you save it, sending included. The line under it is how often my picks matched what you "
+                    "did, and how often my show or hide calls did. Under Reply drafts it also says how much of my drafts you kept, "
+                    "once you have sent one: each sent draft is compared with what went out and kept in the decision log.")
 
 
 def score_line(section):
@@ -365,7 +366,7 @@ def work_line(section):
 
 
 def learning(levels):
-    """Settings, Learning levels: a level per kind of work (settings_page.learning_levels), with the words of what each level
+    """Settings, Autonomy levels: a level per kind of work (settings_page.learning_levels), with the words of what each level
     does on its own there (levels.says, shown for the level picked before it is saved), and its scores as the live line:
     my picks by decisions, wording, timing and urgency, then show or hide."""
     import levels as lv

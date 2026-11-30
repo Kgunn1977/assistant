@@ -93,7 +93,7 @@ out["A1. a card that is no mailing refuses it and is unchanged"] = [p2["state"],
 
 rules = lambda: [[r["source_key"].split(":")[0], r["state"], (r.get("extra") or {}).get("rule", {}).get("way"), r["why"]]
                  for r in items.rows("source_key LIKE 'rule:%'")]
-out["A1. at learning level 1 it offers a rule through the teach flow: a rule card waiting for Approve"] = [rules(), asked[:1]]
+out["A1. at autonomy level 1 it offers a rule through the teach flow: a rule card waiting for Approve"] = [rules(), asked[:1]]
 got = press(ids["task:home::shed-here"], "keep_showing", "2026-11-24T09:02:00")
 after = items.rows("id=?", (ids["task:home::shed-here"],))[0]
 out["A1. Keep showing these offers an always-show rule the same way"] = [rules()[-1][2], asked[-1], len(rules())]
@@ -209,7 +209,7 @@ WANT = {
     "A1. Hide mailings like this closes the card and says what it did": [
         True, "done", "Not needed",
         'Done. I proposed a rule: "Hide sale mailings from shops." It is a card on your page; nothing changes until you approve it.'],
-    "A1. at learning level 1 it offers a rule through the teach flow: a rule card waiting for Approve": [
+    "A1. at autonomy level 1 it offers a rule through the teach flow: a rule card waiting for Approve": [
         [["rule", "question", "show_less", 'You pressed "Hide mailings like this" on a card.']],
         ['the owner pressed "Hide mailings like this" on one card of their assistant\'s page and chose "this kind of message".']],
     "A1. Keep showing these offers an always-show rule the same way": [

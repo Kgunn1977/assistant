@@ -206,7 +206,7 @@ def check_send(message, authority):
             or {"kind": "said", "switched_on", "accounts", "said": {"words", "at"}, "now"} (the owner's own words in Talk to
                your assistant, or typed on a card, telling it to send this one email it wrote)
             or {"kind": "level", "switched_on", "accounts", "level", "section", "card": {"state", "shelf", "reply"}, "left": n}
-               (a reply drafted for him in a kind of work he raised to learning level 2 or 3: his standing approval, B12)
+               (a reply drafted for him in a kind of work he raised to autonomy level 2 or 3: his standing approval, B12)
             or {"kind": "none"} (a hook: Claude itself trying to send)."""
     rules, words, _s = book(authority.get("home") if isinstance(authority, dict) else None)
     m, a = message or {}, authority or {}
@@ -260,9 +260,9 @@ def check_send(message, authority):
         card = a.get("card") or {}
         lim12 = (rules.get("B12") or {}).get("limits") or {}
         if a.get("level") not in (2, 3):
-            out.append(_broke(rules, "B12", "level", more="that kind of work is not at learning level 2 or 3"))
+            out.append(_broke(rules, "B12", "level", more="that kind of work is not at autonomy level 2 or 3"))
         if a.get("section") not in (lim12.get("sections") or ["replies"]):
-            out.append(_broke(rules, "B12", "section", more="only reply drafts are sent at a learning level"))
+            out.append(_broke(rules, "B12", "section", more="only reply drafts are sent at an autonomy level"))
         if int(a.get("left") or 0) <= 0:
             out.append(_broke(rules, "B12", "left", more="the daily limit is used up"))
         reply = card.get("reply") if isinstance(card.get("reply"), dict) else None

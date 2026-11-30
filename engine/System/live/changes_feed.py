@@ -76,7 +76,7 @@ def done_undoing():
 
 
 LEARNED_PREFIX = "rsi-"
-LEARNED_PART = "your rules (changed on its own at learning level 3)"
+LEARNED_PART = "your rules (changed on its own at autonomy level 3)"
 
 
 def learned():
