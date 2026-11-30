@@ -16,7 +16,7 @@ Before offering anything, check each candidate with CHECK, quietly:
 - **The folder this session is open in**, only if it is empty or is already the assistant's (the manual has some people make it before setup).
 - For /assistant:adopt only: **where it is now**, and only folders on the same drive as where it is now (the move must be quick and copy nothing large); a folder that is not empty is not offered, apart from where it is now. `CHECK` where it is now: if its `other_things` is empty, offer "where it is now" first. If it holds other things too (other projects or files), put **a new folder called Assistant inside it** first instead, and say why in one line: "Staying where it is would make that whole folder mine, so Claude would follow my rules in everything else kept there too." Offer "where it is now" after it only if they still want it.
 
-Leave out any candidate that is synced. If their Documents is synced, say so in one line: "Your Documents folder is kept in step with <service>, so I'm not suggesting it. <service> uploads every file and gets in the way when I change my own files."
+Leave out any candidate that is synced. If their Documents is synced, say so and explain it: "Your Documents folder is kept in step with <service>, so I'm not suggesting it. <service> uploads every file and gets in the way when I change my own files." When `service` is OneDrive, add: "Windows often puts Documents inside OneDrive by itself, so it can be there even if you never chose it. Your other files stay where they are."
 
 ## 3. Ask
 

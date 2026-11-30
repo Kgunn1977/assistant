@@ -103,6 +103,8 @@ def next_question(ss, rec):
             continue
         if q == "calendars" and not has_calendar(ss):
             continue
+        if q == "projects" and rec.get("cards"):     # a setup on cards never asks it (/assistant:introduce adds one any time)
+            continue
         return q
     return None
 
@@ -838,7 +840,7 @@ def run(ss, a):
         return {"ok": True, "said": said, "address": ss.local_page_address()}
     if c == "finish":
         missing = [q for q in ORDER if q not in rec["answers"] and q not in rec["skipped"]
-                   and not (q == "calendars" and not has_calendar(ss))]
+                   and not (q == "calendars" and not has_calendar(ss)) and not (q == "projects" and rec.get("cards"))]
         if missing:
             raise Refused("Not finished: " + ", ".join(missing) + " still waits.")
         rec["finished"] = now()
