@@ -33,6 +33,7 @@ FOLLOW = 120             # each filing script after new mail
 SYNC = 120               # the mail's slow work, its own step after the new mail and its filing
 RELOAD = 120             # the full history reload's own step (Settings, Tools), after the new mail and its filing
 CATALOG = 480            # a portion of the setup's envelope catalog (catalog.py): the whole gathering while it is built
+BACKFILL = 60            # older whole emails into the Email section, last of all (catalog.backfill)
 LOOKBACK = 120           # the look-back for each new card (lookback.py), after the cards are written
 SCRIPT = 180             # an engine script run for an AI step (payload, commit)
 AI = 300                 # one Claude run

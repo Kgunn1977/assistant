@@ -146,6 +146,8 @@ def pending_pages():
            FROM pages p JOIN documents d ON d.id = p.document_id
            JOIN attachments a ON a.id = d.attachment_id
            WHERE p.method = 'needs_vision' AND d.id > ?
+             AND NOT EXISTS (SELECT 1 FROM answered h WHERE h.domain = 'judged' AND h.verdict = 'history'
+                             AND h.key = 'msg:' || d.message_id)
              AND NOT (d.doc_type = 'image' AND EXISTS
                       (SELECT 1 FROM messages m WHERE m.id = d.message_id AND m.channel = 'sms'))
            ORDER BY d.id, p.page_no""", (s["page_mark_document"],))
@@ -238,8 +240,12 @@ def gather(pass_id):
         if status != "ok":
             problems.append(f"{src}: {status} ({(detail or '')[:400]})")
 
+    import catalog
+    catalog.mark_history()          # a new home: what came from before it started is context, never news
     mid = _marks()
-    new_msgs = db.query("SELECT id, channel, direction FROM messages WHERE id > ? ORDER BY id", (before[0],))
+    new_msgs = db.query("SELECT id, channel, direction FROM messages m WHERE id > ? AND NOT EXISTS (SELECT 1 FROM answered a"
+                        " WHERE a.domain='judged' AND a.key = 'msg:' || m.id AND a.verdict = ?) ORDER BY id",
+                        (before[0], catalog.HISTORY))
     new_atts = mid[1] - before[1]
 
     follow = {}

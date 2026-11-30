@@ -609,6 +609,11 @@ def store(batch):
     _drop_files([r for r in raws if id(r) not in keep])
     if written:
         _note(last_text=_now())
+        try:        # a new home: texts from before it started are context, never news
+            import catalog
+            catalog.mark_history()
+        except Exception as e:  # noqa: BLE001  the next check marks them before anything is judged
+            common.log_line(TEXTS_LOG, f"link: older texts not marked yet: {type(e).__name__}")
     if written or _store.filled[0] != filled0:         # a new text, or a picture filled into an older one: the page's copy again
         try:
             import texts_cache

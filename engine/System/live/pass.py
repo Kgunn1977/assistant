@@ -236,6 +236,19 @@ def main():
             except Exception as e:  # noqa: BLE001
                 problems.append(f"the look-back step failed: {type(e).__name__}: {e}"[:200])
 
+        if limits.enough(limits.BACKFILL + limits.PUBLISH):
+            try:    # a new home: older whole emails into Email, a portion each check; never judged, no AI
+                import catalog
+                limits.step("history fill")
+                quick = os.environ.get("ASSISTANT_QUICK_PASS")          # an update's check stays short
+                said = catalog.backfill(time.time() + limits.cap(10 if quick else limits.BACKFILL))
+                if said:
+                    parts.append(said)
+                    if "PROBLEM" in said:
+                        problems.append(said[:300])
+            except Exception as e:  # noqa: BLE001
+                problems.append(f"the history fill failed: {type(e).__name__}: {e}"[:200])
+
         limits.step("people")
         try:        # the people lookup file, then no question for a contact detail that is on file (after the mail is saved)
             import people

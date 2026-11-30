@@ -1087,6 +1087,8 @@ def think(pass_id, rest=()):
     last = common.read_json(common.THINK_STATE) or {}
     kept =[s for s in last.get("last") or [] if isinstance(s, dict) and not s.get("ok") and s.get("step") in rest]
     bound, upto = common.until_sql()         # a replay's day: nothing after its end is judged yet
+    import catalog
+    catalog.mark_history()
     waiting = [r[0] for r in db.query(
         """SELECT m.id FROM messages m WHERE NOT EXISTS
            (SELECT 1 FROM answered a WHERE a.domain='judged' AND a.key = 'msg:' || m.id)""" + bound, tuple(upto))]

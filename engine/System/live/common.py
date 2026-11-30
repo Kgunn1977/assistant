@@ -236,6 +236,11 @@ def replay_stored_before():
 def describe_sql(column="m.ts"):
     """(" AND <column> >= ?", [moment]) leaving out pictures the replay stored, else ("", [])."""
     cut = replay_stored_before()
+    try:        # nor those a new home kept as history, from before its setup began (catalog.py)
+        began = dt.datetime.fromisoformat(read_json(os.path.join(paths.STATE, "catalog.json"), {})["history_before"]["other"])
+        cut = max(cut, began) if cut else began
+    except (KeyError, TypeError, ValueError):
+        pass
     return (f" AND {column} >= ?", [cut]) if cut else ("", [])
 
 

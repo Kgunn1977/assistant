@@ -12,12 +12,18 @@ A connection type adds itself to the catalog with two optional functions (connec
     envelope_text(conn, provider_id) -> the message's plain text
 A type without envelopes() reaches back only as far as it downloads (texts and other channels may): the catalog says so.
 
+In a new home (one that waited for its catalog) only the past week of email is news: older email, and texts and channel
+messages from before setup began, are history, kept for context, never judged and never made into cards (mark_history).
+Then whole emails back to the catalog's start fill the Email section, a portion at the end of each check (backfill).
+
     start(since)            begin a catalog for the span from that date (the setup card's answer)
     building()              True while a catalog was started and is not built yet
     step(pass_id, end)      build a portion until time end; returns a plain line
     progress()              {"accounts": [...], "total", "done", "left_minutes" (an estimate), ...}
     search(from_key=, words=, most=, since=)   envelopes, newest first
     full_text(env_id)       the message's text, fetched once when a look-back needs it
+    mark_history()          messages from before the history cutoffs are marked as history; safe to call any time
+    backfill(end)           until time end, store whole older emails (the connection's fetch); no AI; goes on next time
 """
 import datetime as dt
 import json
@@ -52,6 +58,9 @@ CREATE TABLE IF NOT EXISTS envelopes (
 ADDRESS = re.compile(r"[a-z0-9._%+'=-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 # a rough rate for the time-left estimate before any account has reported its own (Gmail's is the slowest)
 FIRST_GUESS_PER_MINUTE = 600
+NEWS_DAYS = 7                   # how much email from before the catalog was built is judged
+BACKFILL_BATCH = 25
+HISTORY = "history"             # the 'judged' verdict of a message kept for context only: never held, never a card
 
 
 def ensure(con=None):
@@ -197,20 +206,118 @@ def step(pass_id, end):
     left = [x for x in accts.values() if not x.get("done")]
     if not left and accts is not None:
         st["built_at"] = common.now().isoformat(timespec="seconds")
+        _set_cutoffs(st)
+        _save(st)
         _start_places()
         said.append("catalog built")
     _save(st)
     return "catalog: " + "; ".join(said + [f"PROBLEM {t}" for t in trouble]) if said or trouble else "catalog: nothing connected yet"
 
 
+def _set_cutoffs(st):
+    """A new home's lines between history and news, set once: email older than a week before now, and anything else from
+    before its setup began. A home that never waited for its catalog has none: nothing of its is marked."""
+    import onboard
+    setup = onboard.state()
+    if setup.get("fresh") is not True or st.get("history_before"):
+        return
+    st["history_before"] = {"email": (common.now() - dt.timedelta(days=NEWS_DAYS)).isoformat(timespec="seconds"),
+                            "other": str(setup.get("begun"))}
+
+
+def _cutoffs():
+    got = state().get("history_before") or {}
+    try:
+        return dt.datetime.fromisoformat(got["email"]), dt.datetime.fromisoformat(got["other"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _start_places():
-    """Each mail account with no place of its own starts today: the first gathering after the catalog is today's mail."""
+    """Each mail account with no place of its own gets one: a week back in a new home (its first gathering brings the past
+    week, the news), else the start of today."""
     import connections
-    today = dt.datetime.combine(dt.date.today(), dt.time())
+    cut = _cutoffs()
+    start = cut[0] if cut else dt.datetime.combine(dt.date.today(), dt.time())
     for c in connections.listed("email"):
         name = f"email:{str(c.get('address') or '').lower()}"
         if c.get("address") and db.watermark(name) is None:
-            db.set_watermark(name, today)
+            db.set_watermark(name, start)
+
+
+def mark_history():
+    """Mark every stored message from before the cutoffs as history: judged already, so no AI reads it as news and no card
+    comes of it. Returns nothing; a home with no cutoffs is left alone."""
+    cut = _cutoffs()
+    if not cut:
+        return
+    db.execute("INSERT INTO answered (domain, key, verdict, source, answered_at)"
+               " SELECT 'judged', 'msg:' || m.id, ?, 'setup: from before it started, kept for context', ? FROM messages m"
+               " WHERE m.ts < CASE WHEN m.channel = 'email' THEN CAST(? AS TIMESTAMP) ELSE CAST(? AS TIMESTAMP) END"
+               " AND NOT EXISTS (SELECT 1 FROM answered a WHERE a.domain = 'judged' AND a.key = 'msg:' || m.id)",
+               (HISTORY, common.now(), cut[0], cut[1]))
+
+
+def backfill(end):
+    """Store whole emails back to the catalog's start, newest first, until time `end`, through each mail connection's own
+    fetch. What is done is kept on the envelope, so it stops between portions and goes on at the next check, after a restart
+    too. No AI run. Returns a plain line, or "" when there is nothing to do."""
+    cut = _cutoffs()
+    if not built() or not cut:
+        return ""
+    import connections
+    from connections import _store as mail_store
+    ensure()
+    db.execute("ALTER TABLE envelopes ADD COLUMN IF NOT EXISTS filled_at TIMESTAMP")
+    since = dt.datetime.combine(dt.date.fromisoformat(state()["since"]), dt.time())
+    done, trouble = 0, []
+    for c in connections.listed("email"):
+        try:
+            mod = connections.module(c["type"])
+        except KeyError:
+            continue
+        address = str(c.get("address") or "")
+        if not address or not hasattr(mod, "fetch"):
+            continue
+        while time.time() < end:
+            rows = db.query("SELECT id, provider_id FROM envelopes WHERE kind = 'email' AND account = ? AND filled_at IS NULL"
+                            " AND ts >= ? AND ts < ? ORDER BY ts DESC LIMIT ?", (address.lower(), since, cut[0], BACKFILL_BATCH))
+            if not rows:
+                break
+            held = mail_store.held_ids(address)
+            want = [pid for _i, pid in rows if pid not in held]
+            mark = db.watermark(f"email:{address.lower()}") or db.watermark(f"email:{address}")
+            try:
+                if want:
+                    mod.fetch(c, want)
+                    done += len(want)
+                failed = set()
+            except Exception as e:  # noqa: BLE001  one by one: a single bad email never holds up the rest
+                failed = set()
+                for pid in want:
+                    if time.time() >= end:
+                        failed.add(pid)
+                        continue
+                    try:
+                        mod.fetch(c, [pid])
+                        done += 1
+                    except Exception:  # noqa: BLE001
+                        failed.add(pid)
+                if len(failed) == len(want):       # the account itself cannot be read now: tried again next check
+                    import keys
+                    trouble.append(f"{_label(c)}: {keys.scrub(f'{type(e).__name__}: {e}')[:200]}")
+                    break
+            finally:
+                mark_history()
+                if mark:            # storing older mail never moves the account's place back
+                    for name in {f"email:{address}", f"email:{address.lower()}"}:
+                        if db.watermark(name) is not None:
+                            db.set_watermark(name, max(mark, db.watermark(name)))
+            ids = [i for i, pid in rows if pid not in failed or time.time() < end]
+            if ids:
+                db.execute(f"UPDATE envelopes SET filled_at = ? WHERE id IN ({','.join('?' * len(ids))})", (common.now(), *ids))
+    said = ([f"{done} older email(s) added to Email"] if done else []) + [f"PROBLEM {t}" for t in trouble]
+    return "history fill: " + "; ".join(said) if said else ""
 
 
 def progress():
