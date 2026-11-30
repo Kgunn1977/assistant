@@ -48,6 +48,9 @@ YES, NOT_QUITE, SKIP_THIS = "Yes, that's right", "Not quite", "Skip this one"
 TEXTS_SIGN_IN = "Sign in to Google Messages"
 SHOW, UNSHOW = "Show ", "Stop showing "      # one button per calendar read: whether it shows under Today
 AREA = "System"
+PROGRESS_KEY = PREFIX + "progress"
+WAIT_WORDS = ("New mail and texts wait until your history catalog is built, about half an hour. Your calendar shows "
+              "right away.")
 NOTICED_MOST = 5                # noticed cards made from the catalog at setup
 VOICE_SENT_MOST = 25            # sent emails whose text is read to learn the writing voice
 
@@ -363,9 +366,11 @@ def _fields(step, st):
             lines.append(f"{x['label']}: " + (f"{x['count']} envelopes" if not x.get("reach") else "reaches back only as far as it downloads")
                          + (", done" if x["done"] else "") + (f" (trouble: {x['problem']})" if x.get("problem") else ""))
         left = "Built." if p["done"] else f"About {p['left_minutes']} minute(s) left (an estimate)."
-        return dict(q, kind="fyi", state="in_motion", title="Building your history catalog",
+        title = "Your history catalog is built" if p["done"] else \
+            f"Building your history catalog: about {p['left_minutes']} minute(s) left"
+        return dict(q, kind="fyi", state="in_motion", title=title,
                     detail=f"Cataloging envelopes back to {p['since']}. {left} " + (" ".join(lines) + " " if lines else "")
-                           + "You can look around the page meanwhile; new messages start coming in once it's built.",
+                           + ("" if p["done"] else WAIT_WORDS + " You can look around the page meanwhile."),
                     asks=[], why=_step_line("progress", "the catalog"), status="Building" if not p["done"] else "Built")
     if step == "levels":
         return dict(q, title="Autonomy levels: how much I do on my own", detail=LEVELS_WORDS, asks=["Ready to go?"],
@@ -550,7 +555,7 @@ def pass_step(pass_id):
     elif step == "progress" and iid:
         import catalog
         f = _fields("progress", st)
-        items.update(iid, pass_id, detail=f["detail"], status=f["status"])
+        items.update(iid, pass_id, title=f["title"], detail=f["detail"], status=f["status"])
         if catalog.built() and not st.get("progress_shown_built"):      # one shown already built waits for his Got it
             _close(iid, "progress", f"Your catalog is built: {catalog.progress()['total']} envelopes.", "", common.now(), pass_id,
                    status="Built")
@@ -1036,6 +1041,9 @@ def tips(cards, snap=None):
     st = state()
     if not st.get("begun"):
         return
+    if snap is not None:        # the page: a new user starts on All, and says what waits instead of looking empty
+        snap["new_user"] = active()
+        snap["catalog_wait"] = WAIT_WORDS if holding() else ""
     seen = st.setdefault("tips", {})
     changed = False
     by_id = {c.get("id"): c for c in cards}

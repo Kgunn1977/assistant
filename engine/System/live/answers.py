@@ -1532,6 +1532,7 @@ def _press_all(rec, t0):
     if name == "got_it_all":
         want = set(press["ids"]) if "ids" in press else None
         ids = [i["id"] for i in snap if i.get("state") != "done" and card.needs(i) == "nothing"
+               and not str(i.get("source_key") or "").startswith("live:setup-")        # a setup card closes only by its own step
                and (want is None or i["id"] in want)]
         got_it = json.dumps({"press": {"name": "got_it"}})
         for iid in ids:

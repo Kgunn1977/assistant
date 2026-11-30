@@ -472,6 +472,7 @@ def build(items_path, changed=None):
             # headings: the owner's own title, and whatever names an add-on gives its sections
             "labels": store.get("labels") or {}, "page_files": page_files_mark(),
             "tips": store.get("tips") or {},        # one-time tips that are not on a card (onboard.tips): Hidden's
+            "new_user": bool(store.get("new_user")), "waiting": store.get("catalog_wait") or "",     # setup under way (onboard.tips)
             "page_title": who.get("page_title"), "page_subtitle": who.get("page_subtitle"),
             # whether the owner may send an email they wrote on the page, and from which of their accounts
             "send": {"on": bool(((read_json(os.path.join(HOME, "personal", "settings.json")) or {}).get("owner_send") or {}).get("on")),

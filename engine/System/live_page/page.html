@@ -2677,6 +2677,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   function card(it, s) {
     var was = ansOf(it), back = returned(it, was), a = back || onShelf(was) ? null : was, title = titleHtml(it), mn = it.mini || {};
     var why = whyOf(it), isOpen = !!S.open['card:' + it.key];
+    if (it.source_key === 'live:setup-progress' && s !== 'done' && S.open['card:' + it.key] == null) isOpen = true;      /* the catalog card starts open */
     if (s === 'small' && mn.code) title = (mn.count != null && mn.count !== '' ? h(mn.count) + ' &times; ' : '') + '<span class="part">' + h(mn.code) + '</span>' + (mn.text ? ' <span class="q-sub">' + h(mn.text) + '</span>' : '') + '<span class="q-sub">' + h(mn.question || headerOf(it)) + '</span>';
     var st = setts(), flt = (st && st.filter) || {}, old = it.old_cards && s !== 'done' && s !== 'someday';
     if (s === 'fyi' && flt.nothing_needed === 'full' && S.open['card:' + it.key] == null) isOpen = true;      /* the owner asked for these in full */
@@ -3230,6 +3231,8 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
      Each kind keeps its own drawing, buttons and fold (the sections it once was); the feed only shows the kinds the filter names,
      in the order Settings (Appearance, Card order) gives, Hidden today always last as the card that opens the held list. */
   var FEED = {f: 'needs'};
+  /* While a new setup's history catalog is built, an empty part says it waits: never that there is nothing, or that all is done. */
+  function emptySay(words) { return S.meta && S.meta.waiting ? 'Waiting while your history catalog is built.' : words; }
   var FEED_F = [['all', 'All', null], ['needs', 'Needs you', ['decide', 'small']], ['tracked', 'Waiting on others', ['tracked']], ['waiting', 'Waiting', ['waiting']], ['someday', 'Someday', ['someday']],
                 ['fyi', 'FYI', ['fyi']], ['done', 'Done', ['handled', 'saidso']], ['held', 'Hidden', ['held']]];
   var FEED_GROUPS = [['needs', ['decide', 'small']], ['waiting', ['tracked', 'waiting', 'someday']], ['fyi', ['fyi']], ['done', ['handled', 'saidso']]];
@@ -3251,6 +3254,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (!box || !bar) return;
     var order = feedOrder(), now = [].map.call(box.children, function (el) { return el.id.slice(4); });
     if (now.join() !== order.join()) order.forEach(function (k) { var el = $('sec-' + k); if (el) box.appendChild(el); });
+    if (!FEED.set && S.meta) { FEED.set = true; if (S.meta.new_user) FEED.f = 'all'; }       /* a new user starts on All */
     var f = FEED_F.filter(function (x) { return x[0] === FEED.f; })[0] || FEED_F[1], want = f[2] || FEED_KINDS;
     FEED_KINDS.forEach(function (k) { var el = $('sec-' + k); if (el && want.indexOf(k) < 0) el.hidden = true; else if (el && k === 'held') el.hidden = false; });      /* hidden is always the last card when shown */
     [].forEach.call(box.querySelectorAll('details.grp, details.fold'), function (d) { if (!d.open) d.open = true; });
@@ -3261,7 +3265,8 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (fp) setHtml(fp, S.panel.settings ? '' : infoPop());
     var n = {}; FEED_KINDS.forEach(function (k) { n[k] = feedCount(k); });
     var shown = (f[2] || FEED_KINDS).reduce(function (t, k) { return t + (k === 'held' ? 0 : n[k]); }, 0), fn = $('feed-none');
-    if (fn) { fn.hidden = shown > 0 || f[0] === 'held'; fn.textContent = 'Nothing here right now.'; }
+    var wait = (S.meta && S.meta.waiting) || '';
+    if (fn) { fn.hidden = !wait && (shown > 0 || f[0] === 'held'); fn.textContent = wait || 'Nothing here right now.'; }
     setHtml(bar, FEED_F.map(function (x) {
       var c = (x[2] || FEED_KINDS).reduce(function (t, k) { return t + n[k]; }, 0);
       /* each filter's title is the name that kind of card goes by on the page, his own from Settings where he gave one (spec 5.1) */
@@ -3289,7 +3294,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       el.hidden = false;
     }
     if (!list.length) {                                             /* always drawn, unless he switched it off */
-      o = '<div class="rd-h sec-h" data-fold="ready" role="button" tabindex="0" aria-expanded="true"><h2>' + h(secName('ready')) + '</h2></div><div class="none">No drafts right now.</div>';
+      o = '<div class="rd-h sec-h" data-fold="ready" role="button" tabindex="0" aria-expanded="true"><h2>' + h(secName('ready')) + '</h2></div><div class="none">' + h(emptySay('No drafts right now.')) + '</div>';
       el.hidden = hiddenSec('ready', {});
       if (el._html !== o) { el.innerHTML = o; el._html = o; }
       addLines(); renderDrafts(0);
@@ -3866,7 +3871,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (m.rows.length && m.view !== 'drafts') o += '<label class="check mail-all"><input type="checkbox" data-a="mail-sel-all"' + (m.rows.every(function (r) { return m.sel[r.id]; }) ? ' checked' : '') + '> Select all shown</label>';
     if (m.rows.length) o += '<ul class="rows mail-list">' + m.rows.map(mailRowHtml).join('') + '</ul>';
     else if (m.loading && !m.note) o += '<div class="none" role="status">Getting your mail.</div>';
-    else if (m.loaded && !m.err) o += '<div class="none">' + (m.q ? 'No mail matches that.' : m.view === 'unread' ? 'No unread mail.' : m.view === 'snoozed' ? 'Nothing is snoozed.' : 'No mail here.') + '</div>';
+    else if (m.loaded && !m.err) o += '<div class="none">' + (m.q ? 'No mail matches that.' : emptySay(m.view === 'unread' ? 'No unread mail.' : m.view === 'snoozed' ? 'Nothing is snoozed.' : 'No mail here.')) + '</div>';
     if (m.rows.length && m.loading) o += '<div class="wnote" role="status">Updating.</div>';
     if (m.more) o += '<div class="acts"><button class="btn" type="button" data-a="mail-older"' + (m.loadingMore ? ' disabled' : '') + '>' + (m.loadingMore ? 'Getting older mail' : 'Older') + '</button></div>';
     return o;
@@ -4523,7 +4528,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       o += rows.map(txRowHtml).join('');
     }
     else if (t.loading && !t.note) o += '<div class="none" role="status">Getting your texts.</div>';
-    else if (t.loaded && !t.err) o += '<div class="none">' + (t.q ? 'No text matches that.' : 'No texts yet.') + '</div>';
+    else if (t.loaded && !t.err) o += '<div class="none">' + (t.q ? 'No text matches that.' : emptySay('No texts yet.')) + '</div>';
     if (t.more) o += '<div class="acts"><button class="btn" type="button" data-a="tx-older"' + (t.loadingMore ? ' disabled' : '') + '>' + (t.loadingMore ? 'Getting older texts' : 'Older') + '</button></div>';
     return o;
   }
@@ -5024,7 +5029,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     var nt = $('ct-note'); if (nt) nt.textContent = CT.loaded && !CT.hosted ? plural(CT.total || 0, 'contact') : '';
     var body = CT.hosted ? '<div class="none">Contacts open on your page at your own computer.</div>' :
       CT.err ? '<div class="none">' + h(CT.err) + '</div>' : !CT.loaded ? '<div class="none">Loading your contacts.</div>' :
-      !CT.rows.length ? '<div class="none">' + (CT.q ? 'No contact matches that.' : 'No contacts yet. Everyone you write with shows here.') + '</div>' :
+      !CT.rows.length ? '<div class="none">' + (CT.q ? 'No contact matches that.' : emptySay('No contacts yet. Everyone you write with shows here.')) + '</div>' :
       CT.rows.map(ctItem).join('') + (CT.rows.length < CT.total ? '<div class="acts"><button class="btn" type="button" data-s="ct-more"' + (CT.loading ? ' disabled' : '') + '>Show more (' + (CT.total - CT.rows.length) + ' left)</button></div>' : '');
     var q = $('ct-q');
     if (!q) { box.innerHTML = '<div class="set-line"><input type="search" id="ct-q" class="nm" autocomplete="off" aria-label="Find a contact" placeholder="Find a contact" data-ctq="1" value="' + h(CT.q) + '"></div><div id="ct-list"></div>'; }
@@ -6340,7 +6345,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     }
     if (a === 'sort-group') { sortSave(sortVal(), !kindsGrouped()); return; }
     if (a === 'feed-f') {
-      FEED.f = b.getAttribute('data-f');
+      FEED.f = b.getAttribute('data-f'); FEED.set = true;
       if (FEED.f === 'held') keepFold('sec:held', true);          /* the list opens, not just its heading */
       render();
       if (b.classList.contains('held-see') && $('sec-feed')) $('sec-feed').scrollIntoView({block: 'start'});
@@ -6570,12 +6575,12 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     var emptyWord = filt ? 'Nothing here matches what you are showing.' : null;
     var dec = '';
     if (by.need.length) dec = listHtml(by.need.map(function (it) { return [it, secOf(it)]; }), 'decide');
-    setHtml($('decide'), dec || '<div class="none">' + (emptyWord || (m ? 'Nothing waits on you right now.' : 'Decisions that are yours will show here.')) + '</div>');
+    setHtml($('decide'), dec || '<div class="none">' + (emptyWord || emptySay(m ? 'Nothing waits on you right now.' : 'Decisions that are yours will show here.')) + '</div>');
     /* A folded heading says how many cards are behind it, counted from the cards themselves. */
     $('n-decide').textContent = !m ? '' : shut('decide') ? howMany(by.decide.length + by.words.length + by.task.length + by['new'].length) : (n('decide') + n('words') + n('task')) + ' open';
 
     setHtml($('small'), by.small.length ? listHtml(by.small.map(function (it) { return [it, 'small']; }), 'small')
-      : '<div class="none">' + (emptyWord || (m ? (L.small_none || 'No quick question is open right now.') : (L.small_none_idle || 'Quick questions will show here.'))) + '</div>');
+      : '<div class="none">' + (emptyWord || emptySay(m ? (L.small_none || 'No quick question is open right now.') : (L.small_none_idle || 'Quick questions will show here.'))) + '</div>');
     $('n-small').textContent = !m ? '' : shut('small') ? howMany(by.small.length) : n('small') + ' open';
 
     var om = '';
@@ -6584,11 +6589,12 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       if (by.tracked.length) om += cards(by.tracked, 'tracked');
       if (by.motion.length) om += by.tracked.length ? group('motion', h(L.motion_other || 'Waiting on someone else'), by.motion, 'motion') : cards(by.motion, 'motion');
     }
-    setHtml($('tracked'), om || '<div class="none">' + (emptyWord || (m ? (L.tracked_none || 'Nothing is waiting right now.') : (L.tracked_none_idle || 'Things someone else is working on will show here.'))) + '</div>');
+    setHtml($('tracked'), om || '<div class="none">' + (emptyWord || emptySay(m ? (L.tracked_none || 'Nothing is waiting right now.') : (L.tracked_none_idle || 'Things someone else is working on will show here.'))) + '</div>');
     $('n-tracked').textContent = !m ? '' : shut('tracked') ? howMany(by.tracked.length + by.motion.length) : String(by.tracked.length + by.motion.length);
 
     /* things that need nothing: short cards, one Got it each, and one press for all of them */
     var open1 = by.fyi.filter(function (it) { return !ansOf(it) || returned(it, ansOf(it)); }), gp = S.ans.press;
+    open1 = open1.filter(function (it) { return !/^live:setup-/.test(String(it.source_key || '')); });      /* Done, all never closes a setup card */
     S.fyiShown = open1.map(function (it) { return it.id; });
     setHtml($('fyi'), !by.fyi.length ? '' : '<div class="sec-top"><button class="btn" data-a="gotit-all"' + (open1.length ? '' : ' disabled') + '>Done, all</button>' +
       (S.err.press ? '<span class="err" role="alert">' + h(S.err.press) + '</span>' : gp && gp.status === 'failed' && pressName(gp) === 'got_it_all' ? '<span class="err" role="alert">' + hc(gp.outcome || 'Those cards could not be marked Done just now.') + '</span>' : '') + '</div>' + listHtml(by.fyi.map(function (it) { return [it, 'fyi']; }), 'fyi'));
@@ -6600,7 +6606,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
 
     renderBusy(all);
     var hf = handledHtml(by);
-    setHtml($('handled'), hf || '<div class="none">' + (emptyWord || (m ? 'Nothing is done yet.' : 'What you answered and what is done will show here.')) + '</div>');
+    setHtml($('handled'), hf || '<div class="none">' + (emptyWord || emptySay(m ? 'Nothing is done yet.' : 'What you answered and what is done will show here.')) + '</div>');
     $('n-handled').textContent = !m ? '' : shut('handled') ? howMany(by.answered.length + by.closed.length + by.done.length) : String(by.answered.length);
 
     renderToday(); renderRoadmaps(); renderHeld(); renderSaidSo(); renderChanges(); renderReady(); renderMail(); renderTexts(); renderCal(); renderContacts(); renderFeed(); modLoad(); modEach(function (p) { if (p.render) p.render(); }); renderFoot(); fillBy(); renderSettings();

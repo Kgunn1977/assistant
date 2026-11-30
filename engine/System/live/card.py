@@ -49,6 +49,8 @@ def header_of(title, short=None):
 def needs(it):
     """What kind of thing the card needs from the owner, from its state, draft, questions and buttons."""
     state = it.get("state")
+    if it.get("source_key") == "live:setup-progress" and state == "in_motion":   # setup's catalog card: it only informs
+        return "nothing"
     if state in ("question", "yours"):          # typed words being read leave it here, with its questions and buttons
         if it.get("draft") or (it.get("kind") == "approval" and state == "question"):
             return "approval"
