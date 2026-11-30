@@ -332,14 +332,14 @@ def _fields(step, st):
                            + _computer_words(extra, st, "channels"),
                     asks=["Any other channel to connect?"], why=_step_line("channels", "other channels"))
     if step == "lookback":
-        return dict(q, title="How far back should I look?",
-                    detail="This is fast and fairly cheap. I don't read or process your past messages now: I only catalog the "
-                           "envelopes (who it was from, the subject, the date) so I know where to look later. When something new "
-                           "comes in, I look back through that catalog for the same sender or subject and read just that history "
-                           "for context. This step also builds your voice guide: I read a few of your sent emails to learn how you "
+        return dict(q, title="How much past context should I have?",
+                    detail="This is what gives me context: when something new comes in, I look back through a catalog of your older "
+                           "messages for the same sender or subject and read just that history. Making the catalog is fast and fairly "
+                           "cheap. I don't read or process your past messages now: I only catalog the envelopes (who it was from, the "
+                           "subject, the date) so I know where to look later. This step also builds your voice guide: I read a few of your sent emails to learn how you "
                            "write, so my drafts sound like you. One year is a good default. Until the catalog is built, no new "
                            "messages come in, so the first ones are judged with context from the start.",
-                    asks=["How far back should I catalog?"], why=_step_line("lookback", "how far back"))
+                    asks=["How far back should I catalog for context?"], why=_step_line("lookback", "context from your history"))
     if step == "about":
         a = st.get("about") or {}
         asked = a.get("asked") or []
