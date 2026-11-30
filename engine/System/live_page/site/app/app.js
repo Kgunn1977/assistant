@@ -3222,6 +3222,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     var m = S.mail, bx = $('mail-q');
     if (bx) m.qd = bx.value;
     m.q = String(m.qd || '').trim(); m.deep = !!deep && !!m.q;
+    m.account = ''; m.folder = ''; m.view = m.q ? 'all' : 'inbox'; m.sel = {};     /* a search looks through every mailbox; an empty one goes back to the inboxes */
     return mailLoad(false);
   }
   /* one change to one email: its key and text are exactly what the engine reads */
@@ -3277,10 +3278,8 @@ window.RM_RUN = function (document, localStorage, claude) {
     return (a && a.can) || {};
   }
   function mailTopHtml() {
-    var m = S.mail, acc = m.accounts || [];
+    var m = S.mail;
     return '<div class="mail-top"><div class="mail-bar">' +
-      '<select id="mail-acct" aria-label="Which address"><option value="">All addresses</option>' + acc.map(function (a) { return '<option value="' + h(a.address) + '"' + (a.address === m.account ? ' selected' : '') + '>' + h(a.address) + mailCount('inbox', a.address) + '</option>'; }).join('') + '</select>' +
-      '<select id="mail-view" aria-label="Which mail">' + (m.view === 'folder' ? '<option value="folder" selected>A folder</option>' : '') + MAIL_VIEWS.map(function (v) { return '<option value="' + v[0] + '"' + (v[0] === m.view ? ' selected' : '') + '>' + v[1] + mailCount(v[0]) + '</option>'; }).join('') + '</select>' +
       '<input type="search" id="mail-q" value="' + h(m.qd) + '" placeholder="Search: words, from:, to:, has:attachment, before:, after:, in:" aria-label="Search your mail" autocomplete="off">' +
       '<button class="btn" type="button" data-a="mail-search">Search</button>' +
       (m.q && !m.deep ? '<button class="btn" type="button" data-a="mail-deep">Also search the mail services</button>' : '') +
@@ -3288,13 +3287,7 @@ window.RM_RUN = function (document, localStorage, claude) {
       (m.deep && m.q ? '<div class="wnote">The mail services were searched too.</div>' : '') + mailOutHtml('new') + '</div>';
   }
   /* ---------- the Mail part's folders, selecting several, star, move and snooze ---------- */
-  var MAIL_VIEWS = [['inbox', 'Inbox'], ['unread', 'Unread'], ['starred', 'Starred'], ['snoozed', 'Snoozed'], ['sent', 'Sent'], ['drafts', 'Drafts'], ['junk', 'Junk'], ['all', 'All mail']];
   var MAIL_RANK = {inbox: 0, drafts: 1, sent: 2, archive: 3, spam: 4, trash: 5, outbox: 6};
-  function mailCount(key, acct) {
-    var c = S.mail.counts || {}, n = 0;
-    Object.keys(c).forEach(function (a) { if (acct ? a === acct : !S.mail.account || a === S.mail.account) n += (c[a] && c[a][key]) || 0; });
-    return n ? ' (' + n + ')' : '';
-  }
   /* a snooze time: later today (3 hours on), tomorrow 8 am, next Monday 8 am, or 8 am on a chosen date; '' when it has passed */
   function mailSnoozeAt(kind, dateStr) {
     var d = new Date(), dm = String(dateStr || '').match(/^(\d{4})-(\d\d)-(\d\d)$/);
@@ -3468,7 +3461,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     });
   }
   function mailTreeHtml() {
-    var m = S.mail, accts = mailBoxes().filter(function (a) { return !m.account || a.address === m.account; });
+    var m = S.mail, accts = mailBoxes();
     if (!accts.length) return '';
     var c = m.counts || {}, o = '<nav class="mail-tree" aria-label="Folders">';
     accts.forEach(function (a) {
@@ -3480,8 +3473,7 @@ window.RM_RUN = function (document, localStorage, claude) {
       if (!fs.length) fs = [{id: '', path: 'Inbox', unread: ia}];      /* no folders stored for it yet: its inbox is still one press away */
       o += '<div class="mail-acct' + (shut ? ' shut' : '') + '" data-acct="' + h(a.address) + '"><div class="mail-ah">' +
         '<button class="btn mail-grip' + (MG.kb === a.address ? ' lifted' : '') + '" type="button" data-mgrip="' + h(a.address) + '" aria-pressed="' + (MG.kb === a.address) + '" title="Drag to move" aria-label="Move ' + h(a.address) + ': drag it, or press Space to pick it up, use the Up and Down arrow keys, press Space to put it down"></button>' +
-        '<button class="mail-fold head" type="button" data-a="mail-shut" data-acct="' + h(a.address) + '" aria-expanded="' + !shut + '" title="' + (shut ? 'Show' : 'Hide') + ' the folders of ' + h(a.address) + '">' + h(a.address) + (ia ? ' <b>' + ia + '</b>' : '') + '</button></div>' +
-        (shut ? '' : '<button type="button" class="fold-line in" aria-expanded="true" aria-label="Hide the folders of ' + h(a.address) + '"></button>') + '<ul>';
+        '<button class="mail-fold head" type="button" data-a="mail-shut" data-acct="' + h(a.address) + '" aria-expanded="' + !shut + '" title="' + (shut ? 'Show' : 'Hide') + ' the folders of ' + h(a.address) + '">' + h(a.address) + (ia ? ' <b>' + ia + '</b>' : '') + '</button></div><ul>';
       fs.forEach(function (f) {
         var path = String(f.path), n = f.unread != null ? f.unread : f.stored_unread, on = m.account === a.address && (f.id ? m.view === 'folder' && m.folder === f.id : m.view === 'inbox');
         o += '<li class="mail-d' + Math.min(path.split('/').length - 1, 5) + '"><button class="mail-fold' + (on ? ' on' : '') + '" type="button" data-a="mail-folder" data-acct="' + h(a.address) + '" data-fid="' + h(f.id) + '">' + h(path.split('/').pop()) + (n ? ' <b' + (f.unread != null ? ' title="' + h(mailService(a.address).replace(/^y/, 'Y') + "'s own unread count") + '"' : '') + '>' + n + '</b>' : '') + '</button></li>';
@@ -3845,14 +3837,6 @@ window.RM_RUN = function (document, localStorage, claude) {
     }
     if (a === 'mail-unlabel') { mailPress(id, 'unlabel', b.getAttribute('data-label')); return true; }
     return false;
-  }
-  /* the address and view boxes: choosing one lists again */
-  function mailPick(t) {
-    var m = S.mail;
-    if (t.id === 'mail-acct') { m.account = t.value; if (m.view === 'folder') m.view = 'inbox'; } else m.view = t.value;
-    if (m.view !== 'folder') m.folder = '';
-    m.deep = false; m.sel = {};
-    mailLoad(false);
   }
 
   /* ---- chat look: round avatars, relative times, bundles of messages, date lines ---- */
@@ -7221,7 +7205,6 @@ window.RM_RUN = function (document, localStorage, claude) {
     var fl = e.target.closest('.fold-line');
     if (fl) {
       var fs = fl.parentNode;
-      if (fs.classList.contains('mail-acct')) { mailFoldSet(fs.getAttribute('data-acct'), true); render(); return; }     /* a mailbox's side line shuts its folders */
       if (fs.tagName === 'DETAILS') fs.open = false;
       else if (fs.tagName === 'ARTICLE') { var fo = fs.querySelector(':scope > .opener'); if (fo) flipCard(fo); }
       else { var fn = fs.querySelector(':scope > .sec-h[data-fold]'); if (fn) flipFold(fn.getAttribute('data-fold')); }
@@ -7520,7 +7503,6 @@ window.RM_RUN = function (document, localStorage, claude) {
     var mpc = false; modEach(function (p) { if (!mpc && p.change && p.change(e)) mpc = true; }); if (mpc) return;
     if (e.target.id === 'feed-sort-by') sortSave(e.target.value, kindsGrouped());
     else if (e.target.id === 'f-by') { S.by = e.target.value; keepSet('by', S.by); byKey = ''; render(); }
-    else if (e.target.id === 'mail-acct' || e.target.id === 'mail-view') mailPick(e.target);
     else if (e.target.id === 'mail-openread') { keepSet('mailopenread', e.target.checked ? '1' : '0'); render(); }
     else if (e.target.hasAttribute && e.target.hasAttribute('data-wfile')) {
       var wf = e.target.files && e.target.files[0], wh = e.target.closest('[data-key]'), wk = wh && wh.getAttribute('data-key'), wi = wk && itemOf(wk);

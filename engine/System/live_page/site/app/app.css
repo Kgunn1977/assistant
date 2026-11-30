@@ -596,11 +596,9 @@ html.popout #mail{height:auto;min-height:0;max-height:none;overflow:visible}
 .mail-ah{display:flex;align-items:flex-start;gap:2px}
 .mail-ah .mail-fold.head{flex:1;min-width:0}
 .mail-acct > ul{padding-left:16px}
-.mail-acct.shut > ul,.mail-acct.shut > .fold-line{display:none}
-/* a mailbox folds in the page's own line style (as the sections do): shut, a line under its heading across the column;
-   open, the thin side line down its folders, which shuts it from anywhere along them */
+.mail-acct.shut > ul{display:none}
+/* a mailbox opens and closes by its name; shut, a line under its heading across the column */
 .mail-acct.shut > .mail-ah{border-bottom:2px solid var(--fg-3);padding-bottom:6px}
-.mail-acct > .fold-line.in{top:30px}
 .mail-grip{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;flex:none;width:22px;height:26px;padding:6px 6px;background:radial-gradient(circle,var(--fg-3) 1.5px,transparent 2px) 0 0/6px 6px;background-origin:content-box;background-clip:content-box;border:0}
 .mail-grip[aria-pressed="true"]{background-color:var(--accent-soft);outline:2px solid var(--accent)}
 .mail-acct.lifted{outline:2px solid var(--accent);outline-offset:1px;border-radius:4px}
