@@ -1585,8 +1585,10 @@ def start_hidden(args):
         return True
     except OSError:
         line = subprocess.list2cmdline(args)
-        ps = ("$env:ASSISTANT_LIVE_HOME=" + json.dumps(common.HOME) + "; "
-              "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=" + json.dumps(line) + "}")
+        quote = lambda s: "'" + s.replace("'", "''") + "'"      # PowerShell's literal quotes: spaces, backslashes and " pass as they are
+        ps = ("$env:ASSISTANT_LIVE_HOME=" + quote(common.HOME) + "; "
+              "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=" + quote(line) + "}; "
+              "if ($r.ReturnValue -ne 0) { exit 1 }")
         r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=60)
         return r.returncode == 0

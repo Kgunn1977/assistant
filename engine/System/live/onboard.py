@@ -555,7 +555,7 @@ def _check_now():
         return False
     try:
         import answers
-        return answers.start_hidden([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pass.py")])
+        return answers.start_hidden([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pass.py"), "--alone"])
     except Exception:  # noqa: BLE001  the next timed check starts it
         return False
 

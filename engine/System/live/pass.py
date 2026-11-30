@@ -388,4 +388,11 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--alone" in sys.argv[1:]:       # started by a card press: no one waits to read its error output, so a crash is logged here
+        try:
+            sys.exit(main())
+        except Exception:  # noqa: BLE001
+            common.log_line(os.path.join(common.LOGS, "errors.log"), "a check started by a card press crashed: "
+                            + traceback.format_exc().strip().replace("\n", " | ")[-1500:])
+            raise
     sys.exit(main())
