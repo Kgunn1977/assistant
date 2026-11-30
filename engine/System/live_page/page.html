@@ -2448,10 +2448,10 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     }
     var dl = l.discuss || null, talking = !asking && l.can_discuss && (S.panel[it.key] === 'ls-discuss' || !!(dl && (dl.talk || []).length));
     if (talking) o += lessonTalkHtml(it, l, dl || {});
-    o += '<div class="acts">' + (l.can_correct && !asking ? btnHtml(['ls-correct', 'Correct it', '']) : '') + (l.can_discuss && !asking && !talking ? btnHtml(['ls-discuss', 'Discuss', '']) : '') + btnHtml(['ls-forget', "Don't learn from this", '']) + '</div>';
+    o += '<div class="acts">' + (l.can_confirm && !asking ? btnHtml(['ls-confirm', "That's right", 'primary']) : '') + (l.can_correct && !asking ? btnHtml(['ls-correct', 'Correct it', '']) : '') + (l.can_discuss && !asking && !talking ? btnHtml(['ls-discuss', 'Discuss', '']) : '') + btnHtml(['ls-forget', "Don't learn from this", '']) + '</div>';
     return o + '</div>';
   }
-  var LESSON_WAIT = {discuss: 'Thinking about the wording. Your rule is still in use as it reads.', use_wording: 'Rewording your rule.', keep_wording: 'Leaving your rule as it was.'};
+  var LESSON_WAIT = {discuss: 'Thinking about the wording. Your rule is still in use as it reads.', use_wording: 'Rewording your rule.', keep_wording: 'Leaving your rule as it was.', confirm: 'Checking it against your other rules.'};
   /* Discuss on a rule's note (lesson_rules._discuss): the rule as it reads and is used now, the talk so far, a new wording
      when I offered one (Use this wording rewords the same rule; Keep it as it was changes nothing), and a box for his words. */
   function lessonTalkHtml(it, l, dl) {
@@ -4937,13 +4937,14 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     var o = '<li><span class="t">' + hc(r.rule) + '</span>' +
       '<span class="src">' + (r.retired ? 'Retired. ' : '') + ((r.sources || []).length > 1 ? 'Learned from ' + h(r.sources.join(' and ')) + '. ' : '') + 'Weight ' + h(String(r.weight)) + ': ' + h(r.strength) + '.' +
       (r.last_used ? ' Last used ' + h(fmtD(D(r.last_used))) + '.' : '') + ' ' + h(r.use) + '</span>' +
-      (r.narrower ? '<span class="src">A narrower case of: ' + hc(r.narrower) + '</span>' : '');
+      (r.narrower ? '<span class="src">A narrower case of: ' + hc(r.narrower) + '</span>' : '') +
+      (r.guess ? '<span class="src">My guess, not confirmed: it changes nothing I do until you press That\'s right.</span>' : '');
     if (x && got && got.status !== 'done' && got.status !== 'failed') return o + '<span class="said">Saving</span></li>';
     if (said) o += '<span class="said' + (/^Not done/.test(said) || got.status === 'failed' ? ' bad' : '') + '">' + h(said) + '</span>';
     if (LR.edit === r.id) return o + '<div class="set-line wraps"><textarea class="nm" rows="2" maxlength="300" aria-label="The rule, in your words" data-lrf="1">' + h(LR.text) + '</textarea></div>' +
       '<div class="acts"><button class="btn primary" type="button" data-s="lr-save" data-r="' + h(r.id) + '">Save</button><button class="btn" type="button" data-s="lr-cancel">Cancel</button></div></li>';
     if (LR.del === r.id) return o + '<p class="say">Delete this rule? I stop using it at once.</p><div class="acts"><button class="btn primary" type="button" data-s="lr-del-go" data-r="' + h(r.id) + '">Yes, delete it</button><button class="btn" type="button" data-s="lr-cancel">No</button></div></li>';
-    return o + '<div class="acts"><button class="btn" type="button" data-s="lr-edit" data-r="' + h(r.id) + '" data-t="' + h(r.rule) + '">Edit</button>' +
+    return o + '<div class="acts">' + (r.guess ? '<button class="btn primary" type="button" data-s="lr-confirm" data-r="' + h(r.id) + '">That\'s right</button>' : '') + '<button class="btn" type="button" data-s="lr-edit" data-r="' + h(r.id) + '" data-t="' + h(r.rule) + '">Edit</button>' +
       '<button class="btn" type="button" data-s="lr-del" data-r="' + h(r.id) + '">Delete</button></div></li>';
   }
   function lrBlock() {
@@ -4964,10 +4965,10 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (a === 'lr-edit') { LR.edit = id; LR.del = ''; LR.text = b.getAttribute('data-t') || ''; render(); return; }
     if (a === 'lr-del') { LR.del = id; LR.edit = ''; render(); return; }
     if (a === 'lr-cancel') { LR.edit = ''; LR.del = ''; render(); return; }
-    if (a !== 'lr-save' && a !== 'lr-del-go') return;
-    var op = a === 'lr-save' ? 'edit' : 'delete', body = {op: op, rule: id}, key = 'lesson-rule:' + Date.now();
+    if (a !== 'lr-save' && a !== 'lr-del-go' && a !== 'lr-confirm') return;
+    var op = a === 'lr-save' ? 'edit' : a === 'lr-confirm' ? 'confirm' : 'delete', body = {op: op, rule: id}, key = 'lesson-rule:' + Date.now();
     if (op === 'edit') body.text = String(LR.text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-    if (!chgSend(key, JSON.stringify({lesson_rule: body}), 'Rule book', op === 'edit' ? 'Saving the rule' : 'Deleting the rule')) return;
+    if (!chgSend(key, JSON.stringify({lesson_rule: body}), 'Rule book', op === 'edit' ? 'Saving the rule' : op === 'confirm' ? 'Checking it against your other rules' : 'Deleting the rule')) return;
     LR.did[id] = {op: op, key: key}; LR.edit = ''; LR.del = '';
     render();
   }
@@ -7554,6 +7555,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (a === 'ls-cancel') { delete S.panel[key]; render(); return; }
     if (a === 'ls-send') { lessonSend(it, 'send'); return; }
     if (a === 'ls-forget') { lessonSend(it, 'forget'); return; }
+    if (a === 'ls-confirm') { lessonDiscuss(it, 'confirm'); return; }      /* That's right: the guess becomes a confirmed rule */
     if (a === 'ls-discuss') { S.panel[key] = 'ls-discuss'; delete S.err[key]; render(); var ld0 = $('ld-' + key); if (ld0) ld0.focus(); return; }
     if (a === 'ls-dcancel') { delete S.panel[key]; delete S.err[key]; render(); return; }
     if (a === 'ls-dsend') { lessonDiscuss(it, 'discuss'); return; }

@@ -1266,10 +1266,15 @@ def answer(rec):
     except (ValueError, AttributeError):
         body = {}
     cid, op, words = str(body.get("card") or ""), str(body.get("op") or ""), _one(body.get("words"))[:600]
-    if not re.fullmatch(r"L\d{1,7}", cid) or op not in ("why", "different", "correct", "forget") + DISCUSS_OPS:
+    if not re.fullmatch(r"L\d{1,7}", cid) or op not in ("why", "different", "correct", "forget", "confirm") + DISCUSS_OPS:
         return None, "Not done: I couldn't tell which card this was for."
     if op in DISCUSS_OPS:
         line = _discuss(cid, op, words)
+        _said_in_history(cid, line)
+        return cid, line
+    if op == "confirm":
+        rid = str((_load()["cards"].get(cid) or {}).get("rule") or "")
+        line = confirm(rid)
         _said_in_history(cid, line)
         return cid, line
     with _lock:
@@ -1299,6 +1304,50 @@ def answer(rec):
     line = _reason(cid, words, mode, how) or "Got it. That doesn't change how I handle cards like this."
     _said_in_history(cid, line)     # the caller puts it in the card's history
     return cid, line
+
+
+# --- That's right: a guess confirmed --------------------------------------------------------------------------------------
+CONFIRM_SAYS = ("This is my guess. It changes nothing I do until you press That's right; pressing Done approves nothing.")
+
+
+def confirm(rid):
+    """That's right on a guessed rule (on its card or in the Rule book): judged against every rule on the list first
+    (rule_judge.py), as any new rule is; then a confirmed rule, its answers as they were (no added weight). A duplicate
+    merges into the rule it repeats; a conflict with a rule he approved stays a guess and is said; a failed judging changes
+    nothing. The line he reads."""
+    import rule_judge
+    r = _load()["rules"].get(rid)
+    if not r:
+        return "Not done: that rule is gone already."
+    if not r.get("guess"):
+        return "That rule is already confirmed."
+    j = rule_judge.judge(r.get("rule") or "", source(r), skip=[rid])
+    if j["verdict"] == "failed":
+        return "Not done: I couldn't check this rule against your other rules just now. Press That's right again in a minute."
+    if j["verdict"] == "conflict" and j["kind"] == "approved":
+        return f"Not confirmed: \"{r.get('rule')}\" pulls against your rule \"{j['text']}\". Which should I follow? Correct it, or change your rule in Settings, Automation, Rule book."
+    with _lock:
+        got = _load()
+        r = got["rules"].get(rid)
+        if not r:
+            return "Not done: that rule is gone already."
+        if j["verdict"] == "duplicate" and j["kind"] == "learned" and j["rule"] in got["rules"]:
+            _merge(got, j["rule"], rid, got["rules"][j["rule"]].get("rule"), [])
+            got["rules"][j["rule"]].pop("guess", None)
+            for c in got["cards"].values():
+                if c.get("rule") == rid:
+                    c["rule"] = j["rule"]
+            said = f"Confirmed. It says the same as your rule \"{got['rules'][j['rule']].get('rule')}\", so I joined them."
+        elif j["verdict"] == "duplicate":
+            _drop_rule(got, rid)
+            said = f"Confirmed. It is already your rule: \"{j['text']}\"."
+        else:
+            r.pop("guess", None)
+            r["confirmed"] = _now()
+            said = f"Confirmed. I follow this rule from now on: \"{r.get('rule')}\""
+        _save(got)
+    _log(f"{rid}: That's right ({j['verdict']})")
+    return said
 
 
 # --- Discuss on a rule's note: talking its wording over -----------------------------------------------------------------
@@ -1441,7 +1490,10 @@ def _on_card(c, r, st):
                 " Correct it if I got it wrong."
         else:
             tail = " This is the reason you gave me."
-        return {"state": st, "rule": r.get("rule"), "can_correct": True, "say": f"{lead}: \"{r.get('rule')}\"{tail}"}
+        out = {"state": st, "rule": r.get("rule"), "can_correct": True, "say": f"{lead}: \"{r.get('rule')}\"{tail}"}
+        if r.get("guess"):          # 1.7: a guess acts only after That's right
+            out.update(can_confirm=True, say=out["say"] + " " + CONFIRM_SAYS)
+        return out
     if st == "covered":
         return {"state": st, "can_correct": True, "say": f"That is already your rule: \"{c.get('approved_text')}\""}
     if st == "ask_conflict":
@@ -1477,7 +1529,7 @@ def for_settings():
                      "weight": weight(r), "strength": strength(r), "up": up,
                      "down": down, "last_used": r.get("last_used"), "retired": bool(retired(r)),
                      "use": _use_words(r), "narrower": parent.get("rule") if parent else None,
-                     "made": r.get("made"), "edited": r.get("edited")})
+                     "made": r.get("made"), "edited": r.get("edited"), "guess": bool(r.get("guess"))})
     rows.sort(key=lambda x: (x["retired"], -x["weight"], str(x.get("made") or "")))
     return {"label": "Your rules", "explain": SETTINGS_EXPLAIN, "rules": rows, "count": len(rows)}
 
@@ -1491,6 +1543,8 @@ def act(rec):
         body = {}
     op, text = body.get("op"), _one(body.get("text"))
     ids = [x for x in (s.strip() for s in str(body.get("rule") or "").split(",")) if x]
+    if op == "confirm":         # That's right in the Rule book: the same as on the card
+        return {"ok": True, "items": [], "result": " ".join(confirm(x) for x in ids) or "Not done: that rule is gone already."}
     with _lock:
         got = _load()
         ids = [x for x in ids if x in got["rules"]]
