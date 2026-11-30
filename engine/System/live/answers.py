@@ -1569,6 +1569,11 @@ UNDO_SECONDS = 600
 GO_WORDS = "Approve on the change's card (pressed on the page)"
 
 
+# run by pythonw for the fallback below: argv is the home, then the program and its arguments (0x08000000 no window, -3 nothing)
+HIDDEN_START = ("import os,subprocess,sys; subprocess.Popen(sys.argv[2:], creationflags=0x08000000, stdin=-3, stdout=-3, stderr=-3, "
+                "env=dict(os.environ, ASSISTANT_LIVE_HOME=sys.argv[1]))")
+
+
 def start_hidden(args):
     """Start a program hidden and on its own, so it outlives the listener it may restart: detached, out of the
     listener's job; where Windows will not let it leave that job, through Windows' own process service instead."""
@@ -1579,10 +1584,14 @@ def start_hidden(args):
                          stderr=subprocess.DEVNULL, close_fds=True)
         return True
     except OSError:
-        line = subprocess.list2cmdline(args)
+        # Windows' process service gives what it starts neither this environment nor a hidden window. So it starts pythonw (no
+        # console at all), and that starts the program with the home set and no window, whatever program the caller named.
+        quiet = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        line = subprocess.list2cmdline([quiet if os.path.isfile(quiet) else sys.executable, "-c", HIDDEN_START, common.HOME] + list(args))
         quote = lambda s: "'" + s.replace("'", "''") + "'"      # PowerShell's literal quotes: spaces, backslashes and " pass as they are
-        ps = ("$env:ASSISTANT_LIVE_HOME=" + quote(common.HOME) + "; "
-              "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=" + quote(line) + "}; "
+        ps = ("$s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}; "
+              "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=" + quote(line)
+              + "; CurrentDirectory=" + quote(os.getcwd()) + "; ProcessStartupInformation=[CimInstance]$s}; "
               "if ($r.ReturnValue -ne 0) { exit 1 }")
         r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=60)
