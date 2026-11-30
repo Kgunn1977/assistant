@@ -123,7 +123,7 @@ TT.els = {"sec-mail": {hidden: true}, "mail": {_html: null, innerHTML: "", query
   out.listEscaped = html.indexOf("Pat &lt;b&gt;Lee&lt;/b&gt;") >= 0 && html.indexOf("Lunch &amp; &lt;i&gt;plans&lt;/i&gt;") >= 0 && html.indexOf("<b>Lee") < 0 && html.indexOf("<i>plans") < 0;
   out.clip = html.indexOf("2 attachments") >= 0;
   out.older = html.indexOf('data-a="mail-older"') >= 0;
-  out.filters = ["All addresses", "me@a.example", "me@c.example", "Inbox", "Unread", "All mail", "New email", ">Search<"].every((w) => html.indexOf(w) >= 0);
+  out.filters = ["New email", ">Search<", ">Refresh<"].every((w) => html.indexOf(w) >= 0) && html.indexOf("<select id=\"mail-") < 0;
   L.mailClick("mail-older", btn({}));
   await new Promise((r) => setImmediate(r));
   out.olderUrl = TT.urls[TT.urls.length - 1];
@@ -327,7 +327,7 @@ def main():
     check("a popped-out email shows only the drafts started from it in Ready to send, and none when there are none",
           [o.get("popReady"), o.get("popReadyNone")], [[False, True, False], True])
     check("list text is escaped, never HTML", o["listEscaped"], True)
-    check("a paperclip count, Older, address and view filters, search and New email", (o["clip"], o["older"], o["filters"]), (True, True, True))
+    check("a paperclip count, Older, search, New email and Refresh, with no address or folder drop-down", (o["clip"], o["older"], o["filters"]), (True, True, True))
     check("Older asks for the next page before the last time", o["olderUrl"], "api/mail?view=inbox&account=&q=&limit=50&before=2026-11-17T09%3A00%3A00")
     check("a clicked email shows its sender, subject and first words at once, with Opening, while the thread is still on its way",
           o["peek"], {"sender": True, "subject": True, "first": True, "opening": True, "back": True, "stub": False, "shown": True, "height": "640px", "moved": 0})
