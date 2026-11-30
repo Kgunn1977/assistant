@@ -58,8 +58,13 @@ The card they were typed on:
 Rules {OWNER} already has (do not propose one of these again):
 {RULES_JSON}
 
+First say whether the words ASK for something to be told or shown (a question, however it is worded, with or without a
+question mark: "so which ones did you count", "any chance of seeing those") or GIVE an instruction or a statement. Words that
+only ask are never a rule.
+
 Reply with one JSON object and nothing else:
-{"rule": "the rule in one plain sentence, or empty when the words are not a standing instruction",
+{"asked": true when the words only ask, false when they instruct or state,
+ "rule": "the rule in one plain sentence, or empty when the words are not a standing instruction",
  "way": "show_less when the rule keeps a kind of message off the page, always_show when it always shows a kind, card_rule when it says how cards of a kind are handled or written",
  "say": "one short plain sentence to {OWNER}: what the rule will and will not catch, or why it is not a rule",
  "reason": "one short line on why {OWNER} wants this rule, from their words (empty when it is not a rule)"}
@@ -155,6 +160,10 @@ def may_check(item):
 # a question, or a request to be told something; a standing instruction put politely ("can you always ...?") is not one
 _ASKED = re.compile(r"(?:(?:what|why|how|who|which|where|when)(?:'s| is| are| was| were| do| does| did| can| could| would| will| has| have| many| much)\b"
                     r"|(?:(?:can|could|would|will) you )?(?:please )?(?:show|tell|list|give|remind|explain|read)\b(?!(?: me)? (?:when|if|whenever|as soon|less|more|fewer|only)\b))", re.I)
+# more ways of asking, with no question mark
+_ASKED_TOO = re.compile(r"(?:(?:what|why|how|who|which)(?: [\w']+){1,3}? (?:did|do|does|are|is|was|were|have|has)\b"
+                        r"|(?:is there )?any chance\b|(?:can|could|may) i (?:see|get|have)\b|i(?:'d| would) (?:like|love) to (?:see|know)\b)", re.I)
+_LEAD = re.compile(r"(?:(?:so|and|ok|okay|well|hey|wait|but|also|um)\b[ ,]*)+", re.I)
 _STANDING = re.compile(r"\b(always|never|from now|going forward|every time|each time|whenever|in (?:the )?future|stop)\b", re.I)
 _POLITE = re.compile(r"(?:can|could|would|will) you\b|please\b|why not\b|why don'?t\b", re.I)
 
@@ -167,7 +176,8 @@ def question(words):
         standing = bool(_STANDING.search(p))
         if p.endswith("?"):
             return not (standing and _POLITE.match(p))
-        return bool(_ASKED.match(p)) and not standing
+        p = p[_LEAD.match(p).end():] if _LEAD.match(p) else p
+        return bool(_ASKED.match(p) or _ASKED_TOO.match(p) or re.search(r",\s*(?:can|could|may) i (?:see|get)\b", p, re.I)) and not standing
     return bool(parts) and all(asks(p) for p in parts)
 
 
@@ -184,13 +194,15 @@ def check(item, words, talk=None, offered=None):
             + "\n".join(f"- {t.get('who')}: {t.get('text')}" for t in turns[-8:]) + "\n")
     if offered and not turns:       # the card's own answer offered a rule from these words: they are standing; write it
         told = ("\nTheir assistant, answering these words on the card, offered to save a standing rule from them:\n\""
-                + " ".join(str(offered).split())[:600] + "\"\nSo the words ARE a standing instruction: write that rule.\n")
+                + " ".join(str(offered).split())[:600] + "\"\nSo unless they only ask something, the words ARE a standing instruction: write that rule.\n")
     prompt = _fill(CHECK, {"OWNER": common.owner(), "WORDS": " ".join(str(words).split())[:1500], "TALK": told,
                            "CARD_JSON": json.dumps(facts, indent=1, default=str),
                            "RULES_JSON": json.dumps([r["text"] for r in filters.rules(only_on=True)], indent=1)})
     reply, why, secs = _claude(prompt)
     out = _json(reply) if reply is not None else None
     text = " ".join(str((out or {}).get("rule") or "").split())
+    if out and str(out.get("asked")).lower() == "true":     # the same run says he asked something: nothing to offer
+        text = ""
     ok = bool(out) and filters.RULE_MIN <= len(text) <= filters.RULE_MAX
     _log("rule check", out is not None, secs, why or ("" if out is not None else "the reply held no JSON"))
     if not ok:
