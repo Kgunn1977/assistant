@@ -2,6 +2,11 @@
 
 One plain line per change a person would notice, newest version first. The update card and the update walk-through read this file (CHANGES.json holds the same lines). Add a new version's lines at the top when its number is raised.
 
+## 0.1.22
+- Older email fills in one week at a time in every mailbox together, back to your date, in the background until done; it does not hold up a check.
+- A home set up before there were history dates gets them at its first check after the update, so its older email fills in.
+- Reload all email history no longer lets old mail be judged or made into cards.
+
 ## 0.1.21
 - One Rule book (Settings, Automation) holds every rule, grouped by message source; your old rule files are kept under dated names. Every new rule is checked against all the others; a clash becomes a question. A guessed rule does nothing until you press "That's right"; rules already learned keep working. A guessed reason reads "My guess:". The log of your past answers is now called "Decision log".
 - Lesson steps no longer run out of time; lesson saves no longer fail.

@@ -23,7 +23,7 @@ Then whole emails back to the catalog's start fill the Email section, a portion 
     search(from_key=, words=, most=, since=)   envelopes, newest first
     full_text(env_id)       the message's text, fetched once when a look-back needs it
     mark_history()          messages from before the history cutoffs are marked as history; safe to call any time
-    backfill(end)           until time end, store whole older emails (the connection's fetch); no AI; goes on next time
+    backfill(end)           store whole older emails, a week at a time in every mailbox (run by fill.py); no AI
 """
 import datetime as dt
 import json
@@ -251,7 +251,7 @@ def mark_history():
     """Mark every stored message from before the cutoffs as history: judged already, so no AI reads it as news and no card
     comes of it. Returns nothing; a home with no cutoffs is left alone."""
     cut = _cutoffs()
-    if not cut:
+    if not cut or state().get("history_added_later"):   # dates added to a running home: only newly stored mail is marked
         return
     db.execute("INSERT INTO answered (domain, key, verdict, source, answered_at)"
                " SELECT 'judged', 'msg:' || m.id, ?, 'setup: from before it started, kept for context', ? FROM messages m"
@@ -260,67 +260,127 @@ def mark_history():
                (HISTORY, common.now(), cut[0], cut[1]))
 
 
-def backfill(end):
-    """Store whole emails back to the catalog's start, newest first, until time `end`, through each mail connection's own
-    fetch. What is done is kept on the envelope, so it stops between portions and goes on at the next check, after a restart
-    too. No AI run. Returns a plain line, or "" when there is nothing to do."""
-    cut = _cutoffs()
-    if not built() or not cut:
-        return ""
+def add_cutoffs():
+    """A home whose catalog was built before there were history dates gets them now: its email date is the oldest place any
+    mailbox has been read to, so nothing already read changes and there is no gap before it. Nothing stored is re-marked."""
+    st = state()
+    if not built() or st.get("history_before"):
+        return
     import connections
-    from connections import _store as mail_store
-    ensure()
-    db.execute("ALTER TABLE envelopes ADD COLUMN IF NOT EXISTS filled_at TIMESTAMP")
-    since = dt.datetime.combine(dt.date.fromisoformat(state()["since"]), dt.time())
-    done, trouble = 0, []
+    places = [db.watermark(f"email:{str(c.get('address') or '').lower()}") or db.watermark(f"email:{c.get('address')}")
+              for c in connections.listed("email") if c.get("address")]
+    places = [p for p in places if p]
+    cut = min(places) if places else common.now() - dt.timedelta(days=NEWS_DAYS)
+    st["history_before"] = {"email": cut.isoformat(timespec="seconds"), "other": "1970-01-01T00:00:00"}
+    st["history_added_later"] = True
+    _save(st)
+
+
+def _fill_boxes():
+    import connections
+    out = []
     for c in connections.listed("email"):
         try:
             mod = connections.module(c["type"])
         except KeyError:
             continue
-        address = str(c.get("address") or "")
-        if not address or not hasattr(mod, "fetch"):
-            continue
-        while time.time() < end:
-            rows = db.query("SELECT id, provider_id FROM envelopes WHERE kind = 'email' AND account = ? AND filled_at IS NULL"
-                            " AND ts >= ? AND ts < ? ORDER BY ts DESC LIMIT ?", (address.lower(), since, cut[0], BACKFILL_BATCH))
-            if not rows:
+        if c.get("address") and hasattr(mod, "fetch"):
+            out.append((c, mod, str(c["address"]).lower()))
+    return out
+
+
+def _unfilled(address, low, high, most):
+    return db.query("SELECT id, provider_id, ts FROM envelopes WHERE kind = 'email' AND account = ? AND filled_at IS NULL"
+                    " AND ts >= ? AND ts < ? ORDER BY ts DESC LIMIT ?", (address, low, high, most))
+
+
+def _email_gone(error):
+    """True when the service says that one email is no longer there. Anything else (a fault here, the database, the
+    network) is never a reason to pass an email over."""
+    return getattr(error, "status", None) in (404, 410)
+
+
+def _answers(mod, conn):
+    try:
+        mod.check(conn)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _fill_span():
+    """(the catalog's start, the history date) when this home can fill, else None; the column it needs is there."""
+    add_cutoffs()
+    cut = _cutoffs()
+    if not built() or not cut:
+        return None
+    ensure()
+    db.execute("ALTER TABLE envelopes ADD COLUMN IF NOT EXISTS filled_at TIMESTAMP")
+    return dt.datetime.combine(dt.date.fromisoformat(state()["since"]), dt.time()), cut[0]
+
+
+def fill_waiting():
+    """True when older email is still to be stored."""
+    span = _fill_span()
+    return bool(span) and any(_unfilled(a, span[0], span[1], 1) for _c, _m, a in _fill_boxes())
+
+
+def backfill(end, go_on=lambda: True):
+    """Store whole emails back to the catalog's start, one week at a time, newest week first: every mailbox gets that week,
+    taking turns in small portions, before any goes further back. Runs until time `end`, until done, or until go_on() says
+    no. What is done is kept on the envelope, so it goes on where it stopped. No AI run. A mailbox that cannot be read three
+    times running is left for the next run, so it never holds the others; when it answers and says those emails are gone, they are
+    passed over and named in fill.log. Returns a plain line, or "" when there is nothing to do."""
+    span = _fill_span()
+    if not span:
+        return ""
+    since, top = span
+    from connections import _store as mail_store
+    done, strikes, trouble, week = 0, {}, [], dt.timedelta(days=7)
+    while time.time() < end and go_on():
+        boxes = [b for b in _fill_boxes() if strikes.get(b[2], 0) < 3]
+        newest = [r[0][2] for r in (_unfilled(a, since, top, 1) for _c, _m, a in boxes) if r]
+        if not newest:
+            break
+        high = top - week * ((top - max(newest) - dt.timedelta(microseconds=1)) // week)
+        low = max(since, high - week)
+        for c, mod, address in boxes:
+            if time.time() >= end or not go_on():
                 break
-            held = mail_store.held_ids(address)
-            want = [pid for _i, pid in rows if pid not in held]
-            mark = db.watermark(f"email:{address.lower()}") or db.watermark(f"email:{address}")
+            rows = _unfilled(address, low, high, BACKFILL_BATCH)
+            if not rows:
+                continue
+            held = mail_store.held_ids(str(c["address"]))
+            want = [pid for _i, pid, _ts in rows if pid not in held]
+            failed, why, gone = [], "", True
             try:
                 if want:
                     mod.fetch(c, want)
                     done += len(want)
-                failed = set()
-            except Exception as e:  # noqa: BLE001  one by one: a single bad email never holds up the rest
-                failed = set()
+            except Exception:  # noqa: BLE001  one by one: a single bad email never holds up the rest
                 for pid in want:
-                    if time.time() >= end:
-                        failed.add(pid)
-                        continue
                     try:
                         mod.fetch(c, [pid])
                         done += 1
                         time.sleep(BACKFILL_GAP)
-                    except Exception:  # noqa: BLE001
-                        failed.add(pid)
-                if len(failed) == len(want):       # the account itself cannot be read now: tried again next check
-                    import keys
-                    trouble.append(f"{_label(c)}: {keys.scrub(f'{type(e).__name__}: {e}')[:200]}")
-                    break
-            finally:
-                time.sleep(BACKFILL_GAP)
-                mark_history()
-                time.sleep(BACKFILL_GAP)
-                if mark:            # storing older mail never moves the account's place back
-                    for name in {f"email:{address}", f"email:{address.lower()}"}:
-                        if db.watermark(name) is not None:
-                            db.set_watermark(name, max(mark, db.watermark(name)))
-            ids = [i for i, pid in rows if pid not in failed or time.time() < end]
-            if ids:
-                db.execute(f"UPDATE envelopes SET filled_at = ? WHERE id IN ({','.join('?' * len(ids))})", (common.now(), *ids))
+                    except Exception as e:  # noqa: BLE001
+                        failed.append(pid)
+                        why = f"{type(e).__name__}: {e}"
+                        gone = gone and _email_gone(e)
+            if want and len(failed) == len(want):       # all failed: the account, or these emails themselves
+                strikes[address] = strikes.get(address, 0) + 1
+                if strikes[address] < 3 or not (gone and _answers(mod, c)):
+                    if strikes[address] == 3:           # the account cannot be read now: tried again next run
+                        import keys
+                        trouble.append(f"{_label(c)}: {keys.scrub(why)[:200]}")
+                    time.sleep(BACKFILL_PAUSE)
+                    continue
+            strikes.pop(address, None)
+            if failed:
+                common.log_line(os.path.join(common.LOGS, "fill.log"),
+                                f"{address}: {len(failed)} email(s) could not be read and were passed over: {', '.join(failed)}")
+            ids = [i for i, _pid, _ts in rows]
+            db.execute(f"UPDATE envelopes SET filled_at = ? WHERE id IN ({','.join('?' * len(ids))})", (common.now(), *ids))
             time.sleep(BACKFILL_PAUSE)     # whoever waits to write goes now
     said = ([f"{done} older email(s) added to Email"] if done else []) + [f"PROBLEM {t}" for t in trouble]
     return "history fill: " + "; ".join(said) if said else ""

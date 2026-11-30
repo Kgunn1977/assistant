@@ -149,6 +149,8 @@ class MailWriter:
                 " WHERE account=? AND provider_id IS NOT NULL", [self.account, self.account]).fetchall()}
             people = dict(con.execute("SELECT key, person_id FROM contacts").fetchall())
             written = 0
+            import catalog
+            cut = catalog._cutoffs()        # a new home: mail received before this is history from the moment it is stored
             for r in self.rows:
                 if r["provider_id"] in existing_ids:
                     self.skipped_id += 1
@@ -199,6 +201,7 @@ class MailWriter:
                     written += 1
                     continue
                 fk = f"email:{r['from_addr']}" if r["from_addr"] else None
+                con.execute("BEGIN")        # an older email and its history mark land together, even if this program is ended
                 mid = con.execute(
                     "INSERT INTO messages (channel, account, provider_id, thread_id,"
                     " folder, ts, direction, from_key, to_keys, person_id, subject, body,"
@@ -207,6 +210,11 @@ class MailWriter:
                     (self.account, r["provider_id"], r["thread_id"], r["folder"],
                      r["ts"], r["direction"], fk, r["to_addrs"], people.get(fk),
                      r["subject"], r["body"], r["fp"], dt.datetime.now())).fetchone()[0]
+                if cut and r["ts"] < cut[0]:        # ts is when the service received it, never the sender's Date header
+                    con.execute("INSERT INTO answered (domain, key, verdict, source, answered_at) VALUES ('judged', ?, ?,"
+                                " 'setup: from before it started, kept for context', ?) ON CONFLICT (domain, key) DO NOTHING",
+                                [f"msg:{mid}", catalog.HISTORY, dt.datetime.now()])
+                con.execute("COMMIT")
                 existing_ids.add(r["provider_id"])
                 if r["state"]:
                     put_state(con, mid, self.account, r["provider_id"], r["state"], r["state"].get("folders"))
@@ -243,7 +251,7 @@ class MailWriter:
                 written += 1
         finally:
             con.close()
-        if not self.dry_run:
+        if not self.dry_run and not (cut and max(r["ts"] for r in self.rows) < cut[0]):     # older mail never moves the place
             # the mark moves to the newest email FETCHED (not only stored), so a duplicate never holds it back; the callers fetch
             # oldest first and stop at the cap, so everything not fetched is newer than the mark and comes next pass
             db.set_watermark(f"email:{self.account}", max(r["ts"] for r in self.rows))
