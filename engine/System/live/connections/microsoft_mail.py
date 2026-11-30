@@ -462,7 +462,7 @@ def envelopes(conn, since, cursor, end):
     token = _token(conn)
     rows = []
     url = cursor or (f"{GRAPH}/me/messages?$select={ENVELOPE_SELECT}&$top=500"
-                     f"&$filter=receivedDateTime ge {since.isoformat()}T00:00:00Z")
+                     f"&$filter=receivedDateTime ge {since.isoformat()}T00:00:00Z").replace(" ", "%20")
     while url and time.time() < end:
         got = _get(url, token)
         for m in got.get("value", []):
