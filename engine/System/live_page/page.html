@@ -232,6 +232,10 @@ table.lines .part{white-space:nowrap}
 .came{font-size:.8rem;font-weight:600;color:var(--warn);background:var(--warn-soft);border-radius:3px;padding:2px 8px;overflow-wrap:anywhere;justify-self:start}
 .answered-line .said{color:var(--fg-2);overflow-wrap:anywhere}
 .answered-line .rec-note{color:var(--fg-3);font-size:.82rem}
+.busy{margin:0 0 12px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:.9rem}
+.busy .busy-n{margin:0 0 4px;color:var(--fg-2)}
+.busy .busy-row{display:flex;gap:4px 10px;flex-wrap:wrap;align-items:baseline;padding:2px 0}
+.busy .busy-w{color:var(--fg-3)}
 .rec-note .working{color:var(--warn);font-weight:600}
 .rec-note .outcome{color:var(--fg);font-weight:500}
 .rec-note .outcome.bad{color:var(--crit)}
@@ -1685,6 +1689,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
         <div class="sec-h" data-fold="feed" role="button" tabindex="0" aria-expanded="true"><h2 id="fd-h">Cards</h2><span class="n" id="n-feed"></span></div>
         <div class="feed-top"><div class="feed-bar" id="feed-bar" role="toolbar" aria-label="Which cards to show"></div><div class="feed-sort" id="feed-sort"></div></div>
         <div id="feed-pop"></div>
+        <div class="busy" id="feed-busy" aria-live="polite" hidden></div>
         <div class="none" id="feed-none" hidden></div>
         <div class="feed" id="feed">
       <section aria-labelledby="dec-h" id="sec-decide">
@@ -2629,6 +2634,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     var when = a.at ? ' ' + fmtDT(D(a.at)) : '', st = a.status || '', note;
     if (a.action === 'applied') note = 'I have it.' + h(when);
     else if (st === 'working') note = '<b class="working">Working on it</b>';
+    else if (st === 'queued') note = 'Waiting its turn';
     else if (st === 'done') note = '<b class="outcome' + (notSent(a) ? ' bad' : '') + '">' + hc(a.outcome || 'Done') + '</b>';
     else if (st === 'failed') note = '<b class="outcome bad">' + hc(a.outcome || 'I couldn\'t act on this yet.') + '</b>';
     else if (isSend(a)) note = S.listening === false ? 'This page can\'t reach your computer, so this email won\'t go out. Press Send again when it\'s back.' : 'Waiting for your computer to send it.';
@@ -6592,6 +6598,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     setHtml($('waiting'), by.waiting.length ? listHtml(by.waiting.map(function (it) { return [it, 'someday']; }), 'waiting') : '');
     $('n-waiting').textContent = by.waiting.length ? String(by.waiting.length) : '';
 
+    renderBusy(all);
     var hf = handledHtml(by);
     setHtml($('handled'), hf || '<div class="none">' + (emptyWord || (m ? 'Nothing is done yet.' : 'What you answered and what is done will show here.')) + '</div>');
     $('n-handled').textContent = !m ? '' : shut('handled') ? howMany(by.answered.length + by.closed.length + by.done.length) : String(by.answered.length);
@@ -6601,6 +6608,19 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     rmSync();
     acting = null;
     if (actId) { var el = $(actId); if (el && el !== document.activeElement) { el.focus(); if (selS != null) { try { el.setSelectionRange(selS, selE); } catch (e) {} } } }
+  }
+  /* Answers on cards being acted on now: at most five run at once on the computer, the rest wait their turn. Each one is
+     named here, at the top of Cards, whatever group the card itself sits in. */
+  function renderBusy(all) {
+    var run = [], wait = [];
+    all.forEach(function (it) { var a = S.ans[it.key]; if (a && a.status === 'working') run.push(it); else if (a && a.status === 'queued') wait.push(it); });
+    var box = $('feed-busy');
+    if (!box) return;
+    box.hidden = !(run.length + wait.length);
+    function row(it, w) { return '<div class="busy-row"><span>' + h(headerOf(it)) + '</span>' + (w ? '<span class="busy-w">Waiting its turn</span>' : '<b class="working">Working on it</b>') + '</div>'; }
+    setHtml(box, box.hidden ? '' : '<p class="busy-n">' + run.length + (run.length === 1 ? ' card' : ' cards') + ' being worked on' +
+      (wait.length ? ', ' + wait.length + ' waiting ' + (wait.length === 1 ? 'its' : 'their') + ' turn' : '') + '</p>' +
+      run.map(function (it) { return row(it, false); }).join('') + wait.map(function (it) { return row(it, true); }).join(''));
   }
   function renderToday() {
     var m = S.meta, days = m && m.today && m.today.days, o = '';

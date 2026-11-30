@@ -230,6 +230,10 @@ table.lines .part{white-space:nowrap}
 .came{font-size:.8rem;font-weight:600;color:var(--warn);background:var(--warn-soft);border-radius:3px;padding:2px 8px;overflow-wrap:anywhere;justify-self:start}
 .answered-line .said{color:var(--fg-2);overflow-wrap:anywhere}
 .answered-line .rec-note{color:var(--fg-3);font-size:.82rem}
+.busy{margin:0 0 12px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:.9rem}
+.busy .busy-n{margin:0 0 4px;color:var(--fg-2)}
+.busy .busy-row{display:flex;gap:4px 10px;flex-wrap:wrap;align-items:baseline;padding:2px 0}
+.busy .busy-w{color:var(--fg-3)}
 .rec-note .working{color:var(--warn);font-weight:600}
 .rec-note .outcome{color:var(--fg);font-weight:500}
 .rec-note .outcome.bad{color:var(--crit)}

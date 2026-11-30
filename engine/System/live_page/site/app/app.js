@@ -2386,6 +2386,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     var when = a.at ? ' ' + fmtDT(D(a.at)) : '', st = a.status || '', note;
     if (a.action === 'applied') note = 'I have it.' + h(when);
     else if (st === 'working') note = '<b class="working">Working on it</b>';
+    else if (st === 'queued') note = 'Waiting its turn';
     else if (st === 'done') note = '<b class="outcome' + (notSent(a) ? ' bad' : '') + '">' + hc(a.outcome || 'Done') + '</b>';
     else if (st === 'failed') note = '<b class="outcome bad">' + hc(a.outcome || 'I couldn\'t act on this yet.') + '</b>';
     else if (isSend(a)) note = S.listening === false ? 'This page can\'t reach your computer, so this email won\'t go out. Press Send again when it\'s back.' : 'Waiting for your computer to send it.';
@@ -6349,6 +6350,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     setHtml($('waiting'), by.waiting.length ? listHtml(by.waiting.map(function (it) { return [it, 'someday']; }), 'waiting') : '');
     $('n-waiting').textContent = by.waiting.length ? String(by.waiting.length) : '';
 
+    renderBusy(all);
     var hf = handledHtml(by);
     setHtml($('handled'), hf || '<div class="none">' + (emptyWord || (m ? 'Nothing is done yet.' : 'What you answered and what is done will show here.')) + '</div>');
     $('n-handled').textContent = !m ? '' : shut('handled') ? howMany(by.answered.length + by.closed.length + by.done.length) : String(by.answered.length);
@@ -6358,6 +6360,19 @@ window.RM_RUN = function (document, localStorage, claude) {
     rmSync();
     acting = null;
     if (actId) { var el = $(actId); if (el && el !== document.activeElement) { el.focus(); if (selS != null) { try { el.setSelectionRange(selS, selE); } catch (e) {} } } }
+  }
+  /* Answers on cards being acted on now: at most five run at once on the computer, the rest wait their turn. Each one is
+     named here, at the top of Cards, whatever group the card itself sits in. */
+  function renderBusy(all) {
+    var run = [], wait = [];
+    all.forEach(function (it) { var a = S.ans[it.key]; if (a && a.status === 'working') run.push(it); else if (a && a.status === 'queued') wait.push(it); });
+    var box = $('feed-busy');
+    if (!box) return;
+    box.hidden = !(run.length + wait.length);
+    function row(it, w) { return '<div class="busy-row"><span>' + h(headerOf(it)) + '</span>' + (w ? '<span class="busy-w">Waiting its turn</span>' : '<b class="working">Working on it</b>') + '</div>'; }
+    setHtml(box, box.hidden ? '' : '<p class="busy-n">' + run.length + (run.length === 1 ? ' card' : ' cards') + ' being worked on' +
+      (wait.length ? ', ' + wait.length + ' waiting ' + (wait.length === 1 ? 'its' : 'their') + ' turn' : '') + '</p>' +
+      run.map(function (it) { return row(it, false); }).join('') + wait.map(function (it) { return row(it, true); }).join(''));
   }
   function renderToday() {
     var m = S.meta, days = m && m.today && m.today.days, o = '';
