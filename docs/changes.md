@@ -2,6 +2,13 @@
 
 One plain line per change a person would notice, newest version first. The update card and the update walk-through read this file (CHANGES.json holds the same lines). Add a new version's lines at the top when its number is raised.
 
+## 0.1.21
+- One Rule book (Settings, Automation) holds every rule, grouped by message source; your old rule files are kept under dated names. Every new rule is checked against all the others; a clash becomes a question. A guessed rule does nothing until you press "That's right"; rules already learned keep working. A guessed reason reads "My guess:". The log of your past answers is now called "Decision log".
+- Lesson steps no longer run out of time; lesson saves no longer fail.
+- Answered cards run side by side, five at most; the page shows what is running and queued; a failed one is retried once, then comes back to you. Errors from a card press are logged; a failed restart is no longer reported as success; Microsoft mail cataloguing fixed.
+- Setup cards show what is connected, with their buttons on the card; the interview shows a countdown; the calendar card asks which calendars show under Today; only the past week of email is judged and older mail fills Email in the background; "learning levels" are now "autonomy levels".
+- Email: mailboxes open and close by name, the two drop-downs are gone; the chat box searches all your mail; attachments stay with drafts; questions on a card are answered, not turned into rules.
+
 ## 0.1.20
 - Starts fresh: setup is nine cards on your page, from welcome to your autonomy levels, and asks how far back to read (one year unless you choose)
 - One voice: every card, reply and draft is written to the same approved writing guide
