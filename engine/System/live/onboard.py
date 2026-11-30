@@ -17,7 +17,8 @@ then never again (tips()).
     mark_due() / first_run()        a brand-new home's cards are due (make_home) / begun by themselves when the page starts
                                     being served or a check runs, so no chat session is needed to make them appear
     active() / holding()            setup still under way / new messages held until the catalog is built
-    pass_step(pass_id)              the pass's part: connect cards tick themselves off, the progress card, the noticed cards
+    pass_step(pass_id)              the pass's part: connect cards brought up to date (texts ticks itself off), the progress
+                                    card, the noticed cards
     is_setup(item) / handle(rec)    a press or typed words on a setup card
     choices(item)                   the card's buttons (items.lift)
     noticed_card(say, rule, way)    one "here's what I noticed" card (also from the look-back, lookback.py)
@@ -45,6 +46,7 @@ DEFAULT_SPAN = "One year (recommended)"
 START, SKIP, NEXT, NONE_NOW, GOT_IT, IM_DONE = "Start", "Skip for now", "Next", "None for now", "Got it", "I'm done"
 YES, NOT_QUITE, SKIP_THIS = "Yes, that's right", "Not quite", "Skip this one"
 TEXTS_SIGN_IN = "Sign in to Google Messages"
+SHOW, UNSHOW = "Show ", "Stop showing "      # one button per calendar read: whether it shows under Today
 AREA = "System"
 NOTICED_MOST = 5                # noticed cards made from the catalog at setup
 VOICE_SENT_MOST = 25            # sent emails whose text is read to learn the writing voice
@@ -210,6 +212,54 @@ def _so_far_connected(kind=None):
     return f"Connected so far: {', '.join(out)}." if out else "Nothing connected yet."
 
 
+def _read_calendars():
+    """Keep the names of every calendar read, so the card can list them. The last list stays when one cannot be read now."""
+    if not _connected("calendar"):
+        return
+    try:
+        import setup_steps
+        names = [" ".join(str(n).split()) for n, _own in setup_steps.calendar_choices()]
+    except Exception as e:  # noqa: BLE001  tried again at the next check
+        common.log_line(os.path.join(common.LOGS, "errors.log"), f"setup: the calendar list was not read: {type(e).__name__}")
+        return
+    st = state()
+    if st.get("calendars") != names:
+        st["calendars"] = names
+        _save(st)
+
+
+def _today_calendars():
+    return [str(c) for c in common.personal().get("today_calendars") or []]
+
+
+def _calendar_words(st):
+    if not _connected("calendar"):
+        return ""
+    names = st.get("calendars") or []
+    if not names:
+        return " I haven't read your list of calendars yet; I try again at the next check."
+    shown = [n for n in names if n in _today_calendars()]
+    return (f" Calendars I read: {', '.join(names)}. Which should show under Today? Press each one you want, then {NEXT}. "
+            f"Showing under Today now: {', '.join(shown) or 'none'}.")
+
+
+def _pick_calendar(text):
+    """A "Show X" or "Stop showing X" press: what to say, or None when the words name no calendar read."""
+    names = state().get("calendars") or []
+    name = next((n for n in names if text in (SHOW + n, UNSHOW + n)), None)
+    if name is None:
+        return None
+    import items
+    import setup_steps
+    shown = [c for c in _today_calendars() if c != name] + ([name] if text == SHOW + name else [])
+    setup_steps.show_calendars(shown)
+    try:
+        items.write_today()
+    except Exception:  # noqa: BLE001  the next check writes Today
+        pass
+    return f"{name} {'now shows' if name in shown else 'no longer shows'} under Today."
+
+
 def _texts_proof():
     """What shows the texts link works: since when, and how many texts are in."""
     proof = []
@@ -251,9 +301,9 @@ def _fields(step, st):
     if step == "calendar":
         return dict(q, title="Connect your calendar",
                     detail="With your calendar I can see what's coming, spot clashes and answer invitations when you say so. "
-                           "This card ticks itself off once it's connected. " + _so_far_connected("calendar")
-                           + _computer_words(_types("calendar"), st, "calendar"),
-                    asks=["Which calendar should I connect?"], why=_step_line("calendar", "your calendar"))
+                           + _so_far_connected("calendar") + _calendar_words(st) + _computer_words(_types("calendar"), st, "calendar"),
+                    asks=["Which calendars should show under Today?" if _connected("calendar") else "Which calendar should I connect?"],
+                    why=_step_line("calendar", "your calendar"))
     if step == "channels":
         extra = _types(add_ons=True)
         return dict(q, title="What other channels do you want to connect?",
@@ -334,7 +384,9 @@ def choices(item):
     if step == "texts":
         return [TEXTS_SIGN_IN, SKIP]
     if step == "calendar":
-        return _connect_buttons(_types("calendar")) + [SKIP]
+        have = _connected("calendar")
+        picks = [(UNSHOW if n in _today_calendars() else SHOW) + n for n in st.get("calendars") or []] if have else []
+        return picks + _connect_buttons(_types("calendar")) + [NEXT if have else SKIP]
     if step == "channels":
         return (_connect_buttons(_types(add_ons=True)) + [OPEN_SETTINGS]
                 + [NEXT if _add_on_connected() else NONE_NOW])
@@ -357,6 +409,8 @@ def choices(item):
 # --- making cards ----------------------------------------------------------------------------------------------------
 def _make(step, pass_id="setup"):
     import items
+    if step == "calendar":
+        _read_calendars()
     st = state()
     iid, _how = items.upsert(_key(step), pass_id, **_fields(step, st))
     st.setdefault("cards", {})[step] = iid
@@ -445,6 +499,8 @@ def refresh(step, pass_id="setup"):
     """The step's open card says what stands now (what is connected so far). Returns its id, or None."""
     import db
     import items
+    if step == "calendar" and state().get("step") == step:
+        _read_calendars()
     st = state()
     iid = (st.get("cards") or {}).get(step)
     if not iid or st.get("step") != step:
@@ -457,7 +513,7 @@ def refresh(step, pass_id="setup"):
 
 # --- the pass's part ---------------------------------------------------------------------------------------------------
 def pass_step(pass_id):
-    """Connect cards tick themselves off, the progress card follows the catalog, the levels card follows the noticed cards.
+    """Connect cards say what is connected (the texts card ticks itself off), the progress card follows the catalog, the levels card follows the noticed cards.
     Returns a plain line, or "" when setup is not under way."""
     if not active():
         return ""
@@ -466,7 +522,7 @@ def pass_step(pass_id):
     step = st.get("step")
     iid = (st.get("cards") or {}).get(step)
     said = ""
-    if step in ("email", "channels") and iid:
+    if step in ("email", "calendar", "channels") and iid:
         refresh(step, pass_id)          # an account connected meanwhile
     elif step == "texts" and iid and _texts_connected():
         proof = _texts_proof()
@@ -474,11 +530,6 @@ def pass_step(pass_id):
         _close(iid, step, proof, "", common.now(), pass_id, status="Connected")
         _advance(step, pass_id)
         said = "texts connected"
-    elif step == "calendar" and iid and _connected("calendar"):
-        refresh(step, pass_id)
-        _close(iid, step, "Connected: " + ", ".join(_connected("calendar")) + ".", "", common.now(), pass_id, status="Connected")
-        _advance(step, pass_id)
-        said = "calendar connected"
     elif step == "progress" and iid:
         import catalog
         f = _fields("progress", st)
@@ -573,9 +624,17 @@ def _act(step, item, text, when):
         kind = {"email": "email", "calendar": "calendar"}.get(step)
         offered = _types(kind) if kind else _types(add_ons=True)
         pick = next(((t, n) for t, n, _k in offered if text.lower() == f"connect {n}".lower()), None)
+        if step == "calendar":
+            said = _pick_calendar(text)
+            if said:
+                f = _fields(step, state())
+                _note(iid, said, when, detail=f["detail"], asks=json.dumps(f["asks"]))
+                return said, None
         if pick:
             _failed(step, None)
             said = _connect(pick[0], pick[1])
+            if step == "calendar":
+                _read_calendars()
             f = _fields(step, state())      # an account already connected shows at once
             _note(iid, said, when, detail=f["detail"], asks=json.dumps(f["asks"]))
             return said, None
