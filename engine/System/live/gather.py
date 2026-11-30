@@ -179,8 +179,9 @@ def texted_images_waiting():
 
 # --- the pass --------------------------------------------------------------------
 def _catalog_only(pass_id, t0):
-    """While the setup's envelope catalog is built (onboard.holding), nothing new is pulled in from any account: this pass
-    builds the next portion of the catalog instead (catalog.py), so the first messages are judged with context."""
+    """While the setup's envelope catalog is built (onboard.holding), no new mail, text or add-on message is pulled in: this
+    pass builds the next portion of the catalog instead (catalog.py), so the first messages are judged with context. The
+    calendar is not held back: it is read as at every check, so events show meanwhile."""
     import catalog
     limits.step("history catalog")
     problems, sources = [], {}
@@ -192,6 +193,13 @@ def _catalog_only(pass_id, t0):
     else:
         sources["catalog"] = {"status": "skipped", "detail": "new messages wait until setup has chosen how far back to look",
                               "at": common.now()}
+    for name, timeout in sources_on():
+        if name != "calendar":
+            continue
+        ok, tail = run_script(READ, "--kind", name, run_id=pass_id, timeout=timeout)
+        sources[name] = {"status": "ok" if ok else "failed", "detail": tail, "at": common.now()}
+        if not ok:
+            problems.append(f"{name} could not be read: {tail[:200]}")
     return {"pass_id": pass_id, "secs": round(time.time() - t0, 1), "new_messages": [], "new_in": 0, "by_channel": {},
             "new_attachments": 0, "pages_waiting": 0, "texted_images_waiting": 0, "unjudged": unjudged(), "sources": sources,
             "follow": {}, "timing": {"catalog": round(time.time() - t0, 1)}, "problems": problems, "holding": True}

@@ -7,7 +7,8 @@ year: it only catalogs envelopes, catalog.py); the open-ended "about you" interv
 done; a progress card while the catalog builds; "here's what I noticed" cards (the writing voice included), whose yes makes
 a first rule; and a closing card on autonomy levels. One card at a time: the next is made when one is answered.
 
-No new message is pulled in until the catalog is built (holding(): gather.py, textlink.py and mail.py ask it). Everything
+No new message is pulled in until the catalog is built (holding(): gather.py, textlink.py and mail.py ask it); the
+calendar is read all the same. Everything
 here runs inside the existing pass and the page's own answer handling: nothing runs on a timer of its own.
 
 Tips: a one-line tip the first time each thing appears on a real card (a card and its pick, Hidden, Snooze, "My guess"),
