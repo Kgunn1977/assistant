@@ -2802,9 +2802,27 @@ window.RM_RUN = function (document, localStorage, claude) {
       if (t.checked) d.attach.push(n);
     }
     S.drafts['w:' + k] = d;
+    if (t.hasAttribute('data-wa')) wSaveFiles(k, it);
     if (f === 'to' || f === 'cc') { var box = $((f === 'to' ? 'wst-' : 'wsc-') + k); if (box) box.innerHTML = wSuggestHtml(k, f); }
     var note = $('wn-' + k);
     if (note) { var r = wRoom(k, it); note.textContent = r.text; note.className = 'wnote' + (r.over ? ' over' : ''); }
+  }
+  /* The files of a draft that is on file are saved with it on the computer, not only in this browser (one save after another). */
+  var wSaving = Promise.resolve();
+  function wSaveFiles(k, it) {
+    if (!rdIs(it)) return;                                   /* a reply on a card not yet kept: its files go with keep_draft */
+    wSaving = wSaving.then(function () {
+      var d = wDraft(k, it), body = JSON.stringify({card: it.id, files: wFilesOf(d, it), attach: wPayload(k, it).attach});
+      var send = function (tries) {
+        return mailCsrf().then(function (tok) {
+          return fetch('api/mail/draft_files', {method: 'POST', credentials: 'same-origin', headers: {'X-Brief-Csrf': tok}, body: body});
+        }).then(function (r) { return r.status === 404 ? {ok: true} : r.json(); }).then(function (j) {
+          if (j && j.busy && tries) return new Promise(function (done) { setTimeout(done, MAIL_RETRY_MS); }).then(function () { return send(tries - 1); });
+          if (!j || !j.ok) throw new Error((j && j.error) || '');
+        });
+      };
+      return send(5).catch(function (e) { S.wup[k] = {busy: false, err: (e && e.message) || 'The files could not be saved with the draft. Check the connection and add them again.'}; acting = k; render(); });
+    });
   }
   /* Adding a file from this computer: sent to the page's own server, which keeps it until the email goes. */
   var MAIL_CSRF = '';
@@ -2820,7 +2838,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     return mailCsrf().then(function (tok) {
       return fetch('api/mail/upload', {method: 'POST', credentials: 'same-origin', headers: {'X-Brief-Csrf': tok, 'X-File-Name': encodeURIComponent(file.name)}, body: file});
     }).then(function (r) { return r.json(); }).then(function (j) {
-      if (j && j.ok && j.file) { wAddFiles(k, it, [j.file]); keepDrafts(); S.wup[k] = {busy: false, err: ''}; }
+      if (j && j.ok && j.file) { wAddFiles(k, it, [j.file]); keepDrafts(); S.wup[k] = {busy: false, err: ''}; wSaveFiles(k, it); }
       else S.wup[k] = {busy: false, err: (j && j.error) || 'That file could not be added.'};
       acting = k; render(); return true;
     }, function () { S.wup[k] = {busy: false, err: 'That file could not be sent. Check the connection and try again.'}; acting = k; render(); return false; });
@@ -2860,8 +2878,8 @@ window.RM_RUN = function (document, localStorage, claude) {
   /* the writer's own buttons; false when the press is not one of these */
   function wClick(a, b, key, it) {
     var d;
-    if (a === 'w-remove') { if (wRemoveFile(key, it, +b.getAttribute('data-i'))) { keepDrafts(); render(); } return true; }
-    if (a === 'w-addorig') { var so = wSource(it); if (so) { wAddFiles(key, it, so.files || []); keepDrafts(); render(); } return true; }
+    if (a === 'w-remove') { if (wRemoveFile(key, it, +b.getAttribute('data-i'))) { keepDrafts(); wSaveFiles(key, it); render(); } return true; }
+    if (a === 'w-addorig') { var so = wSource(it); if (so) { wAddFiles(key, it, so.files || []); keepDrafts(); wSaveFiles(key, it); render(); } return true; }
     if (a === 'w-userecips') {
       var dr = it.draft || {}; d = wDraft(key, it);
       d.to = (dr.to || []).join(', '); d.cc = (dr.cc || []).join(', '); d.bcc = (dr.bcc || []).join(', ');
@@ -2874,7 +2892,7 @@ window.RM_RUN = function (document, localStorage, claude) {
       var wp = S.wo[key] || {}, ch = [];
       ((wp.pick && wp.pick.files) || []).forEach(function (f, i) { if (wp.ticks && wp.ticks[i]) ch.push(f); });
       if (!ch.length) { wp.err = 'Tick a file first.'; render(); return true; }
-      wAddFiles(key, it, ch); keepDrafts(); S.wo[key] = {q: wp.q || ''}; render(); return true;
+      wAddFiles(key, it, ch); keepDrafts(); wSaveFiles(key, it); S.wo[key] = {q: wp.q || ''}; render(); return true;
     }
     return false;
   }
@@ -2949,10 +2967,10 @@ window.RM_RUN = function (document, localStorage, claude) {
   function rdKeep(it) {
     var k = it.key, d = S.drafts['w:' + k], open = S.panel[k] === 'write' || S.panel[k] === 'review';
     if (!open || !d || rdIs(it) || it === COMPOSE || !String(d.body || '').trim() || !sendCfg()) return;
-    var pp = wPayload(k, it), sig = JSON.stringify([pp.account, pp.to, pp.cc, pp.subject, pp.body]);
+    var pp = wPayload(k, it), sig = JSON.stringify([pp.account, pp.to, pp.cc, pp.subject, pp.body, pp.attach]);
     if (S.kept[k] === sig) return;                                          /* the same words are already kept */
     S.kept[k] = sig;
-    chgSend('ready-keep:' + it.id + ':' + Date.now(), JSON.stringify({keep_draft: {account: pp.account, to: pp.to, cc: pp.cc, subject: pp.subject, body: pp.body}}), 'Keep reply', 'Kept in Drafts, in Email');
+    chgSend('ready-keep:' + it.id + ':' + Date.now(), JSON.stringify({keep_draft: {account: pp.account, to: pp.to, cc: pp.cc, subject: pp.subject, body: pp.body, files: pp.files, attach: pp.attach}}), 'Keep reply', 'Kept in Drafts, in Email');
   }
   function rdCardHtml(it) {
     var k = it.key, kk = h(k), a = S.ans[k], sent = rdSent(a), grpBusy = rdAllBusy(rdBatch(it)), busy = (isSend(a) && !sent && a.status !== 'failed') || (grpBusy && !sent), off = sendOff();

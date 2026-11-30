@@ -226,8 +226,35 @@ def _with_base(d):
     return d
 
 
+def _files(got):
+    """The files a page may put on a draft: ones the computer already holds, named by ref (an upload or an email's own file).
+    Never a place on disk."""
+    return [{"name": str(f.get("name") or "file")[:200], "ref": str(f["ref"]), "size": f.get("size")}
+            for f in got or [] if isinstance(f, dict) and re.fullmatch(r"(att:[0-9]+|msg:[0-9]+:.+|up:[0-9a-f]{24})", str(f.get("ref") or ""))]
+
+
+def _names(got):
+    return [str(n)[:200] for n in got or [] if isinstance(n, str) and n]
+
+
+def set_files(card_id, files, attach):
+    """The writer added or took off a file on a draft that is on file: saved on the draft here, on this computer, at once. "base"
+    stays, so words he has typed and not yet sent are kept. {"ok"} or {"ok": False, "error"}."""
+    import answers
+    import items
+    got = items.rows("id = ? AND starts_with(source_key, ?)", (str(card_id), KEY))
+    d = got[0].get("draft") if got else None
+    if not isinstance(d, dict):
+        return {"ok": False, "error": "That draft is not on your page any more, so the file was not saved with it."}
+    items.update(got[0]["id"], "page", draft=dict(d, files=_files(files), attach=_names(attach)))
+    item = items.card_for(got[0]["id"], wait=True)
+    if item:
+        answers._patch_snapshot([item])
+    return {"ok": True}
+
+
 def keep(rec):
-    """A reply the owner started on a card and left unsent: {"keep_draft": {"account", "to", "cc", "subject", "body"}} on key
+    """A reply the owner started on a card and left unsent: {"keep_draft": {"account", "to", "cc", "subject", "body", "files", "attach"}} on key
     ready-keep:<card id>:<ms>. It goes to Ready to send as his own draft (one per card: the latest words replace the last)."""
     import re
     m = re.match(r"^ready-keep:(L\d+):\d+$", str(rec.get("id") or ""))
@@ -253,7 +280,7 @@ def keep(rec):
                           title=" ".join(str(d.get("subject") or "").split())[:300] or "(no subject)", detail=why, asks=["Send it?"], why=why,
                           draft=_with_base({"account": str(d.get("account") or ""), "to": to, "cc": cc,
                                             "subject": " ".join(str(d.get("subject") or "").split())[:300], "body": str(d.get("body") or ""),
-                                            "attach": [], "type": "new", "files": []}),
+                                            "attach": _names(d.get("attach")), "type": "new", "files": _files(d.get("files"))}),
                           source_who=common.owner(), source_when=when, source_ref="Your own reply, kept",
                           extra={"ready": {"batch": f"reply-{m.group(1)}", "why": why, "about": m.group(1), "own": True}})
     import answers

@@ -1008,6 +1008,18 @@ class Door(BaseHTTPRequestHandler):
                     return self._json(200, {"ok": True, "file": mail.upload(unquote(self.headers.get("X-File-Name") or "file"), raw)})
                 except ValueError as e:
                     return self._json(200, {"ok": False, "error": str(e)})
+            if route == "api/mail/draft_files" and method == "POST":      # the writer's files, saved with the draft (ready.py)
+                if not self._same_origin() or not hmac.compare_digest(s["csrf"], self.headers.get("X-Brief-Csrf") or ""):
+                    return self._json(403, {"error": "refused"})
+                try:
+                    got = json.loads(self._body(UPLOAD_BODY) or b"")
+                    import ready
+                    return self._json(200, ready.set_files(got["card"], got["files"], got["attach"]))
+                except (ValueError, KeyError, TypeError):
+                    return self._json(400, {"error": "bad files"})
+                except Exception as e:  # noqa: BLE001  the database held by a check: the page asks again
+                    common.log_line(os.path.join(common.LOGS, "errors.log"), f"draft files: {type(e).__name__}: {e}")
+                    return self._json(200, {"ok": False, "busy": True})
             if route.startswith("api/mail/compose/") or route == "api/mail/suggest":
                 return self._compose(route, method, q, s)
         except mail.Busy:
