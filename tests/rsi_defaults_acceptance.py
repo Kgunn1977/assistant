@@ -147,7 +147,7 @@ WANT = {
         True, ["Junk rules.md", "Reading messages.md"], CORE_IDS],
     "c. the program's copy is unchanged": True,
     "d. start fresh moves only the home's own rule stores": [
-        "Resources/Rules/Junk rules.md", "Resources/Rules/Reading messages.md", "personal/filter_rules.json"],
+        "Resources/Rules/Junk rules.md", "Resources/Rules/Reading messages.md", "personal/rules.json"],
     "d. ... and the core rules are untouched and still read": [[], [], CORE_IDS, True, CORE_IDS],
     "d. the program folder under test is unchanged": True,
     "e. a home made before keeps its saved settings byte for byte": [["balanced", "never", "only_failed"], True],
@@ -210,8 +210,9 @@ def main():
         home = os.path.join(tmp, "Live")
         senders = [ln for ln in open(os.path.join(home, "Resources", "Data", "Junk senders.md"), encoding="utf-8").read().split("\n")
                    if ln.startswith("- [")]
-        fr_path = os.path.join(home, "personal", "filter_rules.json")
-        fr = json.load(open(fr_path, encoding="utf-8")).get("rules", []) if os.path.exists(fr_path) else []
+        fr_path = os.path.join(home, "personal", "rules.json")
+        fr = [r for r in (json.load(open(fr_path, encoding="utf-8")).get("rules") or {}).values()
+              if r.get("kind") == "approved"] if os.path.exists(fr_path) else []
         rec = json.load(open(os.path.join(home, "personal", "setup.json"), encoding="utf-8"))
         got["b. ... and no junk line, show-less rule or junk answer was written"] = [
             senders, fr, [k for k in list(rec.get("answers", {})) + list(rec.get("skipped", [])) if k.startswith("junk")]]

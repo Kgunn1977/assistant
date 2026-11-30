@@ -54,7 +54,9 @@ source, so the same lesson on a text card makes a separate text rule. A rule mad
 
 The plain log of presses (rule_book.jsonl) is kept only as the record rules are checked against; this file is the learning.
 
-    STORE                         <home>\personal\lesson_rules.json: {"seq", "rules": {id: rule}, "cards": {card id: lesson}}
+    STORE                         the one list of rules (rule_store.py), whose learned rules and cards' lessons this file
+                                  keeps: {"seq", "rules": {id: rule}, "cards": {card id: lesson}} as _load() gives them. A
+                                  rule made here is a guess ("guess": true) and is not used until he confirms it.
     weight(rule), use(rule)       the rule's weight; "recommend", "offer" or "none"
     counts(rule), strength(rule)  (up, down); "4 up, 1 down"
     for_thinking(), may_apply()   the rules the thinking step is given, and which could apply to one matter
@@ -75,7 +77,9 @@ import uuid
 
 import common
 
-STORE = os.path.join(common.PERSONAL, "lesson_rules.json")
+import rule_store  # noqa: E402
+
+STORE = rule_store.STORE
 WORTH = {"typed": 3.0, "corrected": 3.0, "press": 2.0, "took_recommendation": 1.0}
 RECENT, RECENT_FLOOR = 0.1, 0.5         # each older event counts 0.1 less than the one after it, never under half
 NEW_RULE_MOST = 1.0                     # a rule made from one answer weighs at most this: offered, not recommended
@@ -94,7 +98,7 @@ SOURCE_BOOKS = {"email": "Email", "text": "Texts"}      # a source's name in Set
 CARD_PRESS = "card"    # his Card press on a message of any channel I made no card for (mail_card.py): this kind of message gets a card
 CARD_DID = ("Pressed Card on this {WHAT}: {OWNER} made a card for a {WHAT} I had kept off the page (I made no card for "
             "it), so this kind of {WHAT} should get a card")
-_lock = common.FileLock(STORE)     # the store's load and save, one at a time across every program and thread
+_lock = rule_store.lock     # the list's load and save, one at a time across every program and thread
 
 
 def _now():
@@ -114,16 +118,21 @@ def _err(text):
 
 
 def _load():
-    got = common.read_json(STORE, {}) or {}
-    got = got if isinstance(got, dict) else {}
-    got.setdefault("seq", 0)
-    got["rules"] = got.get("rules") if isinstance(got.get("rules"), dict) else {}
+    """The learned rules of the one list, with the cards' lessons and the event counter."""
+    got = rule_store.read()
+    got["rules"] = {k: r for k, r in got["rules"].items() if isinstance(r, dict) and r.get("kind") == "learned"}
     got["cards"] = got.get("cards") if isinstance(got.get("cards"), dict) else {}
     return got
 
 
 def _save(got):
-    common.write_json(STORE, got)
+    """The learned rules, cards and counter written back into the one list; its approved rules and the rest as on file."""
+    with _lock:
+        disk = rule_store.read()
+        keep = {k: r for k, r in disk["rules"].items() if isinstance(r, dict) and r.get("kind") != "learned"}
+        keep.update({k: dict(r, kind="learned") for k, r in got["rules"].items()})
+        disk.update(rules=keep, cards=got.get("cards") or {}, seq=int(got.get("seq") or 0))
+        rule_store.write(disk)
 
 
 def _one(text):
@@ -148,7 +157,7 @@ def retired(rule):
 
 def use(rule):
     w = weight(rule)
-    if retired(rule):
+    if retired(rule) or (rule or {}).get("guess"):     # a guess is not used until he confirms it
         return "none"
     return "recommend" if w >= RECOMMEND_AT else "offer" if w > 0 else "none"
 
@@ -235,7 +244,7 @@ def _drop_rule(got, rid):
 def _same_text(got, text, src=None):
     t = re.sub(r"[^a-z0-9 ]", "", _one(text).lower())
     return next((k for k, r in got["rules"].items()
-                 if not retired(r) and (src is None or source(r) == source_word(src))
+                 if not retired(r) and (src is None or covers(r, src))
                  and re.sub(r"[^a-z0-9 ]", "", _one(r.get("rule")).lower()) == t), None)
 
 
@@ -255,7 +264,7 @@ def _new_rule(got, text, words, section, card, narrower_than=None, source=SOURCE
     rid = "r" + uuid.uuid4().hex[:8]
     got["rules"][rid] = {"id": rid, "rule": _one(text)[:RULE_MAX], "words": _words(words), "section": section,
                          "narrower_than": narrower_than if narrower_than in got["rules"] else None,
-                         "made": _now(), "made_from": card, "events": [], "source": source_word(source)}
+                         "made": _now(), "made_from": card, "events": [], "source": source_word(source), "guess": True}
     return rid
 
 
@@ -266,6 +275,11 @@ def source_word(raw):
     if c in ("", "mail", "email", "e-mail", "gmail", "imap"):
         return SOURCE_DEFAULT
     return "text" if c in TEXT_KINDS else c[:30]
+
+
+def covers(rule, src):
+    """Is the rule for this source: its own, or every source."""
+    return source(rule) in (source_word(src), rule_store.ALL)
 
 
 def source(rule):
@@ -309,7 +323,7 @@ def for_thinking(src=None):
     out = []
     for r in got["rules"].values():
         u = use(r)
-        if u == "none" or (src is not None and source(r) != source_word(src)):
+        if u == "none" or (src is not None and not covers(r, src)):
             continue
         out.append({"id": r["id"], "rule": r.get("rule"), "weight": weight(r), "use": u,
                     "narrower_than": r.get("narrower_than"), "source": source(r)})
@@ -330,7 +344,7 @@ def may_apply(text, section=None, rules=None, src=None):
     out = []
     for rid in ids:
         r = got.get(rid) or {}
-        if src is not None and source(r) != source_word(src):
+        if src is not None and not covers(r, src):
             continue
         if (section and r.get("section") == section) or any(f" {w} " in low for w in r.get("words") or []):
             out.append(rid)
@@ -482,7 +496,7 @@ def after_answer(before, press_name, choice="-", words="", pick=None, took=False
         src = source_of(before)       # each source keeps its own rules: a rule of another source is never moved here
         with _lock:
             got = _load()
-            used = [u for u in _used_of(before) if u.get("rule") in got["rules"] and source(got["rules"][u["rule"]]) == src]
+            used = [u for u in _used_of(before) if u.get("rule") in got["rules"] and covers(got["rules"][u["rule"]], src)]
             hit = [u for u in used if u["rule"] in got["rules"] and _matches(u, did)]
             if hit and did.get("do") != "words":
                 for u in hit:
@@ -760,7 +774,7 @@ def _ask(c, his_words="", mode="", parent=None, note="", past=None):
     """The reason step's AI run. Returns (the reply as a dict or None, why not)."""
     got = _load()
     src = source_word(c.get("source"))
-    rules = sorted((r for r in got["rules"].values() if not retired(r) and source(r) == src),
+    rules = sorted((r for r in got["rules"].values() if not retired(r) and covers(r, src)),
                    key=lambda r: (r.get("section") != c.get("section"), -weight(r)))[:THINK_MOST]
     slots = {
         "OWNER": common.owner(),
@@ -847,7 +861,7 @@ def _fix_note(text, avoid):
 def _good(out, got, src=None):
     """The reply, checked: (kind, rule id or None, text or None, other rule id or None). kind: same, against, refine, merge,
     new, remove, ask, none. Only rules in use can be changed."""
-    live = {k for k, r in got["rules"].items() if not retired(r) and (src is None or source(r) == source_word(src))}
+    live = {k for k, r in got["rules"].items() if not retired(r) and (src is None or covers(r, src))}
     kind = OPS.get(str(out.get("op") or "").upper())
     rid = out.get("rule") if out.get("rule") in live else None
     text = _one(out.get("text"))

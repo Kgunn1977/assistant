@@ -111,8 +111,9 @@ def _stamp():
 
 
 def _live_file():
-    got = common.read_json(filters.RULES_FILE, {}) or {}
-    return got if isinstance(got, dict) else {}
+    """His approved rules as a rules file holds them ({"rules", "next"}), from the one list of rules (rule_store.py)."""
+    import rule_store
+    return {"rules": filters.rules(), "next": rule_store.read().get("next") or 1}
 
 
 def _base(rules):

@@ -51,8 +51,8 @@ items.ensure()
 db.execute(answers.DDL)
 for stmt in jc.COVERAGE_COLUMNS:
     db.execute(stmt)
-common.write_json(filters.RULES_FILE, {"rules": [{"id": 3, "text": "Hide mail from the paint shop", "way": "show_less", "on": True,
-                                                  "made": "2026-11-20", "from": "made up"}], "next": 4})
+filters._write_rules([{"id": 3, "text": "Hide mail from the paint shop", "way": "show_less", "on": True,
+                                                  "made": "2026-11-20", "from": "made up"}])
 now = dt.datetime.now()
 # id, from, subject, verdict, source, covered, leaned_on
 msgs = [(41, "email:ship@store.example.test", "Your parcel moved", "noise", "a routine shipping notice", False, "nothing on parcels"),

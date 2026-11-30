@@ -89,7 +89,7 @@ put("personal/connections.json", json.dumps({"apps": {}, "connections": [
     {"id": "c3", "type": "board", "kind": "board", "label": "Team"},
     {"id": "c4", "type": "google_calendar", "kind": "calendar", "address": "pat@example.com", "label": "pat@example.com"},
     {"id": "c5", "type": "phone_texts", "kind": "sms", "label": "Phone texts", "folder": texts_dir}]}))
-KEEP = {"personal/filter_rules.json": '{"rules": ["mine"]}', "personal/voice.json": '{"style": "short"}',
+KEEP = {"personal/rules.json": '{"rules": ["mine"]}', "personal/voice.json": '{"style": "short"}',
         "personal/keys.dat": "locked", "mods/demo/mod.json": '{"name": "demo"}', "Resources/Rules/Junk rules.md": "- spam",
         "chat.json": "[]"}
 for rel, text in KEEP.items():

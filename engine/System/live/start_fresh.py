@@ -15,8 +15,9 @@ or update calls it, and a press that reached no listener is refused, not done la
 - a file that also holds other things (personal.json, settings.json, the rules documents) is rewritten in place without
   his entries only.
 
-- his learned lesson rules (lesson_rules.json: every rule with its weight and its up and down counts, and the cards'
-  lessons) are put aside whole; the live store is left empty but for its event counter, so the order of his answers goes on.
+- his rules (rules.json, the one list: every rule he approved, every rule learned with its weight and its up and down
+  counts, and the cards' lessons) are put aside whole; the live list is left empty but for its event counter and next
+  rule number, so the order of his answers goes on.
 
 Core rules are part of the program (its core_rules folder), never in a home, so nothing here reaches them. Core is decided
 by what a rule is about, not by its number (the owner's words: "Core rules are mostly the rules i make regarding how the
@@ -56,7 +57,7 @@ DOCS = (("Resources", "Rules", "Junk rules.md"), ("Resources", "Data", "Junk sen
         ("Resources", "Rules", "Writing the briefing.md"), ("Resources", "Rules", "Your briefing answers.md"))
 # The documents of his rules about how the system works: core rules, kept by Start fresh.
 SYSTEM_DOCS = (("Resources", "Rules", "System.md"), ("Resources", "Rules", "Repair.md"))
-LESSONS = ("personal", "lesson_rules.json")     # the rules learned from his answers (lesson_rules.py)
+LESSONS = ("personal", "rules.json")     # the one list of rules, approved and learned, and the cards' lessons (rule_store.py)
 DRAFTS = ("Resources", "Rules", "Draft")
 ENTRY = re.compile(r"^- \[(\d+)\] ")
 SAID = "  You said: "
@@ -217,10 +218,10 @@ def _lessons(run):
     got = _read_json(p)
     if not got or not (got.get("rules") or got.get("cards")):
         return
-    run.aside.append({"kind": "lessons", "store": "the rules I learned from your answers", "rel": list(LESSONS),
+    run.aside.append({"kind": "lessons", "store": "your rules, approved and learned", "rel": list(LESSONS),
                       "entries": {"rules": got.get("rules") or {}, "cards": got.get("cards") or {}, "seq": got.get("seq") or 0}})
-    _write_json(p, {"seq": got.get("seq") or 0, "rules": {}, "cards": {}})
-    run.moved.append({"store": "the rules I learned from your answers", "file": run._rel(p), "what": "his entries put aside"})
+    _write_json(p, dict(got, rules={}, cards={}, asks=[]))         # its event counter and next rule number go on
+    run.moved.append({"store": "your rules, approved and learned", "file": run._rel(p), "what": "his entries put aside"})
 
 
 def _save_aside(home, aside):

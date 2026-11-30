@@ -2,8 +2,8 @@ r"""What reaches the owner: their filter settings, their own rules in plain sent
 machinery itself makes before anything is read by Claude.
 
 ITEMS.md ("Design round 2") is the contract. Everything here is general: no sender, word or kind of
-mail is written in; the owner's choices live in their personal folder (settings.json "filter", and
-filter_rules.json for the rules). An absent setting is its default.
+mail is written in; the owner's choices live in their personal folder (settings.json "filter"; his rules are the approved
+rules of the one list of rules, rule_store.py). An absent setting is its default.
 
     get()                 the settings in force, defaults filled in
     rules()               the owner's rules: [{"id", "text", "way", "on", "made", "from", "reason"}]; "reason" (why the rule
@@ -16,8 +16,9 @@ import os
 import re
 
 import common
+import rule_store
 
-RULES_FILE = os.path.join(common.PERSONAL, "filter_rules.json")
+RULES_FILE = rule_store.STORE
 # id: (allowed values, the first is the default)
 CHOICES = {
     "strict": ("balanced", "show_more", "needs_me"),
@@ -56,25 +57,36 @@ def get():
 
 
 # --- the owner's rules ----------------------------------------------------------------------------
+APPROVED_KEYS = ("id", "text", "way", "on", "made", "from", "reason", "merged")
+
+
+def _approved(got):
+    return [{k: r[k] for k in APPROVED_KEYS if k in r} for r in got["rules"].values()
+            if isinstance(r, dict) and r.get("kind") == "approved" and r.get("text") and r.get("way") in WAYS]
+
+
 def rules(only_on=False):
-    got = common.read_json(RULES_FILE, {}) or {}
-    out = [r for r in got.get("rules") or [] if isinstance(r, dict) and r.get("text") and r.get("way") in WAYS]
+    out = _approved(rule_store.read())
     return [r for r in out if r.get("on", True)] if only_on else out
 
 
 def _write_rules(rows):
-    got = common.read_json(RULES_FILE, {}) or {}
-    got["rules"] = rows
-    got["next"] = max([int(got.get("next") or 1)] + [int(r["id"]) + 1 for r in rows])
-    common.write_json(RULES_FILE, got)
+    """His rules, as the approved rules of the one list; its learned rules and the rest as on file."""
+    with rule_store.lock:
+        got = rule_store.read()
+        keep = {str(r["id"]): dict(r, kind="approved", source=rule_store.ALL) for r in rows}
+        keep.update({k: r for k, r in got["rules"].items() if isinstance(r, dict) and r.get("kind") != "approved"})
+        got["rules"] = keep
+        got["next"] = max([int(got.get("next") or 1)] + [int(r["id"]) + 1 for r in rows])
+        rule_store.write(got)
 
 
 def next_rule_id():
-    got = common.read_json(RULES_FILE, {}) or {}
-    n = max([int(got.get("next") or 1)] + [int(r["id"]) + 1 for r in rules()])
-    got.setdefault("rules", rules())
-    got["next"] = n + 1
-    common.write_json(RULES_FILE, got)
+    with rule_store.lock:
+        got = rule_store.read()
+        n = max([int(got.get("next") or 1)] + [int(r["id"]) + 1 for r in _approved(got)])
+        got["next"] = n + 1
+        rule_store.write(got)
     return n
 
 
@@ -84,6 +96,11 @@ def _reason(text):
 
 def add_rule(text, way, source="", rid=None, reason=""):
     """One more rule, switched on, with why it exists when that is known. Returns it."""
+    with rule_store.lock:
+        return _add_rule(text, way, source, rid, reason)
+
+
+def _add_rule(text, way, source, rid, reason):
     rows = rules()
     rule = {"id": rid or next_rule_id(), "text": " ".join(str(text).split())[:RULE_MAX], "way": way, "on": True,
             "made": common.now().isoformat(timespec="seconds"), "from": " ".join(str(source or "").split())[:120]}
@@ -150,6 +167,11 @@ def save_rules(clean, seen=None):
     """Write a checked rules list: an entry keeps when it was made and what it came from, a new one starts now,
     one left out is gone. When the page says which rules it had seen, a rule it never saw (approved from a card
     meanwhile) is kept. Returns the pairs that contradict."""
+    with rule_store.lock:
+        return _save_rules(clean, seen)
+
+
+def _save_rules(clean, seen):
     old = {r["id"]: r for r in rules()}
     sent = {r["id"] for r in clean if r["id"] is not None}
     rows = [r for i, r in old.items() if seen is not None and i not in seen and i not in sent]
@@ -158,6 +180,8 @@ def save_rules(clean, seen=None):
         row = {"id": r["id"] if was else next_rule_id(), "text": r["text"], "way": r["way"], "on": r["on"],
                "made": (was or {}).get("made") or common.now().isoformat(timespec="seconds"),
                "from": (was or {}).get("from") or "You wrote it in Settings"}
+        if (was or {}).get("merged"):
+            row["merged"] = was["merged"]
         reason = _reason(r["reason"] if "reason" in r else (was or {}).get("reason"))      # a Save that sent none keeps it
         if reason:
             row["reason"] = reason

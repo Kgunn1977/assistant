@@ -93,7 +93,7 @@ ERASE = (
 )
 # What stays, named from the code (paths relative to the home).
 KEPT = (
-    ("personal/filter_rules.json", "your rules"),
+    ("personal/rules.json", "your rules, approved and learned, in one list, and what each card taught"),
     ("personal/personal.json", "who you are, ignored and priority senders, your own domains, which sources are read"),
     ("personal/settings.json", "your settings, mods' settings included"),
     ("personal/voice.json", "your learned writing style"),

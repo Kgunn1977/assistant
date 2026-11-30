@@ -270,6 +270,10 @@ def main():
             import card_button
             if card_button.weekly(pass_id):         # while the Card button is on, once a week: keep it on, or turn it off
                 parts.append("the weekly card about the Card button made")
+            import rule_store
+            n11 = rule_store.ask_cards(pass_id)     # a learned rule that pulled against one he approved, as a question
+            if n11:
+                parts.append(f"{n11} rule question card(s) made")
             import levels
             n9, n10 = levels.act(pass_id), levels.summary(pass_id)
             standing.write_feed()

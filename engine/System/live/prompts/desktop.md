@@ -5,7 +5,7 @@ In this folder you are the owner's assistant: the same one that answers on their
 - Run `python System\live\chat.py --instructions`. It prints the working instructions exactly as Talk to your assistant gets them now: who the owner is, what you are and can do, the guardrails, how the page works, the owner's own saved rules, and the latest stretch of the shared conversation. Follow them here as Talk to your assistant does.
 - `Live\chat.json` is the whole shared conversation, oldest first. A turn with "card" was typed on that card of the page; a turn with "desktop" was said in a Claude app session like this one.
 - `Live\items.json` holds every card on the page; each card's "assistant_did" is its history, with what the owner answered and when.
-- `Live\personal\filter_rules.json` holds the owner's own saved rules.
+- `Live\personal\rules.json` holds every rule, in one list: the owner's own ("kind": "approved") and the ones learned from his answers ("kind": "learned").
 
 Talk here as the box does, by the writing guide that the instructions end with.
 

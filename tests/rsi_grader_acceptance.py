@@ -67,8 +67,8 @@ for key, at in (("L1", dt.datetime(2026, 11, 22, 8, 0)), ("msg:22", dt.datetime(
 con.close()
 common.write_json(common.ITEMS_JSON, {"items": [{"id": "L1", "title": "Pick a shed day"}]})
 items.upsert("task:personal::shed-day", "made-up-pass", title="Pick a shed day", kind="task", area="Personal", state="question")
-common.write_json(filters.RULES_FILE, {"rules": [{"id": 3, "text": "Hide mail from the paint shop", "way": "show_less",
-                                                  "on": True, "made": "2026-11-20", "from": "made up"}], "next": 4})
+filters._write_rules([{"id": 3, "text": "Hide mail from the paint shop", "way": "show_less",
+                                                  "on": True, "made": "2026-11-20", "from": "made up"}])
 common.write_json(os.path.join(common.HOME, "held.json"), {"days": [{"rows": [{"key": "held-25", "who": "Shop"}]}]})
 os.makedirs(os.path.join(common.paths.STATE, "items"), exist_ok=True)
 common.write_json(os.path.join(common.paths.STATE, "items", "personal-shed-day.json"), {"item_key": "personal::shed-day"})

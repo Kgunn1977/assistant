@@ -148,7 +148,7 @@ out["6. reject: the draft kept as rejected with its reason"] = [
     os.path.dirname(rj["record"]) == coach.VERSIONS, rec["kind"], rec["reason"], rec["coach_reason"], rec["section"],
     [(r["id"], r["text"]) for r in rec["draft"]], bool(rec["date"]), common.read_json(p2["file"], {})["status"],
     filters.rules() == p1["rules_before"]]
-before_rules = common.read_json(filters.RULES_FILE, {})
+before_rules = coach._live_file()
 pr = coach.promote(p1)
 ver = common.read_json(pr["version"], {})
 out["5. promote: the live rules get the change, the rules before kept as a version with its reason"] = [

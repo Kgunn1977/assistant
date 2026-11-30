@@ -192,7 +192,7 @@ def fsave(rows):
     return settings_page.save({"settings": {"group": "filter", "values": {"rules": rows, "rules_seen": [x["id"] for x in filters.rules()]}}})
 sent = [dict(x, reason="The bakery coupons are never for me.") if x["id"] == 900 else x for x in filters.present()["rules"]]
 ok1, line1 = fsave(sent)
-on_disk = {x["id"]: x for x in (common.read_json(filters.RULES_FILE, {}) or {}).get("rules") or []}
+on_disk = {x["id"]: x for x in filters.rules()}
 out["R a reason saved in Settings survives save and load"] = [ok1, "nothing was different" in line1, on_disk.get(900, {}).get("reason"),
     next((x for x in filters.present()["rules"] if x["id"] == 900), {}).get("reason")]
 ok2, line2 = fsave([{k: v for k, v in x.items() if k != "reason"} for x in filters.present()["rules"]])
