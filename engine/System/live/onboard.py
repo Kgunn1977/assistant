@@ -39,11 +39,10 @@ PREFIX = "live:setup-"
 NOTICED = PREFIX + "noticed-"
 STEPS = ("welcome", "email", "texts", "calendar", "channels", "lookback", "about", "progress", "noticed", "levels")
 NUMBERED = tuple(s for s in STEPS if s != "noticed")     # one card each, numbered 1 to 9; the noticed cards are extra, unnumbered
-OWN_BUTTONS_ONLY = ("welcome",)                         # cards with no Done, Drop or Snooze beside their own buttons
 CORE_KINDS = ("email", "sms", "calendar")
 SPANS = {"One year (recommended)": 365, "Two years": 730, "Six months": 182, "Three months": 91}
 DEFAULT_SPAN = "One year (recommended)"
-START, SKIP, DONE_EMAIL, NONE_NOW, GOT_IT, IM_DONE = "Start", "Skip for now", "That's all my email", "None for now", "Got it", "I'm done"
+START, SKIP, NEXT, NONE_NOW, GOT_IT, IM_DONE = "Start", "Skip for now", "Next", "None for now", "Got it", "I'm done"
 YES, NOT_QUITE, SKIP_THIS = "Yes, that's right", "Not quite", "Skip this one"
 TEXTS_WHERE = "Show me where"
 AREA = "System"
@@ -179,7 +178,7 @@ def _fields(step, st):
                            "Microsoft's own page in the browser on your computer, and I never see a password. I only read: I never "
                            "delete, move or answer anything there. "
                            + (f"Connected so far: {', '.join(have)}." if have else "Nothing connected yet."),
-                    asks=["Which email account should I connect?" if not have else "Another email account, or is that all?"],
+                    asks=["Which email account should I connect?" if not have else "Another email account, or Next?"],
                     why=_step_line("email", "your email"))
     if step == "texts":
         return dict(q, title="Connect your texts",
@@ -254,8 +253,8 @@ def _count_line(a):
 
 
 def own_buttons_only(item):
-    """True for an open setup card that shows only its own buttons (the welcome card: Start, never Drop or Snooze)."""
-    return item.get("state") != "done" and step_of(item) in OWN_BUTTONS_ONLY
+    """True for an open setup card: it shows only its own buttons (Next, Skip for now ...), never Done, Drop or Snooze."""
+    return item.get("state") != "done" and bool(step_of(item))
 
 
 def choices(item):
@@ -266,13 +265,13 @@ def choices(item):
     if step == "welcome":
         return [START]
     if step == "email":
-        return [f"Connect {n}" for _t, n, _k in _types("email")] + ([DONE_EMAIL] if _connected("email") else [SKIP])
+        return [f"Connect {n}" for _t, n, _k in _types("email")] + ([NEXT] if _connected("email") else [SKIP])
     if step == "texts":
         return [TEXTS_WHERE, SKIP]
     if step == "calendar":
         return [f"Connect {n}" for _t, n, _k in _types("calendar")] + [SKIP]
     if step == "channels":
-        return [f"Connect {n}" for _t, n, _k in _types(add_ons=True)] + [NONE_NOW]
+        return [f"Connect {n}" for _t, n, _k in _types(add_ons=True)] + [NEXT if _add_on_connected() else NONE_NOW]
     if step == "lookback":
         return list(SPANS)
     if step == "about":
@@ -283,7 +282,7 @@ def choices(item):
             return [SKIP_THIS]
         return [YES, NOT_QUITE, SKIP_THIS]
     if step == "progress" and st.get("progress_shown_built"):
-        return [GOT_IT]
+        return [NEXT]
     if step == "levels":
         return [GOT_IT]
     return []
@@ -376,6 +375,20 @@ def _advance(step, pass_id="setup"):
     return None
 
 
+def refresh(step, pass_id="setup"):
+    """The step's open card says what stands now (what is connected so far). Returns its id, or None."""
+    import db
+    import items
+    st = state()
+    iid = (st.get("cards") or {}).get(step)
+    if not iid or st.get("step") != step:
+        return None
+    f = _fields(step, st)
+    if db.query("SELECT detail FROM live_items WHERE id=? AND state <> 'done'", (iid,)) not in ([], [(f["detail"],)]):
+        items.update(iid, pass_id, detail=f["detail"], asks=json.dumps(f["asks"]))
+    return iid
+
+
 # --- the pass's part ---------------------------------------------------------------------------------------------------
 def pass_step(pass_id):
     """Connect cards tick themselves off, the progress card follows the catalog, the levels card follows the noticed cards.
@@ -388,10 +401,7 @@ def pass_step(pass_id):
     iid = (st.get("cards") or {}).get(step)
     said = ""
     if step in ("email", "channels") and iid:
-        import db
-        f = _fields(step, st)
-        if db.query("SELECT detail FROM live_items WHERE id=?", (iid,)) != [(f["detail"],)]:     # an account connected meanwhile
-            items.update(iid, pass_id, detail=f["detail"], asks=json.dumps(f["asks"]))
+        refresh(step, pass_id)          # an account connected meanwhile
     elif step == "texts" and iid and _texts_connected():
         _close(iid, step, "Your texts are connected.", "", common.now(), pass_id, status="Connected")
         _advance(step, pass_id)
@@ -495,7 +505,7 @@ def _act(step, item, text, when):
             f = _fields(step, state())      # an account already connected shows at once
             _note(iid, said, when, detail=f["detail"], asks=json.dumps(f["asks"]))
             return said, None
-        if text in (SKIP, DONE_EMAIL, NONE_NOW) or generic:
+        if text in (SKIP, NEXT, NONE_NOW) or generic:
             have = _connected(kind) if kind else _add_on_connected()
             said = ("Connected: " + ", ".join(have) + "." if have else "Skipped for now. You can connect it later from Settings.")
             _close(iid, step, said, text, when, status="Connected" if have else "Skipped")
@@ -544,7 +554,7 @@ def _act(step, item, text, when):
         if state().get("progress_shown_built"):
             import catalog
             said = f"Your catalog is built: {catalog.progress()['total']} envelopes."
-            _close(iid, "progress", said, GOT_IT, when, status="Built")
+            _close(iid, "progress", said, NEXT, when, status="Built")
             return said, _advance("progress")
         said = "This card closes by itself once the catalog is built."
         _note(iid, said, when)
@@ -905,6 +915,18 @@ def tips(cards, snap=None):
         _save(st)
 
 
+def _signed_in(type_name):
+    """A sign-in started from a card ended: that card and the page's copy say so now, not at the next check."""
+    try:
+        import connections
+        import items
+        kind = getattr(connections.module(type_name), "KIND", "")
+        if active() and refresh(kind if kind in ("email", "calendar") else "channels"):
+            items.export("setup")
+    except Exception as e:  # noqa: BLE001  the next check brings the card up to date
+        common.log_line(os.path.join(common.LOGS, "errors.log"), f"setup card not brought up to date: {type(e).__name__}: {e}")
+
+
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
     cmd = a[0] if a else "state"
@@ -918,6 +940,7 @@ def main(argv=None):
         import setup_steps
         try:
             c = setup_steps.add_connection(a[1], say=lambda *_x: None)
+            _signed_in(a[1])
             common.log_line(os.path.join(common.LOGS, "pass.log"), f"setup card: connected {c.get('label') or c['id']}")
             return 0
         except Exception as e:  # noqa: BLE001

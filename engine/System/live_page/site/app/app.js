@@ -2123,7 +2123,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     var openCard = s !== 'done' && s !== 'someday';
     if (s === 'done') lead.push(['back', 'Bring it back', 'primary']);
     else if (s === 'someday') { lead.push(['done', 'Done', '']); lead.push(['back', 'Bring it back', 'primary']); }
-    else if (it.own_buttons_only) { if (!qs.length) lead = leadOf(it, s, qs); }      /* a card the engine marks so (the setup welcome card): its own buttons, no Done, Drop or Snooze */
+    else if (it.own_buttons_only) { if (!qs.length) lead = leadOf(it, s, qs); }      /* a card the engine marks so (a setup card): its own buttons, no Done, Drop or Snooze */
     else {
       /* Done is the first button on every open card and always means the task is done (spec 4.1, 3.4) */
       var yesNo = !!(it.rule || /^(rule:|live:standing-|live:projwrite-)/.test(key));

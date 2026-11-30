@@ -928,7 +928,7 @@ def lift(it):
         import onboard
         it["choices"] = onboard.choices(it)
         if onboard.own_buttons_only(it):
-            it["own_buttons_only"] = True       # the page shows only its own buttons: no Done, Drop or Snooze
+            it["own_buttons_only"] = True       # every open setup card: no Done, Drop or Snooze
     return it
 
 
@@ -1141,6 +1141,7 @@ def update(iid, pass_id, **fields):
     fields.update(updated_at=now, last_pass=pass_id)
     if "state" in fields:
         fields["state_changed_at"] = now
+        fields.setdefault("done_at", now if fields["state"] == "done" else None)     # without it a finished card leaves the page
     sets = ", ".join(f"{c}=?" for c in fields)
     db.execute(f"UPDATE live_items SET {sets} WHERE id=?", (*fields.values(), iid))
 

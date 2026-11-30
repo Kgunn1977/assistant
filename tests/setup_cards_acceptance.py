@@ -140,9 +140,9 @@ c = card_of("welcome"); out["welcome card has Start"] = c.get("choices")
 press(c["id"], "Start"); seen()
 c = card_of("email"); out["email card offers the made-up mail"] = "Connect Made-up mail" in (c.get("choices") or [])
 press(c["id"], "Connect Made-up mail")
-c = card_of("email"); out["email connected, card ticks it"] = ["me@example.test" in (c.get("detail") or ""), "That's all my email" in (c.get("choices") or [])]
+c = card_of("email"); out["email connected, card ticks it"] = ["me@example.test" in (c.get("detail") or ""), "Next" in (c.get("choices") or [])]
 P.main(); held1 = [msgs(), calls()]
-press(c["id"], "That's all my email"); seen()
+press(c["id"], "Next"); seen()
 press(card_of("texts")["id"], "Skip for now"); seen()
 press(card_of("calendar")["id"], "Skip for now"); seen()
 ch = card_of("channels"); out["channels card asks about other channels"] = [ch["title"], "None for now" in (ch.get("choices") or [])]

@@ -76,7 +76,7 @@ KEEP = ("id", "kind", "area", "title", "detail", "state", "importance", "importa
                                             # own key, by which the page gives a rule card, an offer and a project write their No
         "pick", "last_time",                # what I predict he will do (its first button); what he did instead on the last card like it
         "lesson",                           # what his answer taught: my guess at his reason, or my question about it (lesson_rules.on_card)
-        "own_buttons_only",                 # only the card's own buttons, no Done, Drop or Snooze (the setup welcome card)
+        "own_buttons_only",                 # only the card's own buttons, no Done, Drop or Snooze (setup cards)
         "send_offer")                       # his words asked for an email not written, sending being off: Turn it on / Leave it off
 MESSAGE_IDS = re.compile(r"\s*\(\d{4,6}(?:, ?\d{4,6})*\)")     # the engine's own message numbers
 # What each page button becomes in the engine's answer file (ITEMS.md).
