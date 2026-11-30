@@ -57,6 +57,7 @@ TOPICS = ("What should I call you, and what's your full name?",
           "What areas does your life split into? For example Work, Family, House, Church.")
 OPEN_SETTINGS = "Open Settings"
 POINTERS = (OPEN_SETTINGS,)     # buttons the page acts on itself (it goes there); the card stays as it is
+AT_COMPUTER = "/assistant:change accounts"     # what he sends to Claude on the computer for a provider's one-time registration
 ANYTHING_ELSE = "Anything else I should know about you or how you like to work? When you're finished, press I'm done."
 
 TIPS = {
@@ -146,6 +147,33 @@ def _types(kind=None, add_ons=False):
     return out
 
 
+def _needs_computer(type_name):
+    """True while this provider's one-time registration is still to be done (in Claude on the computer)."""
+    try:
+        import setup_steps
+        return bool(setup_steps.registration_asks(type_name))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _connect_buttons(offered):
+    """Connect buttons only for the providers a sign-in can start for from here."""
+    return [f"Connect {n}" for t, n, _k in offered if not _needs_computer(t)]
+
+
+def _computer_words(offered, st=None, step=""):
+    """What the card says about sign-ins: the ones still to be registered, and the last one that did not finish."""
+    out = ""
+    names = [n for t, n, _k in offered if _needs_computer(t)]
+    if names:
+        out += (f" {' and '.join(names)}: this step is done in Claude on your computer, once. Open Claude there and send exactly: "
+                f"{AT_COMPUTER} . A Connect button shows here after that.")
+    failed = ((st or {}).get("failed") or {}).get(step)
+    if failed:
+        out += " " + failed
+    return out
+
+
 def _connected(kind):
     import connections
     return [c.get("label") or c.get("address") or c["id"] for c in connections.listed(kind)]
@@ -212,7 +240,7 @@ def _fields(step, st):
                     detail="Email is the heart of what I read. Connect every account you use; each sign-in opens Google's or "
                            "Microsoft's own page in the browser on your computer, and I never see a password. I only read: I never "
                            "delete, move or answer anything there. "
-                           + _so_far_connected("email"),
+                           + _so_far_connected("email") + _computer_words(_types("email"), st, "email"),
                     asks=["Which email account should I connect?" if not have else "Another email account, or Next?"],
                     why=_step_line("email", "your email"))
     if step == "texts":
@@ -223,7 +251,8 @@ def _fields(step, st):
     if step == "calendar":
         return dict(q, title="Connect your calendar",
                     detail="With your calendar I can see what's coming, spot clashes and answer invitations when you say so. "
-                           "This card ticks itself off once it's connected. " + _so_far_connected("calendar"),
+                           "This card ticks itself off once it's connected. " + _so_far_connected("calendar")
+                           + _computer_words(_types("calendar"), st, "calendar"),
                     asks=["Which calendar should I connect?"], why=_step_line("calendar", "your calendar"))
     if step == "channels":
         extra = _types(add_ons=True)
@@ -232,7 +261,8 @@ def _fields(step, st):
                            "once connected, I read it, learn from it and add its people to Contacts, just like email and texts. "
                            + ("Ready to connect: " + ", ".join(n for _t, n, _k in extra) + ". " if extra else "")
                            + "If yours isn't listed, type its name and I'll note it; adding a new kind of channel is a change you "
-                             "ask for from Settings (the button below opens it). " + _so_far_connected(),
+                             "ask for from Settings (the button below opens it). " + _so_far_connected()
+                           + _computer_words(extra, st, "channels"),
                     asks=["Any other channel to connect?"], why=_step_line("channels", "other channels"))
     if step == "lookback":
         return dict(q, title="How far back should I look?",
@@ -300,13 +330,13 @@ def choices(item):
     if step == "welcome":
         return [START]
     if step == "email":
-        return [f"Connect {n}" for _t, n, _k in _types("email")] + ([NEXT] if _connected("email") else [SKIP])
+        return _connect_buttons(_types("email")) + ([NEXT] if _connected("email") else [SKIP])
     if step == "texts":
         return [TEXTS_WHERE, SKIP]
     if step == "calendar":
-        return [f"Connect {n}" for _t, n, _k in _types("calendar")] + [SKIP]
+        return _connect_buttons(_types("calendar")) + [SKIP]
     if step == "channels":
-        return ([f"Connect {n}" for _t, n, _k in _types(add_ons=True)] + [OPEN_SETTINGS]
+        return (_connect_buttons(_types(add_ons=True)) + [OPEN_SETTINGS]
                 + [NEXT if _add_on_connected() else NONE_NOW])
     if step == "lookback":
         return list(SPANS)
@@ -544,6 +574,7 @@ def _act(step, item, text, when):
         offered = _types(kind) if kind else _types(add_ons=True)
         pick = next(((t, n) for t, n, _k in offered if text.lower() == f"connect {n}".lower()), None)
         if pick:
+            _failed(step, None)
             said = _connect(pick[0], pick[1])
             f = _fields(step, state())      # an account already connected shows at once
             _note(iid, said, when, detail=f["detail"], asks=json.dumps(f["asks"]))
@@ -635,13 +666,13 @@ def _connect(type_name, name):
     import setup_steps
     try:
         if setup_steps.registration_asks(type_name):
-            return (f"{name} needs a one-time registration first, and that part has to be done at your computer: open Claude "
-                    "there and type /assistant:change accounts. This card ticks itself off once the account is connected.")
+            return (f"{name} needs a one-time registration first, and that part is done in Claude on your computer: open Claude "
+                    f"there and send exactly: {AT_COMPUTER}")
     except Exception:  # noqa: BLE001
         pass
     ok = _start([sys.executable, os.path.abspath(__file__), "connect", type_name])
     if not ok:
-        return f"The sign-in for {name} could not be started from here. Open Claude on your computer and type /assistant:change accounts."
+        return f"The sign-in for {name} could not be started from here. Open Claude on your computer and send: {AT_COMPUTER}"
     return (f"{name}'s own sign-in page is opening in the browser on your computer. Sign in there; this card shows the account "
             "once it's connected.")
 
@@ -958,13 +989,28 @@ def tips(cards, snap=None):
         _save(st)
 
 
-def _signed_in(type_name):
-    """A sign-in started from a card ended: that card and the page's copy say so now, not at the next check."""
+def _failed(step, words):
+    st = state()
+    failed = dict(st.get("failed") or {})
+    if words:
+        failed[step] = words
+    elif not failed.pop(step, None):
+        return
+    st["failed"] = failed
+    _save(st)
+
+
+def _signed_in(type_name, problem=None):
+    """A sign-in started from a card ended, well or not: that card and the page's copy say so now, not at the next check."""
     try:
         import connections
         import items
-        kind = getattr(connections.module(type_name), "KIND", "")
-        if active() and refresh(kind if kind in ("email", "calendar") else "channels"):
+        mod = connections.module(type_name)
+        kind = getattr(mod, "KIND", "")
+        step = kind if kind in ("email", "calendar") else "channels"
+        _failed(step, f"The last sign-in for {getattr(mod, 'NAME', type_name)} did not finish ({problem}). Press Connect to try "
+                      "again." if problem else None)
+        if active() and refresh(step):
             items.export("setup")
     except Exception as e:  # noqa: BLE001  the next check brings the card up to date
         common.log_line(os.path.join(common.LOGS, "errors.log"), f"setup card not brought up to date: {type(e).__name__}: {e}")
@@ -988,7 +1034,9 @@ def main(argv=None):
             return 0
         except Exception as e:  # noqa: BLE001
             import keys
-            common.log_line(os.path.join(common.LOGS, "errors.log"), "setup card sign-in: " + keys.scrub(f"{type(e).__name__}: {e}")[:300])
+            why = keys.scrub(f"{type(e).__name__}: {e}")
+            common.log_line(os.path.join(common.LOGS, "errors.log"), "setup card sign-in: " + why[:300])
+            _signed_in(a[1], " ".join(why.split())[:160])
             return 1
     print("python onboard.py begin | state | connect <connection type>")
     return 2
