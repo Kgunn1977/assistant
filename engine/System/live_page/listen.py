@@ -9,6 +9,7 @@ Either page answers the moment the owner presses a button or saves their words. 
   1. marks the card "working on it",
   2. hands the answer to the engine (System\live\answers.py, act_on_answer),
   3. sends the changed items and the result back to the page.
+A press whose work runs long (Card on messages, Refresh mail) is handled on a worker of its own, so other presses never wait for it.
 Each time a wait comes back (about every 25 seconds when nothing happens) it also looks at the dates of
 the roadmap piece's files, when that optional piece is applied to any project, and sends the page a
 roadmap that changed (roadmaps.py).
@@ -45,6 +46,8 @@ PASS_BUSY = 3                # pass.py's answer when another check (one run by h
 
 ALL = []                     # every place the page is served from (publish.targets())
 jobs = queue.Queue()
+long_jobs = queue.Queue()    # presses whose work runs long (a Card on messages, a mail refresh): their own worker, so no press waits behind one
+LONG = ("mail-card:", "msg-card:", "mail-pull:")
 state_lock = threading.Lock()
 acted_on = {}                # item key -> the answer the engine acted on, so an Undo can be passed on at once
 
@@ -220,10 +223,15 @@ def take_back(cfg, act_on_answer, key, rec):
                                      "could not be taken back now; the next check will (" + str((out or {}).get("error"))[:120] + ")"))
 
 
-def worker():
+def queue_for(rec):
+    """The worker queue a press goes to: a long job's own, else the presses' one, in the order they came."""
+    return long_jobs if str(rec.get("id") or "").startswith(LONG) else jobs
+
+
+def worker(q=jobs):
     act_on_answer = engine()
     while True:
-        cfg, key, rec = jobs.get()
+        cfg, key, rec = q.get()
         if act_on_answer is None:
             act_on_answer = engine()
         try:
@@ -332,7 +340,7 @@ def line(cfg):
             av = reply.get("av", av)
             for key, rec in new_answers(cfg, reply.get("answers"), queued):
                 log(f"{rec.get('id')} {rec.get('action')}: answer arrived")
-                jobs.put((cfg, key, rec))
+                queue_for(rec).put((cfg, key, rec))
             # Only an Undo the owner pressed counts; an answer the engine's pass cleared from the page is not one.
             undone = reply.get("undone") or {}
             with state_lock:
@@ -344,7 +352,7 @@ def line(cfg):
                 queued.add((key, at, "undo"))
                 rec = acted_on.pop((cfg["name"], key), None) or {"id": key, "at": at}
                 log(f"{rec.get('id')} undo: the owner took the answer back")
-                jobs.put((cfg, key, dict(rec, _undo=True)))
+                queue_for(rec).put((cfg, key, dict(rec, _undo=True)))
             if not reply.get("held"):
                 time.sleep(2.5)                       # the line was not held: check every few seconds
         except urllib.error.HTTPError as e:
@@ -470,6 +478,7 @@ def main():
             wait = min(wait * 2, 60)
     start_texts_link()
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=worker, args=(long_jobs,), daemon=True).start()
     threading.Thread(target=rsi_worker, daemon=True).start()
     rsi_due.set()                                     # jobs left queued when this program last stopped
     threading.Thread(target=refresh_once, daemon=True).start()

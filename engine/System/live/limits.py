@@ -14,6 +14,9 @@ the next one always starts.
 The scheduled task runs at below-normal priority, where a busy machine can
 starve it (on 11/10/26 a pass got 26 seconds of processor in 38 minutes).
 raise_priority() puts the pass and everything it starts at normal priority.
+
+The pass clock belongs to the thread that began the pass, until it ends. Any other thread of the same program (the
+listener's lesson steps, its chat, a press handled while a Card job runs) has no pass clock: only each step's own limit.
 """
 import ctypes
 import os
@@ -36,14 +39,26 @@ AI = 300                 # one Claude run
 PUBLISH = 90             # the page refresh
 ANSWER_AI = 60           # reading one typed answer
 
-_state = {"start": time.time(), "step": "starting", "pass_id": None}
+_state = {"start": time.time(), "step": "starting", "pass_id": None, "thread": None}
 
 
 def begin(pass_id):
-    _state.update(start=time.time(), step="starting", pass_id=pass_id)
+    _state.update(start=time.time(), step="starting", pass_id=pass_id, thread=threading.get_ident())
+
+
+def end():
+    """The pass on this thread is over: its clock no longer limits this thread."""
+    if _state["thread"] == threading.get_ident():
+        _state.update(thread=None, pass_id=None)
+
+
+def _in_pass():
+    return _state["thread"] is not None and _state["thread"] == threading.get_ident()
 
 
 def step(name):
+    if not _in_pass():
+        return          # a label for the pass; another thread's step never relabels it
     _state["step"] = name
     try:            # kept in the pass lock too, so a pass that ends suddenly is said with the step it was in (gather.take_lock)
         import common
@@ -64,7 +79,7 @@ def used():
 
 
 def left():
-    return PASS_LIMIT - used()
+    return PASS_LIMIT - used() if _in_pass() else float("inf")
 
 
 def enough(seconds):
@@ -74,11 +89,15 @@ def enough(seconds):
 
 def cap(seconds):
     """A step's limit, never more than the pass has left (and never under 5)."""
+    if not _in_pass():
+        return seconds
     return max(5, min(seconds, left()))
 
 
 def finish_cap(seconds):
     """The page refresh's limit: it finishes the pass, so it may run past PASS_LIMIT, up to a minute before HARD_LIMIT."""
+    if not _in_pass():
+        return seconds
     return max(5, min(seconds, HARD_LIMIT - 60 - used()))
 
 

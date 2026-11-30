@@ -192,4 +192,5 @@ def make(rec):
              else "I added them to a card you already have.") if old else "") if x) or "Not done: no card came of it."
         return _result(words, list(dict.fromkeys(made + had)))
     finally:
+        limits.end()                # this listener thread's pass is over: its clock limits nothing after
         gather.drop_lock()

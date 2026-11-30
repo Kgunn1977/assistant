@@ -208,7 +208,8 @@ WANT = {
 CLOCK = INSIDE.split("\ncalls = []")[0] + r'''
 import re, subprocess, time, types
 import ai_steps, think, limits
-limits._state["start"] = time.time() - 100000         # a listener that has run for more than a day
+limits.begin("t")                                     # a pass on this thread whose clock ran out long ago
+limits._state["start"] = time.time() - 100000
 refused = think._logged_call("made-up prompt", "opus", 60)
 seen = []
 
