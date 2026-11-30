@@ -87,13 +87,15 @@ class _InTurn:
             _turn.notify_all()
 
 
-def run(kind, words, flags, model, timeout, key=None):
+def run(kind, words, flags, model, timeout, key=None, keep=False):
     """One job in today's session, or (key: a card's id) in that card's own session. flags: the job's own tools,
     instructions and settings (never --resume or --model)."""
     import ai_steps
     import settings_page
     with _InTurn():
         s = today_session(key)
+        if keep and _record(key).get("id"):     # a job that needs what the last one was shown: the same session, however big
+            s = _record(key)
         os.makedirs(CWD, exist_ok=True)
         t0 = time.time()
         settings_page.count_run()       # every Claude run counts toward the owner's daily limit

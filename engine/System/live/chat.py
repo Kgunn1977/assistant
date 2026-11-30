@@ -483,6 +483,9 @@ def _do(action, text, when, n=0):
                     + ", ".join(f"{c['id']} {c['header']}" for c in got["cards"][:10]))[:900]
     if kind == "cards_done":   # every open card on a topic closed as done, and the list of what was closed (spec 1.3)
         return _cards_done(action, text, when)
+    if kind == "mail_search":  # all stored mail and the catalog (mail_search.py): in the box the chat is run again with the page
+        import mail_search
+        return [], mail_search.page(action.get("words"), action.get("page"))[0]
     if kind == "mail":         # one email's own buttons: label, mark read or unread, star, archive, delete (mail.act, as pressed)
         return _mail_press(action, when)
     if kind == "text":         # the Texts part's own presses: mark read, take back a text waiting to go, throw away a text draft
@@ -1070,7 +1073,7 @@ def _run(words, instructions, sess):
              "--system-prompt-snapshot", "off"]     # without this a resumed session reuses the instructions of its first job
     import convo
     # the day's conversation session, one job at a time; a card's words go to that card's own session, never the box's
-    return convo.run("chat", words, flags, MODEL, RUN_SECONDS, key=(sess or {}).get("card"))
+    return convo.run("chat", words, flags, MODEL, RUN_SECONDS, key=(sess or {}).get("card"), keep=bool((sess or {}).get("keep")))
 
 
 def _split(reply):
@@ -1286,6 +1289,7 @@ PROMISE = re.compile(r"\b(?:i will|i'll|i am going to|i'm going to|let me|next,?
                      r"(search|look|find|check|write|draft|put|make|add|prepare|send|follow up|get back|let you know|update|go through)\b", re.I)
 DRAFT_VERBS = {"write", "draft", "put", "make", "prepare", "add"}
 FOLLOW_UPS = 2           # more runs in one message to do what the reply said it would
+MAIL_RUNS = 12           # runs one message may take while it pages through a mail search (mail_search.py)
 QUEUE = os.path.join(common.HOME, "chat", "queue.json")
 QUEUED_SAYS = "I'll finish this the next time I check for messages, within 15 minutes, and tell you here."
 NO_DRAFT_SAYS = "I did not put any email on your page this time. Ask me again and I will write it."
@@ -1451,10 +1455,14 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
         about_cards = []
         held_rules, asked_rule = [], ""      # on a card: rule ACTIONs held, and a rule question taken out of the words
         n_run = 0
+        paged = 0                            # the runs that handed it a page of a mail search: not counted as follow-ups
         while True:
             false_done = False
             told = instructions(found, load((card or {}).get("id"))["turns"], card=card, open_card=open_card)
-            reply, why, secs_run, rep = _run(words, told, {"card": card.get("id")} if card else {})
+            sess = {"card": card.get("id")} if card else {}
+            if paged:
+                sess["keep"] = True          # the pages read so far are in this session: it is not started afresh mid-search
+            reply, why, secs_run, rep = _run(words, told, sess)
             think += secs_run
             n_run += 1
             with open(common.AI_LOG, "a", encoding="utf-8") as f:
@@ -1475,9 +1483,11 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
                 card_action = mine[-1]
             looks = [a for a in acts if isinstance(a, dict) and a.get("type") == "look"]
             finds = [a for a in acts if isinstance(a, dict) and a.get("type") == "cards"][:MOST_ACTIONS]
+            mails = [a for a in acts if isinstance(a, dict) and a.get("type") == "mail_search"][:1]      # one page a run
             import tools
             setups = [a for a in acts if tools.is_setup(a)]     # a tool's setup steps: run here, their answers handed back
-            rest = [a for a in acts if not (isinstance(a, dict) and a.get("type") in ("card", "look", "cards")) and not tools.is_setup(a)]
+            rest = [a for a in acts if not (isinstance(a, dict) and a.get("type") in ("card", "look", "cards", "mail_search"))
+                    and not tools.is_setup(a)]
             if not rules:       # a rule was already answered on the card: nothing more is saved as one
                 rest = [a for a in rest if not (isinstance(a, dict) and a.get("type") == "rule")]
             elif card:          # on a card a rule is never saved at once: it is proposed under the box (answers.py)
@@ -1539,7 +1549,7 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
                 said, asked = card_rules.offer_in(said)
                 asked_rule = " ".join(x for x in (asked_rule, asked) if x)
             said = no_card_numbers(said, card)
-            if said:
+            if said and not (mails and n_run < MAIL_RUNS):       # the answer comes from the run after the page
                 said_parts.append(said)
             if extra:
                 said_parts.append(extra)
@@ -1551,9 +1561,22 @@ def handle(text, at=None, card=None, own_step=None, queue=True, rules=True, open
                          "from them, in plain words, and ask the next question if there is one.) " + " | ".join(ran) +
                          (" (also still owed: " + " ".join(next_step) + ")" if next_step else ""))
                 continue
+            if mails:           # a page of the mail search it asked for: handed to it now, whole, in the run's own words
+                if n_run >= MAIL_RUNS:
+                    said_parts.append("I stopped there: that is as many pages of your mail as I read for one message. Ask me to go on.")
+                    break
+                import mail_search
+                got_page, _n = mail_search.page(mails[0].get("words"), mails[0].get("page"))
+                words = got_page + (" (also still owed: " + " ".join(next_step) + ")" if next_step else "")
+                paged += 1
+                found = found_for(text, load((card or {}).get("id"))["turns"], card)
+                found.pop("mail_and_messages", None)        # the page holds the messages: none is given twice
+                if searched:
+                    found["card_search"] = searched
+                continue
             if not next_step:
                 break
-            if n_run > FOLLOW_UPS:
+            if n_run - paged > FOLLOW_UPS:
                 later = [x for x in next_step if x != UNDONE_STEP]      # a false claim is said below, never queued
                 if queue and later:
                     queue_job(" ".join(later)[:600], text, (card or {}).get("id"))
