@@ -214,8 +214,8 @@ def _fields(step, st):
         asked = a.get("asked") or []
         return dict(q, title="Tell me about you",
                     detail="An interview, one question at a time, in your own words. Type your answer below. I'll follow what you "
-                           "tell me, and we stop only when you press I'm done. Anything I don't ask now I'll learn as we go."
-                           + (f" ({len(asked)} answered so far.)" if asked else ""),
+                           "tell me, and we stop only when you press I'm done. Anything I don't ask now I'll learn as we go. "
+                           + _count_line(a),
                     asks=[a.get("current") or TOPICS[0]], why=_step_line("about", "about you"))
     if step == "progress":
         import catalog
@@ -240,6 +240,17 @@ def _fields(step, st):
         return dict(q, title="How I learn to do more", detail=LEVELS_WORDS, asks=["Ready to go?"],
                     why=_step_line("levels", "learning levels") + " This is the last setup card.")
     raise ValueError(f"no setup step {step}")
+
+
+def _count_line(a):
+    """"Question N of M, K left." for the question on the card: the ones answered, this one, the topics still to come and
+    the closing "anything else" one. A follow-up adds one to N and M, so K never goes up."""
+    now = a.get("current") or TOPICS[0]
+    n = len(a.get("asked") or []) + 1
+    left = 0 if now == ANYTHING_ELSE else len(a["topics_left"] if "topics_left" in a else TOPICS[1:]) + 1
+    if not left:
+        return "Last question."
+    return f"Question {n} of {n + left}, {left} left."
 
 
 def own_buttons_only(item):
@@ -649,14 +660,15 @@ def _about(item, text, when, generic):
         return said, None
     a["asked"].append({"q": a.get("current") or TOPICS[0], "a": text[:2000], "at": _now()})
     left = a["topics_left"]
-    got = _claude(NEXT_PROMPT.replace("{SO_FAR}", _so_far(a["asked"]))
+    closing = a.get("current") == ANYTHING_ELSE
+    got = None if closing else _claude(NEXT_PROMPT.replace("{SO_FAR}", _so_far(a["asked"]))
                   .replace("{LEFT}", "\n".join(f"{i}. {t}" for i, t in enumerate(left, 1)) or "(none)"))
     nxt, topic = _next_question(got, len(left))
     if nxt:
         if topic:
             left.pop(topic - 1)                 # the topic the question takes up is covered: never asked again
     else:
-        nxt = left.pop(0) if left else ANYTHING_ELSE
+        nxt = left.pop(0) if left and not closing else ANYTHING_ELSE
     a["current"] = nxt
     st["about"] = a
     _save(st)
