@@ -53,7 +53,7 @@ PROGRESS_KEY = PREFIX + "progress"
 WAIT_WORDS = ("New mail and texts wait until your history catalog is built, about half an hour. Your calendar shows "
               "right away.")
 NOTICED_MOST = 5                # noticed cards made from the catalog at setup
-VOICE_SENT_MOST = 25            # sent emails whose text is read to learn the writing voice
+VOICE_SENT_MOST = 40            # sent emails from the catalog whose text is read to learn the writing voice (with those stored)
 
 # what the "about you" interview starts from; it follows the answers (with Claude) and never ends before he says done
 TOPICS = ("What should I call you, and what's your full name?",
@@ -1001,11 +1001,11 @@ def _has_envelopes():
 
 
 def _voice_card(pass_id="setup"):
-    """The writing voice, learned from the text of a few of his newest sent emails (fetched now: a lookup that needs the
-    text), as a noticed card."""
+    """The writing voice, learned from the sent mail that is stored and from the text of his newest sent emails in the catalog,
+    however much newer incoming mail there is (fetched now: a lookup that needs the text), as a noticed card."""
     import catalog
     import voice
-    sent = [e for e in catalog.search(kind="email", most=400) if e["direction"] == "out"][:VOICE_SENT_MOST]
+    sent = catalog.search(kind="email", direction="out", most=VOICE_SENT_MOST)
     rows = []
     for e in sent:
         try:
@@ -1014,8 +1014,6 @@ def _voice_card(pass_id="setup"):
             t = None
         if t:
             rows.append(("email", ",".join(json.loads(e["to_keys"] or "[]")), e["subject"], t, e["thread_id"]))
-    if not rows:
-        return None
     p = voice.build(extra_rows=rows)
     g = [x for x in p.get("greetings") or [] if x][:2]
     s = [x for x in p.get("signoffs") or [] if x][:2]
@@ -1025,7 +1023,7 @@ def _voice_card(pass_id="setup"):
            + (f" and sign off \"{s[0]}\"" if s else "") + (f"; you often say \"{p['phrases'][0]}\"" if p.get("phrases") else "")
            + ". I'll write your drafts that way. Right?")
     iid = noticed_card(say, "When writing as me: " + (f"open with \"{g[0]}\"" if g else "no greeting")
-                       + (f", sign off \"{s[0]}\"" if s else "") + ".", "card_rule", source=f"{len(rows)} emails you sent", pass_id=pass_id)
+                       + (f", sign off \"{s[0]}\"" if s else "") + ".", "card_rule", source="the emails you sent", pass_id=pass_id)
     if iid:
         import items
         it = items.card_for(iid, wait=True) or {}

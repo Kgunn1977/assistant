@@ -231,9 +231,13 @@ def progress():
             "left_minutes": 0 if built() else max(1, round(left_min))}
 
 
-def search(from_key=None, words=None, most=20, con=None, kind=None, since=None):
-    """Envelopes from or to this person, or whose subject holds these words, newest first, from since on when given: [dict]."""
+def search(from_key=None, words=None, most=20, con=None, kind=None, since=None, direction=None):
+    """Envelopes from or to this person, or whose subject holds these words, newest first, from since on when given, only
+    one direction ("in" or "out") when given: [dict]."""
     where, args = [], []
+    if direction:
+        where.append("direction = ?")
+        args.append(direction)
     if since:
         where.append("ts >= ?")
         args.append(since)
