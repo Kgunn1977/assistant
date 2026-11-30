@@ -1531,7 +1531,7 @@ def for_settings():
                      "use": _use_words(r), "narrower": parent.get("rule") if parent else None,
                      "made": r.get("made"), "edited": r.get("edited"), "guess": bool(r.get("guess"))})
     rows.sort(key=lambda x: (x["retired"], -x["weight"], str(x.get("made") or "")))
-    return {"label": "Your rules", "explain": SETTINGS_EXPLAIN, "rules": rows, "count": len(rows)}
+    return {"label": "Rule book", "explain": SETTINGS_EXPLAIN, "rules": rows, "count": len(rows)}
 
 
 def act(rec):

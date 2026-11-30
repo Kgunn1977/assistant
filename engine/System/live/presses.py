@@ -664,7 +664,7 @@ def fields(item, press, when, legacy):
         last = item.get("last_press") if isinstance(item.get("last_press"), dict) else {}
         if last.get("ok") and last.get("press") in ("rsi_promote", "rsi_apply", "rsi_reject"):
             return refusal(name, when, "Nothing was taken back: a rule change you approved, applied or rejected stays as "
-                                       "it is. Your rules and settings are in Settings.")
+                                       "it is. The rule book and settings are in Settings.")
         was = last.get("was") if last.get("ok") else None
         if last.get("ok") and last.get("press") == "level_sent":
             return refusal(name, when, "Nothing was taken back: I already sent that reply, and a sent email can't be taken back.")

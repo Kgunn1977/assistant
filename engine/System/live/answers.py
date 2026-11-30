@@ -2107,7 +2107,7 @@ def act_on_answer(answer, on_update=None):
                 return {"ok": True, "items": [], "result": "", "thought": False, "secs": {}}
             import rule_book
             out = rule_book.act(rec)
-            _record(rec, t0, {"id": rec["id"], "title": "Rule book"}, "rule_book_review", out.get("result"),
+            _record(rec, t0, {"id": rec["id"], "title": "Decision log"}, "rule_book_review", out.get("result"),
                     not str(out.get("result") or "").startswith("Not done"), False)
             return out
         if str(rec.get("id") or "").startswith("mail-rule:"):      # Settings, Mail rules: a Save or Delete press (mail_rules.py)

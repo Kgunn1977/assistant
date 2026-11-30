@@ -24,7 +24,7 @@ COVERED: "covered" is true when a goal, one of the active_rules or one of {OWNER
 Messages arrive grouped by conversation ("conv"). Read a conversation whole. A run of its messages that is all noise or all ignore for one reason takes ONE verdict: {"ids": [...], "disposition": "noise"|"ignore", "reason": "..."}. Anything else gets its own verdict per message.
 Dispositions: noise, phishing, task, evidence, ignore
 
-THE WORDS {OWNER} READS: a noise or ignore verdict's "reason" shows on the Hidden list after "Hidden because:" and in the rule book, and a task's title and detail become a card. A reason says what the message is from {OWNER}'s side ("a sale email from a store you don't buy from", "a receipt for the order you already have"). No rule ids or message ids in a reason.
+THE WORDS {OWNER} READS: a noise or ignore verdict's "reason" shows on the Hidden list after "Hidden because:" and in the decision log, and a task's title and detail become a card. A reason says what the message is from {OWNER}'s side ("a sale email from a store you don't buy from", "a receipt for the order you already have"). No rule ids or message ids in a reason.
 
 For "task":
   "task": {"item_key": "prefix::short-slug", "area": "...", "title": "one line",

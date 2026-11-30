@@ -40,7 +40,7 @@ import paths
 CONFIRM = {"start_fresh": "confirmed"}        # what the page sends only after his yes to the question
 BRING_BACK = {"start_fresh": "bring_back"}    # Bring back: his rules and lists put aside by Start fresh go back
 QUESTION = ("This puts your personal rules and lists aside, so I work as I would for someone new. The core rules (how the "
-            "system works, the built-in ones and yours), the rule book and your cards stay. Bring back puts them back any "
+            "system works, the built-in ones and yours), the decision log and your cards stay. Bring back puts them back any "
             "time. Continue?")
 NOT_CONFIRMED = "Not done: Start fresh needs your yes to its question first. Nothing was changed."
 MISSED = ("Not done: this page couldn't reach your computer when you pressed it, so nothing was changed. "
@@ -250,7 +250,7 @@ def start_fresh(home):
         return {"moved": [], "record": None, "said": NOTHING}
     n = len(run.moved)
     said = (f"Started fresh: I put {n} of your own set{'s' if n != 1 else ''} of personal rules and lists aside, so I work "
-            f"as I would for someone new. The core rules (how the system works, the built-in ones and yours), the rule book "
+            f"as I would for someone new. The core rules (how the system works, the built-in ones and yours), the decision log "
             f"and your cards stay. Bring back puts them back.")
     return {"moved": run.moved, "record": None, "said": said}
 

@@ -2,7 +2,7 @@ r"""Acceptance: reviewing the rule book in Settings (the RSI plan, "The rule boo
 Retire). In a scratch home with made-up rows and made-up senders; nothing outside the scratch folder is touched, nothing goes
 to Claude.
 
-1. With no rows, Settings data carries an empty rule book and the page shows "Nothing yet. The rule book fills as you use your
+1. With no rows, Settings data carries an empty rule book and the page shows "Nothing yet. The decision log fills as you use your
    cards."
 2. Settings data carries the active rows grouped by section, in the sections' fixed order, newest first, each in plain words;
    a row still waiting for its call and a retired row are not listed.
@@ -157,7 +157,7 @@ def main():
             check("the engine setup ran", r.stderr.strip()[-2500:], "")
             return finish()
         check("1. with no rows: an empty rule book in Settings data", [got["empty"]["sections"], got["empty"]["count"], got["empty"]["label"],
-                                                                         bool(got["empty"]["explain"])], [[], 0, "Rule book", True])
+                                                                         bool(got["empty"]["explain"])], [[], 0, "Decision log", True])
         full = got["full"]
         check("2. Settings data: active rows grouped by section, in the sections' order, newest first; waiting and retired rows not listed",
               [[s["id"], s["label"], [r["message"] for r in s["rows"]]] for s in full["sections"]] + [full["count"], full["more"]],
@@ -177,7 +177,7 @@ def main():
         except (ValueError, IndexError):
             check("the page's code ran under node", n.stderr[-1500:], "")
             return finish()
-        check("1. the page's empty state", "<p class=\"say\">Nothing yet. The rule book fills as you use your cards.</p>" in pg["empty"]
+        check("1. the page's empty state", "<p class=\"say\">Nothing yet. The decision log fills as you use your cards.</p>" in pg["empty"]
               and "data-s=\"rb-" not in pg["empty"], True)
         f = pg["full"]
         check("3. the page draws each section folded, in order, with its count, and Keep, Edit and Retire on every row",
@@ -200,10 +200,10 @@ def main():
               ["Bills and receipts" in a, "Saved as your answer: hide it." in a, "Saved as your answer: show it." in a], [False, True, True])
         check("3. one press each, sent as a rule book press",
               [[p["key"].split(":")[0], p["rec"]["action"], p["rec"]["label"], json.loads(p["rec"]["text"])] for p in pg["posts"]],
-              [["rule-book", "answer", "Rule book", {"rule_book": {"op": "keep", "message": "22"}}],
-               ["rule-book", "answer", "Rule book", {"rule_book": {"op": "edit", "message": "23", "right": "hide", "note": "Only matters in spring"}}],
-               ["rule-book", "answer", "Rule book", {"rule_book": {"op": "edit", "message": "21", "right": "show", "note": ""}}],
-               ["rule-book", "answer", "Rule book", {"rule_book": {"op": "retire", "message": "24"}}]])
+              [["rule-book", "answer", "Decision log", {"rule_book": {"op": "keep", "message": "22"}}],
+               ["rule-book", "answer", "Decision log", {"rule_book": {"op": "edit", "message": "23", "right": "hide", "note": "Only matters in spring"}}],
+               ["rule-book", "answer", "Decision log", {"rule_book": {"op": "edit", "message": "21", "right": "show", "note": ""}}],
+               ["rule-book", "answer", "Decision log", {"rule_book": {"op": "retire", "message": "24"}}]])
         check("3. the part is under Automation in Settings, drawn with the other parts, and its buttons are wired",
               [pg["inTree"], pg["inTop"], pg["clickWired"]], [True, True, True])
 
@@ -223,7 +223,7 @@ def main():
               got["edit2"], {"press": "rule_book_edit", "meaning": "contradicts-hide", "right": "show", "note": "", "call": "hide"})
         check("4. Retire: out of the active rule book, kept in the file as retired", got["retired"], [False, "retired"])
         check("4. a press that is not Keep, Edit or Retire, or for a row not there, does nothing",
-              got["bad"], ["Not done: that wasn't a rule book button.", "Not done: that entry is no longer in the rule book."])
+              got["bad"], ["Not done: that wasn't a decision log button.", "Not done: that entry is no longer in the decision log."])
         check("4. the store only grows: every earlier line as it was, one line per press, none for a refused one",
               got["grows"], [True, 4, True])
         check("4. read back in Settings: the edits as his answers, the kept row reviewed, the retired row gone",

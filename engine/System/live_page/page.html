@@ -5038,7 +5038,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   var FRESH = {ask: false};
   function freshLine() {
     var a = S.ans && S.ans['start-fresh'], o = '<p class="say"><b>Start fresh</b> Puts your personal rules and lists aside, so I work as I would for someone new and learn again from your cards. The core rules, about how the system works, stay. Bring back puts them back.</p>';
-    if (FRESH.ask) o += '<p class="say">This puts your personal rules and lists aside, so I work as I would for someone new. The core rules (how the system works, the built-in ones and yours), the rule book and your cards stay. Bring back puts them back any time. Continue?</p>' +
+    if (FRESH.ask) o += '<p class="say">This puts your personal rules and lists aside, so I work as I would for someone new. The core rules (how the system works, the built-in ones and yours), the decision log and your cards stay. Bring back puts them back any time. Continue?</p>' +
       '<div class="acts"><button class="btn primary" type="button" data-s="fresh-go">Yes, start fresh</button><button class="btn" type="button" data-s="fresh-no">No</button></div>';
     else o += '<div class="acts"><button class="btn" type="button" data-s="fresh-ask">Start fresh</button><button class="btn" type="button" data-s="fresh-back">Bring back</button></div>';
     if (a && a.result) o += '<p class="say">' + h(a.result) + '</p>';
@@ -5691,7 +5691,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
         o += '<div class="chg-top"><h3>' + (bad ? 'The change was not made' : last.status === 'undone' ? 'The change was undone' : 'The change is made') + ': ' + hc(last.words) + '</h3></div>';
         if (bad) o += '<div class="detail">The step "' + hc(last.failed_step || 'unknown') + '" failed' + (last.why ? ': ' + hc(last.why) : '') + '. Everything was put back as it was.</div>' + (last.steps ? chgSteps(last) : '');
         else if (last.status === 'done') o += '<div class="detail">' + hc(last.what || '') + ' It was seen working on your page.</div>';
-        else o += '<div class="detail">' + (last.part === 'rsi' ? 'Your rules are back as they were before I changed them on my own.' : 'Your files are back as they were before this change.') + ((last.cannot_take_back || []).length ? ' Not taken back: ' + (last.cannot_take_back || []).map(hc).join('; ').replace(/([^.!?])$/, '$1.') : '') + '</div>';
+        else o += '<div class="detail">' + (last.part === 'rsi' ? 'The rule book is back as it was before I changed it on my own.' : 'Your files are back as they were before this change.') + ((last.cannot_take_back || []).length ? ' Not taken back: ' + (last.cannot_take_back || []).map(hc).join('; ').replace(/([^.!?])$/, '$1.') : '') + '</div>';
         o += '<div class="acts"><button class="btn" type="button" data-a="chg-seen" data-id="' + h(last.id) + '" data-st="' + h(last.status) + '">Put this away</button></div>';
         el.className = 'chg ' + (bad ? 'bad' : last.status === 'done' ? 'good' : ''); el.hidden = false; shown = 1;
       }
@@ -5705,11 +5705,11 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       r += '<span class="src">' + (x.what ? hc(x.what) + ' ' : '') + h(fmtDT(D(x.at))) + (chgPart(x) ? ', in ' + hc(chgPart(x)) : '') + '</span>';
       if (s2 === 'failed') r += '<span class="said bad">Not made. The step "' + hc(x.failed_step || 'unknown') + '" failed' + (x.why ? ': ' + hc(x.why) : '') + '. Everything was put back.</span>';
       else if (s2 === 'undone') r += '<span class="said">Undone' + (x.undone_at ? ' ' + h(fmtD(D(x.undone_at))) : '') + '.</span>';
-      else if (s2 === 'undoing') r += '<span class="said">Being undone. ' + (x.part === 'rsi' ? 'Your rules are being put back.' : 'Your files are being put back.') + '</span>';
+      else if (s2 === 'undoing') r += '<span class="said">Being undone. ' + (x.part === 'rsi' ? 'The rule book is being put back.' : 'Your files are being put back.') + '</span>';
       else if (s2 === 'working') r += '<span class="said">Being made' + (x.step ? ': ' + hc(x.step) : '') + '.</span>';
       else if (S.chgAsk[x.id]) {
         /* a rule change the assistant made on its own at learning level 3: the Undo puts his rules back, not files */
-        r += '<div class="chg-warn"><b>Undo this change?</b><span>' + (x.part === 'rsi' ? 'Your rules go back as they were before I changed them on my own. I take out the change I made.' : 'Your files go back as they were before it.') + '</span>' +
+        r += '<div class="chg-warn"><b>Undo this change?</b><span>' + (x.part === 'rsi' ? 'The rule book goes back as it was before I changed it on my own. I take out the change I made.' : 'Your files go back as they were before it.') + '</span>' +
           (by.length ? '<span><b>Later changes were built on this one:</b> ' + by.map(function (b) { return hc(b.words); }).join('; ') + '. They may stop working. You can undo them first.</span>' : '') +
           ((x.cannot_take_back || []).length ? '<span><b>Cannot be taken back:</b> ' + x.cannot_take_back.map(hc).join('; ').replace(/([^.!?])$/, '$1.') + '</span>' : '') + '</div>' +
           '<div class="acts"><button class="btn primary" type="button" data-a="chg-undo-go" data-id="' + h(x.id) + '">Yes, undo it</button><button class="btn" type="button" data-a="chg-undo-no" data-id="' + h(x.id) + '">Keep it</button></div>';

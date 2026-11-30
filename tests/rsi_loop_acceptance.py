@@ -341,7 +341,7 @@ WANT = {
         [[3, "Hide mail from the paint shop", "show_less"], [4, "Show every message about the shed paint", "always_show"]],
         "promoted", None, []],
     "5. Undo after Promote takes nothing back": [
-        "Nothing was taken back: a rule change you approved, applied or rejected stays as it is. Your rules and settings "
+        "Nothing was taken back: a rule change you approved, applied or rejected stays as it is. The rule book and settings "
         "are in Settings.", "done", 2],
     "6. a press that agrees queues nothing": [True, []],
     "6b. a press that reached no listener changes nothing": [

@@ -22,4 +22,4 @@ Write one JSON file, exactly this shape, and nothing else:
 
 Every message you do not list is left for the careful reader.
 
-{OWNER} reads each reason on the Hidden list after "Hidden because:" and in the rule book. Say what the message is from {OWNER}'s side ("a sale email from a store", "an away notice from Pat").
+{OWNER} reads each reason on the Hidden list after "Hidden because:" and in the decision log. Say what the message is from {OWNER}'s side ("a sale email from a store", "an away notice from Pat").

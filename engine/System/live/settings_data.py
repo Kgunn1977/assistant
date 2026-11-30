@@ -307,7 +307,7 @@ def rule_book():
         got = rb.for_settings()
     except Exception:  # noqa: BLE001
         got = {"sections": [], "count": 0, "more": 0}
-    return dict(got, label="Rule book", explain=RULE_BOOK_EXPLAIN)
+    return dict(got, label="Decision log", explain=RULE_BOOK_EXPLAIN)
 
 
 def rules():
@@ -330,7 +330,7 @@ LEARNING_EXPLAIN = ("How I learn and how much I do on my own in each kind of wor
                     "change at a time and promote it only when it scores higher and breaks nothing that passed before, and "
                     "I stop after 10 tries; what I do on my own is listed in one summary card each morning. Under each one "
                     "I say exactly what that level does before you save it, sending included. The line under it is how often my picks matched what you did, "
-                    "and how often my show or hide calls did. Under Reply drafts it also says how much of my drafts you kept, once you have sent one: each sent draft is compared with what went out and kept in the rule book.")
+                    "and how often my show or hide calls did. Under Reply drafts it also says how much of my drafts you kept, once you have sent one: each sent draft is compared with what went out and kept in the decision log.")
 
 
 def score_line(section):

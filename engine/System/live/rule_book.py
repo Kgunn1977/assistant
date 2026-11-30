@@ -528,18 +528,18 @@ def act(rec):
         p = body.get("rule_book") if isinstance(body, dict) else None
         op, mid = (p.get("op"), str(p.get("message") or "")) if isinstance(p, dict) else (None, "")
         if op not in ("keep", "edit", "retire") or not ROW_KEY.fullmatch(mid):
-            said = "Not done: that wasn't a rule book button."
+            said = "Not done: that wasn't a decision log button."
         elif op == "keep":
-            said = "Kept. It's marked reviewed." if keep(mid) else "Not done: that entry is no longer in the rule book."
+            said = "Kept. It's marked reviewed." if keep(mid) else "Not done: that entry is no longer in the decision log."
         elif op == "edit":
             if p.get("right") not in ("show", "hide"):
                 said = "Not done: choose Show it or Hide it."
             else:
                 said = ("Saved as your answer." if edit(mid, p.get("right"), p.get("note"))
-                        else "Not done: that entry is no longer in the rule book.")
+                        else "Not done: that entry is no longer in the decision log.")
         else:
             said = ("Done. I won't learn from this one." if retire(mid, "retired in Settings")
-                    else "Not done: that entry is no longer in the rule book.")
+                    else "Not done: that entry is no longer in the decision log.")
     except Exception as e:  # noqa: BLE001  a press that trips never takes the listener with it
         common.log_line(os.path.join(common.LOGS, "errors.log"), f"rule book review: {type(e).__name__}: {e}")
         said = f"Not done: something went wrong on your computer ({type(e).__name__})."
