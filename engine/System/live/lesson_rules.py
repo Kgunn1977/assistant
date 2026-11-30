@@ -94,7 +94,7 @@ SOURCE_BOOKS = {"email": "Email", "text": "Texts"}      # a source's name in Set
 CARD_PRESS = "card"    # his Card press on a message of any channel I made no card for (mail_card.py): this kind of message gets a card
 CARD_DID = ("Pressed Card on this {WHAT}: {OWNER} made a card for a {WHAT} I had kept off the page (I made no card for "
             "it), so this kind of {WHAT} should get a card")
-_lock = threading.RLock()
+_lock = common.FileLock(STORE)     # the store's load and save, one at a time across every program and thread
 
 
 def _now():

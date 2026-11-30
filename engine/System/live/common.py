@@ -20,6 +20,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # This folder first, so the assistant's own modules are the ones every import finds.
@@ -243,21 +245,110 @@ def until_sql(column="m.ts"):
     return (f" AND {column} < ?", [u]) if u else ("", [])
 
 
+BUSY_SECONDS = 10      # how long a save or a read waits out Windows refusing a file another program has open this instant
+
+
 def write_json(path, obj):
-    """Whole file to a temp name, then renamed, so a reader never sees half."""
+    """Whole file to a temp name of this writer's own, then renamed, so a reader never sees half and two writers never
+    share a temp file. Windows refuses the rename ("Access is denied") while another program has the file open or is
+    renaming onto it that instant, so the rename is tried again for a few seconds."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        json.dump(obj, f, indent=1, default=_plain)
-    os.replace(tmp, path)
+    tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            json.dump(obj, f, indent=1, default=_plain)
+        end = time.time() + BUSY_SECONDS
+        while True:
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if time.time() >= end:
+                    raise
+                time.sleep(0.02)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 def read_json(path, default=None):
+    """The file's contents, or default when it is missing or unreadable. A file Windows refuses this instant (another
+    program renaming onto it) is read again for a few seconds, never taken as missing."""
+    end = time.time() + BUSY_SECONDS
+    while True:
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except PermissionError:
+            if time.time() >= end:
+                return default
+            time.sleep(0.02)
+        except (OSError, ValueError):
+            return default
+
+
+class FileLock:
+    """One holder at a time across programs and threads, by a locked byte of <path>.lock; reentrant in one thread."""
+
+    def __init__(self, path):
+        self.path, self._t, self._fd, self._depth = path + ".lock", threading.RLock(), None, 0
+
+    def __enter__(self):
+        self._t.acquire()
+        if self._depth == 0:
+            try:
+                self._fd = _lock_byte(self.path)
+            except BaseException:
+                self._t.release()
+                raise
+        self._depth += 1
+        return self
+
+    def __exit__(self, *exc):
+        self._depth -= 1
+        if self._depth == 0:
+            fd, self._fd = self._fd, None
+            _unlock_byte(fd)
+        self._t.release()
+        return False
+
+
+def _lock_byte(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT)
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
+        import msvcrt
+    except ImportError:                     # not Windows
+        import fcntl
+        fcntl.lockf(fd, fcntl.LOCK_EX)
+        return fd
+    while True:
+        try:
+            os.lseek(fd, 0, 0)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return fd
+        except OSError:
+            time.sleep(0.01)
+
+
+def _unlock_byte(fd):
+    if fd is None:
+        return
+    try:
+        try:
+            import msvcrt
+            os.lseek(fd, 0, 0)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        except ImportError:
+            import fcntl
+            fcntl.lockf(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def _plain(o):
