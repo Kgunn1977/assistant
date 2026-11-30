@@ -751,6 +751,18 @@ def local_page_served(wait=0):
             time.sleep(2)
 
 
+def listener_pid():
+    """The process id of the program listening at the page's own port, or None when nothing listens there."""
+    port = ":" + local_page_address().rsplit(":", 1)[1]
+    r = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, errors="replace",
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=60)
+    for row in r.stdout.splitlines():
+        f = row.split()
+        if len(f) == 5 and f[3] == "LISTENING" and f[1].endswith(port) and f[4].isdigit():
+            return int(f[4])
+    return None
+
+
 def open_local_page(say=print):
     """When the page lives on this computer: wait for the listener to serve it, send it its first data, and open
     the browser once at the one-time address where the owner chooses the password (or at the page itself when a
@@ -961,13 +973,22 @@ def restart_listener():
     name = job_names()[1]
     if name not in tasks_on():
         return False, "The part that serves your page is not switched on, so the change cannot be seen on the page."
+    import time
+    old = listener_pid()
     subprocess.run(["schtasks", "/End", "/TN", name], capture_output=True, creationflags=HIDDEN)
     r = subprocess.run(["schtasks", "/Run", "/TN", name], capture_output=True, text=True, creationflags=HIDDEN)
     if r.returncode:
         return False, "Windows would not start the part that serves your page again."
-    if not local_page_served(wait=60):
-        return False, "Your page did not answer within a minute after it was started again."
-    return True, ""
+    end = time.time() + 60          # a new listener, not the old one still running, must be the one answering
+    while True:
+        now = listener_pid()
+        if now and now != old and local_page_served():
+            return True, ""
+        if time.time() >= end:
+            if now and now == old:
+                return False, "The part that serves your page did not restart: the old one is still the one answering."
+            return False, "Your page did not answer within a minute after it was started again."
+        time.sleep(2)
 
 
 def first_pass(say=print):
