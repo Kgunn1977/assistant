@@ -19,6 +19,9 @@ What {OWNER} did: {DID}
 The rules {OWNER} has now, each with how often answers went with it (up) and against it (down):
 {RULES_JSON}
 
+The rules {OWNER} wrote or approved. Never change these. When one of them already covers this answer, change nothing: op NONE.
+{APPROVED_JSON}
+
 {OFFERED}
 
 {OWNER}'s earlier answers on matters most like this one, newest first:

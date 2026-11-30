@@ -1850,6 +1850,8 @@ def _offer_answered(item, offer, do, when, on_update):
                             "You told me in Talk to your assistant" if made else
                             f"Your words on the card \"{str(item.get('header') or item.get('title') or '')[:80]}\"",
                             reason=offer.get("reason") or "")
+    import lesson_rules
+    lesson_rules.settle(item["id"], "approved", rule)       # his approved rule is the card's lesson: one path
     if made:
         _asked_told(item, offer, "Approved", f"Your rule is saved: \"{rule['text']}\".")
     it, _ = _land(_set(item["id"], extra=extra or None, **back))
@@ -1923,6 +1925,8 @@ def _rule_offer(before, item, press, rec, on_update):
         rule = filters.add_rule(offer.get("text") or "", offer.get("way") or "card_rule",
                                 f"Your words on the card \"{str((before or {}).get('header') or (before or {}).get('title') or '')[:80]}\"",
                                 reason=offer.get("reason") or "")
+        import lesson_rules
+        lesson_rules.settle(item["id"], "approved", rule)   # his approved rule is the card's lesson: one path
         note, scanned = _scan_after(rule, item["id"], on_update, it or item)
         said = " ".join(x for x in (f"Your rule is saved: \"{rule['text']}\".", said, scanned) if x)
         now = it or item
@@ -2382,7 +2386,11 @@ def act_on_answer(answer, on_update=None):
         pick_was = _pick_before(before)
         _record(rec, t0, item, (press or {}).get("name") or ("words" if kind in ("typed", "waits", "rule words") else None),
                 result, mark.get("ok", True), thought, press, pick=pick_was)
-        if mark.get("ok", True) and before:        # the reason behind the answer, kept as a rule (lesson_rules.py)
+        offer_now = ((item.get("extra") or {}) if isinstance(item.get("extra"), dict) else {}).get(card_rules.OFFER_KEY) or {}
+        if mark.get("ok", True) and before and not press and offer_now and " ".join(str(offer_now.get("words") or "").split())                 == " ".join(str(rec.get("text") or "").split()):
+            import lesson_rules         # his words became a rule offer: that offer is this answer's one learning path
+            lesson_rules.settle(item["id"], "offer")
+        elif mark.get("ok", True) and before:        # the reason behind the answer, kept as a rule (lesson_rules.py)
             if _lesson_after(before, rec, press, kind, pick_was):
                 _lesson_shown(item)     # the card the page gets back already says what its lesson is doing
         for k in [k for k, v in _recent.items() if time.time() - v[0] > 60]:

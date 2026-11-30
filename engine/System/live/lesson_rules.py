@@ -451,8 +451,8 @@ def _facts(it):
 def _sender_words(it):
     """The sender's own names, which a rule must never be keyed to."""
     who = it.get("sender") if isinstance(it.get("sender"), dict) else {}
-    raw = " ".join(str(x or "") for x in (it.get("source_who"), who.get("name"), who.get("address"), who.get("key")))
-    raw = re.sub(r"^[a-z]+:", "", raw)
+    raw = " ".join(re.sub(r"^[a-z]+:", "", str(x or "").strip())        # a key's channel ("email:") is not the sender's name
+                   for x in (it.get("source_who"), who.get("name"), who.get("address"), who.get("key")))
     out = set()
     for w in re.split(r"[^A-Za-z]+", raw):
         if len(w) >= 3 and w.lower() not in ("com", "net", "org", "mail", "gmail", "yahoo", "outlook", "hotmail", "info", "the", "and"):
@@ -788,6 +788,7 @@ def _ask(c, his_words="", mode="", parent=None, note="", past=None):
                                    "narrower_than": r.get("narrower_than")} for r in rules], indent=1, ensure_ascii=False),
         "PAST_JSON": json.dumps(past or [], indent=1, ensure_ascii=False) if past else "(none yet)",
         "OFFERED": _offered_says(c, got),
+        "APPROVED_JSON": json.dumps([{"id": r["id"], "rule": r["rule"]} for r in _approved_now()], indent=1, ensure_ascii=False),
     }
     prompt, diff_says, _check_says = _prompts()
     prompt = _fill(prompt, slots)
@@ -930,25 +931,14 @@ def _reason(cid, his_words="", mode="", how=None):
     except Exception as e:  # noqa: BLE001  no earlier answers to compare with: the step goes on without them
         _err(f"past answers: {type(e).__name__}: {e}")
         past = []
-    out, why = _ask(c, his_words, mode, parent, past=past)
-    if out is not None:
-        t0 = _good(out, _load(), c.get("source"))[2]
-        note = _fix_note(t0, c.get("avoid"))
-        if note:
-            out, why = _ask(c, his_words, mode, parent, note=note, past=past)
-    tally = {}
-    if out is not None:
-        kind, rid, text, other = _settled(out, _load(), c, his_words, mode)
-        if kind in ("refine", "new", "merge"):
-            rules = _load()["rules"]
-            versions = {"new": text}
-            if kind == "refine":
-                versions["old"] = rules[rid].get("rule")
-            if kind == "merge":
-                versions.update(a=rules[rid].get("rule"), b=rules[other].get("rule"))
-            tally, cwhy = _check(versions, past)
-            if tally is None:
-                out, why = None, cwhy
+    stale = False
+    for _try in range(RERUNS + 1):
+        seen = _approved_sig()
+        out, why, tally = _think(c, his_words, mode, parent, past)
+        stale = _approved_sig() != seen
+        if not stale:
+            break
+        _log(f"{cid}: a rule he approved landed while the reason step ran; run again with it")
     with _lock:
         got = _load()
         if claimed and (got["cards"].get(cid) or {}).get("working") != claim_mark:
@@ -956,6 +946,14 @@ def _reason(cid, his_words="", mode="", how=None):
             return None
         cc = got["cards"].get(cid) or dict(c)
         cc.pop("working", None)
+        if stale:       # rules he approved kept landing on every run: no result from stale facts; the next check runs it again
+            cc.update(state="pending")
+            if mode:
+                cc.update(words=his_words, mode=mode, how=how)
+            got["cards"][cid] = cc
+            _save(got)
+            _log(f"{cid}: rules he approved changed on every run; no result kept, waiting for the next check")
+            return None
         if out is None:
             cc.update(state="pending", failed=why)       # tried again by the next pass (run_pending), his words kept
             if mode:
@@ -1082,6 +1080,68 @@ def _reason(cid, his_words="", mode="", how=None):
         _save(got)
         _log(f"{cid}: {kind} {rid} ({how})")
         return f"{said}: \"{got['rules'][rid]['rule']}\""
+
+
+RERUNS = 2      # a reason step run again at most this often when rules he approves land while it runs
+
+
+def _approved_now():
+    """The rules he wrote or approved that are on: [{"id", "rule"}], for the reason step to read (never to change)."""
+    try:
+        import filters
+        return [{"id": str(r["id"]), "rule": r.get("text")} for r in filters.rules(only_on=True)]
+    except Exception as e:  # noqa: BLE001
+        _err(f"approved rules: {type(e).__name__}: {e}")
+        return []
+
+
+def _approved_sig():
+    return sorted((r["id"], r["rule"]) for r in _approved_now())
+
+
+def _think(c, his_words, mode, parent, past):
+    """One reason run on the card's lesson as it is now, with the form fixed once and a new wording checked against his
+    earlier answers: (reply or None, why not, the check's tally)."""
+    out, why = _ask(c, his_words, mode, parent, past=past)
+    if out is not None:
+        t0 = _good(out, _load(), c.get("source"))[2]
+        note = _fix_note(t0, c.get("avoid"))
+        if note:
+            out, why = _ask(c, his_words, mode, parent, note=note, past=past)
+    tally = {}
+    if out is not None:
+        kind, rid, text, other = _settled(out, _load(), c, his_words, mode)
+        if kind in ("refine", "new", "merge"):
+            rules = _load()["rules"]
+            versions = {"new": text}
+            if kind == "refine":
+                versions["old"] = rules[rid].get("rule")
+            if kind == "merge":
+                versions.update(a=rules[rid].get("rule"), b=rules[other].get("rule"))
+            tally, cwhy = _check(versions, past)
+            if tally is None:
+                out, why = None, cwhy
+    return out, why, tally
+
+
+def settle(cid, state, rule=None):
+    """One press, one learning path (1.4): when his words on a card became a rule offer ("offer"), or he approved the rule
+    offered on it ("approved", with the saved rule), that is the card's lesson. A reason step still running for the card
+    finds the card taken over and its result is dropped; none is started for it."""
+    try:
+        if _replaying() or not cid:
+            return
+        with _lock:
+            got = _load()
+            cc = {k: v for k, v in (got["cards"].get(cid) or {}).items() if k in ("lines", "source", "section")}
+            cc.update(state=state, at=_now())
+            if rule:
+                cc.update(approved=str(rule.get("id")), approved_text=rule.get("text"))
+            got["cards"][cid] = cc
+            _save(got)
+        _log(f"{cid}: its lesson is {'the rule he approved' if state == 'approved' else 'the rule offered on it'}")
+    except Exception as e:  # noqa: BLE001
+        _err(f"settle {cid}: {type(e).__name__}: {e}")
 
 
 def _settled(out, got, c, his_words, mode):
