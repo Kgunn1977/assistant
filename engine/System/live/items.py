@@ -985,7 +985,13 @@ def card_for(iid, wait=False):
 
 
 def export(pass_id):
-    """Write Live\\items.json: everything not done, plus what was done lately."""
+    """Write Live\\items.json: everything not done, plus what was done lately. One writer at a time, across programs: a
+    card's side job lands its answers there too."""
+    with common.items_lock:
+        return _export(pass_id)
+
+
+def _export(pass_id):
     import settings_page
     cutoff = common.now() - dt.timedelta(days=settings_page.done_days())     # the owner's choice in Settings; 7 when none
     stamp_from()

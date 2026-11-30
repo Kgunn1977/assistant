@@ -351,6 +351,9 @@ def _unlock_byte(fd):
         os.close(fd)
 
 
+items_lock = FileLock(ITEMS_JSON)      # one writer of items.json at a time, across programs (a pass, the listener, card side jobs)
+
+
 def _plain(o):
     if isinstance(o, (dt.datetime, dt.date)):
         return o.isoformat(timespec="seconds") if isinstance(o, dt.datetime) else o.isoformat()

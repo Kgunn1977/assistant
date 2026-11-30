@@ -79,6 +79,7 @@ SETUP_ONLY = "It is changed with a command in Claude on your computer: /assistan
 LIMIT_SAYS = "I've reached today's limit on AI use, so I read nothing new until midnight."
 
 RUNS = os.path.join(common.HOME, "ai_runs.json")
+_runs_lock = common.FileLock(RUNS)
 LAST_GATHER = os.path.join(common.HOME, "last_gather.json")
 ALERTS_HELD = os.path.join(common.HOME, "alerts_held.json")
 LOG = os.path.join(common.LOGS, "settings.log")
@@ -325,7 +326,8 @@ def runs_today():
 def count_run():
     """One more Claude run started today. Called by everything that starts one. Never raises."""
     try:
-        common.write_json(RUNS, {"day": common.now().date().isoformat(), "runs": runs_today() + 1})
+        with _runs_lock:        # card side jobs count side by side: one writer at a time, so no run goes uncounted
+            common.write_json(RUNS, {"day": common.now().date().isoformat(), "runs": runs_today() + 1})
     except OSError:
         pass
 

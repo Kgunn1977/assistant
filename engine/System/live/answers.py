@@ -52,8 +52,8 @@ DUPLICATE_SECONDS = 10   # the same answer on the same item again this soon is o
 _recent = {}             # (id, action, text) -> (when it was acted on, what was returned)
 _flusher = {"thread": None}
 _lock = threading.Lock()
-_landing = threading.Lock()     # one lander at a time in this process: the same answer is never written twice at once
-_file_lock = threading.Lock()   # one change to items.json at a time inside this process
+_landing = common.FileLock(os.path.join(common.ANSWERS, "landing"))     # one lander at a time across programs: the same answer is never written twice at once
+_file_lock = common.items_lock  # one change to items.json at a time across programs (card side jobs run side by side)
 
 
 # --- small tools ----------------------------------------------------------------------
@@ -866,7 +866,7 @@ def _patch_snapshot(changed):
 
 def land_now():
     """Land every waiting answer if the database is free. Returns True when
-    nothing is left waiting. One lander at a time in this process."""
+    nothing is left waiting. One lander at a time across programs."""
     with _landing:
         return _land_waiting()
 
@@ -2469,3 +2469,44 @@ def transform(item, rec):  # noqa: F811
             f.pop("asks", None)
             f.pop("draft", None)
     return f
+
+
+def side_job():
+    """The listener's side job (listen.py side_run): one answer on a card, acted on in a program of its own. The answer as
+    JSON on stdin; the result as the last line on stdout, with not_done set when the card's run made no reply."""
+    rec = json.loads(sys.stdin.read())
+    if rec.pop("_retry", False):        # the first try's half of the talk goes, so the retry is the same message run again
+        import chat
+        chat.forget(rec.get("id"), rec.get("at"))
+    out = act_on_answer(rec)
+    wait_landed()
+    item = next((i for i in out.get("items") or [] if isinstance(i, dict) and i.get("id") == rec.get("id")), {})
+    lp = item.get("last_press") if isinstance(item.get("last_press"), dict) else {}
+    import settings_page
+    limit = str(lp.get("happened") or out.get("result") or "").startswith(settings_page.LIMIT_SAYS)
+    if not out.get("ok") or (lp.get("claude") and lp.get("ok") is False and not limit):
+        out = dict(out, not_done=True, why=str(out.get("error") or "the run made no reply")[:160])
+    print()
+    print(json.dumps(out, default=common._plain), flush=True)
+
+
+def not_done(rec, why=""):
+    """A card answer tried twice that did not get done (listen.py side_run): the card comes back to the owner saying so,
+    with his words, and its answer is cleared so nothing runs it again by itself."""
+    snap = common.read_json(common.ITEMS_JSON, {}).get("items") or []
+    was = next((i for i in snap if i.get("id") == rec.get("id")), None)
+    if was is None:
+        return {"ok": False, "error": "That card is gone, so nothing was changed.", "items": []}
+    words = (rec.get("text") or "").strip()
+    said = ("I tried twice, but your answer did not get done" + (f" ({why})" if why else "") + "."
+            + (f' You wrote: "{words[:300]}".' if words and not words.startswith("{") else "")
+            + " Answer the card again when you're ready.")
+    state = was.get("state") if was.get("state") in ("question", "yours") else "yours"
+    item, _ = _land(_set(rec["id"], did=said, state=state, answer=None, answered_at=None))
+    _own_landed(rec["id"])
+    return {"ok": True, "not_done": True, "items": [item] if item else [], "result": said, "thought": False, "secs": {}}
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--side-job"]:
+    import answers      # the module itself, never a second copy of it as __main__
+    answers.side_job()

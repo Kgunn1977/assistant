@@ -326,7 +326,7 @@ def _apply_marks(items, marks):
     hit = False
     for m in marks or []:
         if not isinstance(m, (list, tuple)) or len(m) < 3 or m[0] not in items or items[m[0]].get("at") != m[1] \
-                or m[2] not in ("working", "done", "failed"):
+                or m[2] not in ("queued", "working", "done", "failed"):
             continue
         items[m[0]]["status"] = m[2]
         items[m[0]]["outcome"] = m[3][:2000] if len(m) > 3 and isinstance(m[3], str) else ""

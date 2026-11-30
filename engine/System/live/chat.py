@@ -38,7 +38,7 @@ CHAT_JSON = os.path.join(common.HOME, "chat.json")
 KEEP_TURNS = 40          # kept on disk
 SHOW_TURNS = 12          # sent to the page
 MODEL = "haiku"
-_lock = threading.Lock()
+_lock = common.FileLock(CHAT_JSON)     # the box's and the cards' talk files: one writer at a time, across programs
 _one = threading.Lock()         # one message to the session at a time
 SMALL = set("""the and for you your are was not but have has had with that this from they them then than what when where who why
 how can could would should will did does about into its his her him she just need want know said say tell show give get got out all
@@ -88,6 +88,18 @@ def _add(turn):
         d = load()
         d["turns"] = (d["turns"] + [turn])[-KEEP_TURNS:]
         common.write_json(CHAT_JSON, d)
+
+
+def forget(card_id, at):
+    """A card answer tried again (answers.side_job): its first try, from his message on, leaves the card's own talk, so the
+    retry runs that message afresh and is never taken for one already answered."""
+    with _lock:
+        d = common.read_json(CARD_TALK, None)
+        turns = ((d or {}).get("cards") or {}).get(card_id) if isinstance(d, dict) else None
+        n = next((k for k, t in enumerate(turns) if t.get("who") == "you" and t.get("at") == at), None) if isinstance(turns, list) else None
+        if n is not None:
+            d["cards"][card_id] = turns[:n]
+            common.write_json(CARD_TALK, d)
 
 
 def note_exchange(text, said, card, at=None):

@@ -49,6 +49,11 @@ jobs = queue.Queue()
 long_jobs = queue.Queue()    # presses whose work runs long (a Card on messages, a mail refresh): their own worker, so no press waits behind one
 LONG = ("mail-card:", "msg-card:", "mail-pull:")
 state_lock = threading.Lock()
+SIDE_MOST = 5                # answers on cards run as side jobs, at most this many at once; the rest wait their turn
+SIDE_SECONDS = int(os.environ.get("ASSISTANT_CARD_SLOW_SECONDS") or 600)     # a side job with no result after this is ended
+side_jobs = queue.Queue()
+side_running = set()         # cards with a side job running now: a second answer on the same card waits for the first
+side_turn = threading.Condition()
 acted_on = {}                # item key -> the answer the engine acted on, so an Undo can be passed on at once
 
 
@@ -144,7 +149,7 @@ def push(cfg, changed, marks):
 
 
 def act(cfg, act_on_answer, key, rec):
-    """One answer, start to finish. Runs on the worker thread."""
+    """One answer, start to finish. Runs on a worker thread (a side job's own, for an answer on a card)."""
     t0 = time.time()
     at = rec.get("at")
     try:
@@ -179,6 +184,7 @@ def act(cfg, act_on_answer, key, rec):
     elif not refusal:
         problem("answer", f"an answer could not be acted on: {(out or {}).get('error') or 'the engine is not available'}"[:300])
     words = (out or {}).get("result") if ok else ((out or {}).get("error") if str(rec.get("id") or "").startswith("rm:") else NOT_ACTED)
+    status = "failed" if (out or {}).get("not_done") else "done" if ok else "failed"     # a card that came back undone shows so
     if ok:
         with state_lock:                 # the engine has it; the 15-minute pass must not hand it over again
             s = load_state(cfg)
@@ -189,7 +195,7 @@ def act(cfg, act_on_answer, key, rec):
     changed = (out or {}).get("items") or []
     as_of = next((str(i.get("updated_at") or "") for i in changed if isinstance(i, dict) and i.get("id") == rec.get("id")), "")
     try:
-        push(cfg, changed, [[key, at, "done" if ok else "failed", words or "Done", as_of]])
+        push(cfg, changed, [[key, at, status, words or "Done", as_of]])
         shown = "result on the page"
     except Exception as e:  # noqa: BLE001
         shown = f"result NOT sent to the page ({type(e).__name__})"
@@ -226,6 +232,94 @@ def take_back(cfg, act_on_answer, key, rec):
 def queue_for(rec):
     """The worker queue a press goes to: a long job's own, else the presses' one, in the order they came."""
     return long_jobs if str(rec.get("id") or "").startswith(LONG) else jobs
+
+
+def on_card(rec):
+    """An answer given on one of the cards (its words or a press): a side job of its own."""
+    if rec.get("_undo") or rec.get("action") != "answer":
+        return False
+    try:
+        with open(publish.ITEMS_JSON, encoding="utf-8") as f:
+            cards = json.load(f).get("items") or []
+    except (OSError, ValueError):
+        return False
+    return any(isinstance(c, dict) and c.get("id") == rec.get("id") for c in cards)
+
+
+def enqueue(cfg, key, rec):
+    """An answer to its queue. One on a card is a side job, marked on the page as waiting its turn until a slot is free."""
+    if not on_card(rec):
+        queue_for(rec).put((cfg, key, rec))
+        return
+    try:
+        site(cfg, "progress", {"marks": [[key, rec.get("at"), "queued", ""]]})
+    except Exception as e:  # noqa: BLE001
+        log(f"{rec.get('id')}: could not mark it as waiting its turn ({type(e).__name__})")
+    side_jobs.put((cfg, key, rec))
+
+
+def side_worker():
+    """One of SIDE_MOST slots: takes the next answer on a card and acts on it as a side job (side_run)."""
+    while True:
+        cfg, key, rec = side_jobs.get()
+        iid = rec.get("id")
+        with side_turn:
+            while iid in side_running:
+                side_turn.wait()
+            side_running.add(iid)
+        try:
+            act(cfg, side_run, key, rec)
+        except BaseException as e:  # noqa: BLE001
+            problem("answer", f"an answer ran into trouble and waits for the next time I check for messages ({type(e).__name__}: {str(e)[:200]})")
+        finally:
+            with side_turn:
+                side_running.discard(iid)
+                side_turn.notify_all()
+            rsi_due.set()
+
+
+def _secs(n):
+    return f"{n // 60} minutes" if n >= 120 else f"{n} seconds"
+
+
+def _side_once(answer):
+    """One try: the engine acts on the answer in a program of its own (answers.side_job), ended with everything it started
+    when it gives no result within SIDE_SECONDS. (result, "") or (None, why it did not get done)."""
+    import subprocess
+    p = subprocess.Popen([sys.executable, os.path.join(ENGINE, "answers.py"), "--side-job"], cwd=ENGINE, stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        out, err = p.communicate(json.dumps(answer, default=str).encode("utf-8"), timeout=SIDE_SECONDS)
+    except subprocess.TimeoutExpired:
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, timeout=60,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        p.communicate()
+        return None, f"no result within {_secs(SIDE_SECONDS)}"
+    lines = [x for x in out.decode("utf-8", "replace").splitlines() if x.strip()]
+    try:
+        got = json.loads(lines[-1])
+    except (IndexError, ValueError):
+        said = err.decode("utf-8", "replace").strip()
+        problem("answer", f"a card's side job ended with no result (exit {p.returncode}): {said[-300:]}")
+        return None, "it stopped with no result"
+    if got.get("not_done"):
+        return None, str(got.get("why") or "")
+    return got, ""
+
+
+def side_run(answer, on_update=None):
+    """An answer on a card, acted on as a side job: a failed or slow try is tried once more; after the second the card comes
+    back to the owner saying it did not get done (answers.not_done), and nothing runs it again by itself."""
+    why = ""
+    for n in (1, 2):
+        got, why = _side_once(dict(answer, _retry=n > 1))
+        if got is not None:
+            return got
+        log(f"{answer.get('id')}: try {n} of 2 did not get done ({why})")
+    if ENGINE not in sys.path:
+        sys.path.insert(0, ENGINE)
+    import answers
+    return answers.not_done(answer, why)
 
 
 def worker(q=jobs):
@@ -340,7 +434,7 @@ def line(cfg):
             av = reply.get("av", av)
             for key, rec in new_answers(cfg, reply.get("answers"), queued):
                 log(f"{rec.get('id')} {rec.get('action')}: answer arrived")
-                queue_for(rec).put((cfg, key, rec))
+                enqueue(cfg, key, rec)
             # Only an Undo the owner pressed counts; an answer the engine's pass cleared from the page is not one.
             undone = reply.get("undone") or {}
             with state_lock:
@@ -479,6 +573,8 @@ def main():
     start_texts_link()
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=worker, args=(long_jobs,), daemon=True).start()
+    for _ in range(SIDE_MOST):
+        threading.Thread(target=side_worker, daemon=True).start()
     threading.Thread(target=rsi_worker, daemon=True).start()
     rsi_due.set()                                     # jobs left queued when this program last stopped
     threading.Thread(target=refresh_once, daemon=True).start()

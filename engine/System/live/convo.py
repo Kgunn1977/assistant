@@ -36,6 +36,9 @@ CARDS = os.path.join(common.paths.STATE, "convo_cards.json")     # {card id: tha
 MOST_CARDS = 300            # card sessions kept; the ones talked in longest ago go first
 
 
+_store_lock = common.FileLock(CARDS)
+
+
 def _record(key=None):
     if key:
         r = (common.read_json(CARDS, {}) or {}).get(key)
@@ -45,12 +48,13 @@ def _record(key=None):
 
 
 def _keep(key, rec):
-    if not key:
-        common.write_json(STATE, rec)
-        return
-    all_ = {k: v for k, v in (common.read_json(CARDS, {}) or {}).items() if isinstance(v, dict)}
-    all_[key] = dict(rec, last=common.now().isoformat(timespec="seconds"))
-    common.write_json(CARDS, dict(sorted(all_.items(), key=lambda kv: str(kv[1].get("last") or ""))[-MOST_CARDS:]))
+    with _store_lock:       # card side jobs run side by side: one writer of the session records at a time
+        if not key:
+            common.write_json(STATE, rec)
+            return
+        all_ = {k: v for k, v in (common.read_json(CARDS, {}) or {}).items() if isinstance(v, dict)}
+        all_[key] = dict(rec, last=common.now().isoformat(timespec="seconds"))
+        common.write_json(CARDS, dict(sorted(all_.items(), key=lambda kv: str(kv[1].get("last") or ""))[-MOST_CARDS:]))
 
 
 def today_session(key=None):
