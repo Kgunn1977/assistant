@@ -152,10 +152,31 @@ def may_check(item):
     return not str((item or {}).get("source_key") or "").startswith(NO_OFFER)
 
 
+# a question, or a request to be told something; a standing instruction put politely ("can you always ...?") is not one
+_ASKED = re.compile(r"(?:(?:what|why|how|who|which|where|when)(?:'s| is| are| was| were| do| does| did| can| could| would| will| has| have| many| much)\b"
+                    r"|(?:(?:can|could|would|will) you )?(?:please )?(?:show|tell|list|give|remind|explain|read)\b(?!(?: me)? (?:when|if|whenever|as soon|less|more|fewer|only)\b))", re.I)
+_STANDING = re.compile(r"\b(always|never|from now|going forward|every time|each time|whenever|in (?:the )?future|stop)\b", re.I)
+_POLITE = re.compile(r"(?:can|could|would|will) you\b|please\b|why not\b|why don'?t\b", re.I)
+
+
+def question(words):
+    """True when every sentence of the typed words asks something: they are answered, never offered as a rule."""
+    parts = [p.strip() for p in re.split(r"(?<=[.?!])\s+|\n+", str(words or "")) if p.strip()]
+
+    def asks(p):
+        standing = bool(_STANDING.search(p))
+        if p.endswith("?"):
+            return not (standing and _POLITE.match(p))
+        return bool(_ASKED.match(p)) and not standing
+    return bool(parts) and all(asks(p) for p in parts)
+
+
 def check(item, words, talk=None, offered=None):
     """One run. {"rule", "way", "say", "reason"} when the words read as a standing rule, else None (the reason may be empty:
     offer_fields then takes his words). offered: what the card's chat
     said or gave as a rule when it offered one from these words (chat.py), so the rule is written from that offer."""
+    if not talk and question(words):    # whatever a run would return: a question is never turned into a rule offer
+        return None
     facts = {k: item.get(k) for k in ("title", "header", "detail", "source_who", "source_ref", "area", "kind")}
     turns = [t for t in talk or [] if isinstance(t, dict)]
     told = ("" if not turns else "\nThey are now rewording a rule proposed from those words. The talk so far, oldest first "
