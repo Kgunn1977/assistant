@@ -158,7 +158,7 @@ def propose(item, way, words="", pressed=None):
             if words else "")
     out, why = _ask(item, way, told, pressed)
     if out is None:
-        return None, f"I could not work out a rule just now ({why}). Nothing was changed; you can write one yourself in Settings, under Filters, Rules."
+        return None, f"I could not work out a rule just now ({why}). Nothing was changed; you can write one yourself in Settings, Automation, Rule book."
     card_ = _card(filters.next_rule_id(), out["rule"], way, item.get("header") or item.get("title"), out.get("note"),
                   reason=filters._reason(out.get("reason")) or _pressed(way, item, words, pressed), pressed=pressed)
     return card_, f"I proposed a rule: \"{card_['rule']['text']}\" It is a card on your page; nothing changes until you approve it."
@@ -185,7 +185,7 @@ def approve(item):
     saved = filters.add_rule(rule.get("text") or str(item.get("title") or "")[10:], rule.get("way") or "show_less", rule.get("from"), rid=rid,
                              reason=rule.get("reason") or "")
     clash = [(a, b) for a, b in filters.contradictions(filters.rules()) if saved["id"] in (a["id"], b["id"])]
-    said = "The rule is saved. It starts the next time I check for messages. You can change or pause it in Settings, under Filters, Rules."
+    said = "The rule is saved. It starts the next time I check for messages. You can change or pause it in Settings, Automation, Rule book."
     if clash:
         other = clash[0][1] if clash[0][0]["id"] == saved["id"] else clash[0][0]
         said += f" It pulls against another rule of yours: \"{other['text']}\". Both are on; change or pause one."

@@ -252,7 +252,7 @@ def save_correction(text, source, reason=""):
     same = next((r for r in rules() if r["way"] == "card_rule" and " ".join(r["text"].lower().split()) == low), None)
     rule = same or add_rule(text, "card_rule", source, reason=reason)
     shown = text if low.startswith("from now on") else "from now on, " + text[:1].lower() + text[1:]
-    return rule, f"Saved: {shown[:1].upper() + shown[1:]} (Settings, Filters, Rules, to change or remove it.)"
+    return rule, f"Saved: {shown[:1].upper() + shown[1:]} (Settings, Automation, Rule book, to change or remove it.)"
 
 
 # --- holds the machinery makes ---------------------------------------------------------------------

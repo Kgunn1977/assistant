@@ -4921,19 +4921,21 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       if (rows.length) o += '<details class="more" data-d="' + h(k) + '"' + (S.open[k] ? ' open' : '') + '><summary>' + h(sec.label) + ' <span class="cnt">' + rows.length + '</span></summary>' +
         '<div class="inside"><ul class="rows">' + rows.map(rbItem).join('') + '</ul></div></details>';
     });
-    if (!o) return sPart('rulebook', 'Rule book', '<p class="say">Nothing yet. The rule book fills as you use your cards.</p>' + freshLine(), d.explain);
-    return sPart('rulebook', 'Rule book', '<p class="say">Your answers on cards, beside what I did. Open a group to review it.</p>' + o +
+    if (!o) return sPart('rulebook', 'Decision log', '<p class="say">Nothing yet. The decision log fills as you use your cards.</p>' + freshLine(), d.explain);
+    return sPart('rulebook', 'Decision log', '<p class="say">Your answers on cards, beside what I did. Open a group to review it.</p>' + o +
       (d.more ? '<p class="say">' + (d.more === 1 ? '1 older entry' : d.more + ' older entries') + ' not shown here.</p>' : '') + freshLine(), d.explain);
   }
-  /* Settings, Your rules (lesson_rules.py): every rule learned from his answers, as a sentence, with its weight, its strength
-     in plain words ("confirmed 4 times, contradicted once") and what I do with it; Edit changes its words, Delete removes it
-     (asked first). Each is one press sent at once, its outcome held here until the next update brings the list. */
+  /* Settings, Automation, Rule book (rule_list.py): every rule in one list, by message source. Under All sources, the rules he
+     wrote or approved, added, changed, paused and removed as before (saved with Save, as the Filters part did), then the
+     learned rules for every source; under each source, the rules learned from it. A learned rule shows its weight, its
+     strength in plain words ("confirmed 4 times, contradicted once") and what I do with it; Edit changes its words, Delete
+     removes it (asked first). Each is one press sent at once, its outcome held here until the next update brings the list. */
   var LR = {did: {}, edit: '', text: '', del: ''};
   function lrItem(r) {
     var x = LR.did[r.id], got = x && S.ans[x.key], said = got ? (got.outcome || got.result || (got.status === 'failed' ? 'That did not go through.' : '')) : '';
     if (x && x.op === 'delete' && got && got.status === 'done' && !/^Not done/.test(said)) return '';
     var o = '<li><span class="t">' + hc(r.rule) + '</span>' +
-      '<span class="src">' + (r.retired ? 'Retired. ' : '') + (r.book ? h(r.book) + ' rule. ' : '') + 'Weight ' + h(String(r.weight)) + ': ' + h(r.strength) + '.' +
+      '<span class="src">' + (r.retired ? 'Retired. ' : '') + ((r.sources || []).length > 1 ? 'Learned from ' + h(r.sources.join(' and ')) + '. ' : '') + 'Weight ' + h(String(r.weight)) + ': ' + h(r.strength) + '.' +
       (r.last_used ? ' Last used ' + h(fmtD(D(r.last_used))) + '.' : '') + ' ' + h(r.use) + '</span>' +
       (r.narrower ? '<span class="src">A narrower case of: ' + hc(r.narrower) + '</span>' : '');
     if (x && got && got.status !== 'done' && got.status !== 'failed') return o + '<span class="said">Saving</span></li>';
@@ -4945,11 +4947,17 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       '<button class="btn" type="button" data-s="lr-del" data-r="' + h(r.id) + '">Delete</button></div></li>';
   }
   function lrBlock() {
-    var d = sAll().lesson_rules;
+    var d = sAll().rules, mine = sDef('filter', 'rules'), o = '';
     if (!d) return '';
-    var rows = (d.rules || []).map(lrItem).join('');
-    return sPart('lessons', 'Your rules', rows ? '<p class="say">What I learned from your answers on cards, strongest first.</p><ul class="rows">' + rows + '</ul>' :
-      '<p class="say">No rules yet. I write one from the reason behind each answer you give on a card.</p>', d.explain);
+    (d.sections || []).forEach(function (sec) {
+      var rows = (sec.learned || []).map(lrItem).join('');
+      if (!sec.approved && !rows) return;
+      o += '<h3 class="subhead">' + h(sec.label) + '</h3>';
+      if (sec.approved && mine) o += sRules(mine, 'Rules you wrote or approved', '');
+      if (rows) o += (sec.approved ? '<div class="set-sub">Rules I learned from your answers</div>' : '') + '<ul class="rows">' + rows + '</ul>';
+    });
+    return sPart('rules', 'Rule book', '<p class="say">Every rule I follow, by message source. Learned rules are strongest first.</p>' + (o ||
+      '<p class="say">No rules yet. I write one from the reason behind each answer you give on a card.</p>'), d.explain);
   }
   function lrClick(a, b) {
     var id = b.getAttribute('data-r');
@@ -4959,7 +4967,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (a !== 'lr-save' && a !== 'lr-del-go') return;
     var op = a === 'lr-save' ? 'edit' : 'delete', body = {op: op, rule: id}, key = 'lesson-rule:' + Date.now();
     if (op === 'edit') body.text = String(LR.text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-    if (!chgSend(key, JSON.stringify({lesson_rule: body}), 'Your rules', op === 'edit' ? 'Saving the rule' : 'Deleting the rule')) return;
+    if (!chgSend(key, JSON.stringify({lesson_rule: body}), 'Rule book', op === 'edit' ? 'Saving the rule' : 'Deleting the rule')) return;
     LR.did[id] = {op: op, key: key}; LR.edit = ''; LR.del = '';
     render();
   }
@@ -5043,7 +5051,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
     if (a !== 'rb-keep' && a !== 'rb-retire' && a !== 'rb-save') return;
     var op = a === 'rb-save' ? 'edit' : a.slice(3), body = {op: op, message: m}, key = 'rule-book:' + Date.now();
     if (op === 'edit') { body.right = RB.right === 'hide' ? 'hide' : 'show'; body.note = String(RB.note || '').replace(/\s+/g, ' ').trim().slice(0, 300); }
-    if (!chgSend(key, JSON.stringify({rule_book: body}), 'Rule book', op === 'keep' ? 'Keeping it' : op === 'retire' ? 'Leaving it out of what I learn from' : 'Saving your answer')) return;
+    if (!chgSend(key, JSON.stringify({rule_book: body}), 'Decision log', op === 'keep' ? 'Keeping it' : op === 'retire' ? 'Leaving it out of what I learn from' : 'Saving your answer')) return;
     RB.did[m] = {op: op, key: key, right: body.right};
     if (op === 'edit') RB.edit = '';
     render();
@@ -5760,7 +5768,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
   var SET_TREE = [
     {id: 'me', label: 'General', say: 'Profile, appearance, calendar and sign-in.', parts: ['you', 'page', 'calendar', 'signin']},
     {id: 'in', label: 'Inbox', say: 'Sources, filters, notifications and mail.', parts: ['watch', 'filter', 'alerts', 'maildevice', 'mailrules']},
-    {id: 'do', label: 'Automation', say: 'Approvals, writing style, the weekly review, your rules, the rule book and learning levels.', parts: ['acting', 'voice', 'review', 'lessons', 'rulebook', 'learning']},
+    {id: 'do', label: 'Automation', say: 'Approvals, writing style, the weekly review, the rule book, the decision log and learning levels.', parts: ['acting', 'voice', 'review', 'rules', 'rulebook', 'learning']},
     {id: 'cost', label: 'AI and usage', say: 'AI model and daily limit.', parts: ['thinking']},
     {id: 'tools', label: 'Tools', say: 'Guided setups, project tools, commands and change history.', parts: ['tools', 'changes']}
   ];
@@ -6143,6 +6151,7 @@ html.apv-doc .apv-say{margin:12px 0 0;color:var(--fg-2)}
       list.forEach(function (x) {
         if (combined && x.id === 'hidden' && x.control === 'checks') return;            /* drawn as the ticks of the order list */
         if (g === 'page' && APV_IDS[x.id] && !sFixed(x)) { if (!look) inner += '\u0001'; look += sOne(x); return; }   /* with the preview beside them */
+        if (g === 'filter' && x.control === 'rules') return;                           /* listed in the Rule book, under All sources */
         inner += sOne(x);
       });
       if (look) inner = inner.replace('\u0001', '<div class="apv-row"><div class="apv-ctl">' + look + '</div>' + apvBox() + '</div>');

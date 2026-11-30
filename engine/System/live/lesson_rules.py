@@ -64,7 +64,7 @@ The plain log of presses (rule_book.jsonl) is kept only as the record rules are 
     answer(rec)                   his words on a card's lesson: why, what is different, a correction, Don't learn from this,
                                   or Discuss (talking the rule's wording over; only Use this wording rewords it, in place)
     on_card(it)                   the card's lesson as the page draws it, or None
-    for_settings(), act(rec)      Settings, Your rules: every rule as a sentence with its strength; Edit and Delete
+    for_settings(), act(rec)      the learned rules for the Rule book (rule_list.py): each as a sentence with its strength; Edit and Delete
     backs(it, pick)               True when a rule heavy enough to act on backs this card's pick (levels.act)
 """
 import json
@@ -1305,7 +1305,7 @@ def _on_card(c, r, st):
     return None
 
 
-# --- Settings, Your rules ----------------------------------------------------------------------------------------------
+# --- the Rule book's learned rules ----------------------------------------------------------------------------------------------
 SETTINGS_EXPLAIN = ("The rules I learned from your answers on cards, each with how many answers went with it (up) and against it "
                     f"(down). A new rule is offered as a choice, and from weight {RECOMMEND_AT:g} it's my recommendation. A rule "
                     "you've gone against more than with is retired: I keep it here but don't use it. Every message source "
@@ -1335,28 +1335,33 @@ def for_settings():
 
 
 def act(rec):
-    """Edit or Delete on one rule in Settings (page id "lesson-rule:<time>"): {"lesson_rule": {"op", "rule", "text"}}."""
+    """Edit or Delete on one rule in the Rule book (page id "lesson-rule:<time>"): {"lesson_rule": {"op", "rule", "text"}}.
+    "rule" may name several ids, comma-separated: the same words learned from more than one source, listed once."""
     try:
         body = json.loads(rec.get("text") or "{}").get("lesson_rule") or {}
     except (ValueError, AttributeError):
         body = {}
-    op, rid, text = body.get("op"), str(body.get("rule") or ""), _one(body.get("text"))
+    op, text = body.get("op"), _one(body.get("text"))
+    ids = [x for x in (s.strip() for s in str(body.get("rule") or "").split(",")) if x]
     with _lock:
         got = _load()
-        if rid not in got["rules"]:
+        ids = [x for x in ids if x in got["rules"]]
+        if not ids:
             return {"ok": True, "items": [], "result": "Not done: that rule is gone already."}
         if op == "delete":
-            _drop_rule(got, rid)
+            for rid in ids:
+                _drop_rule(got, rid)
+                _log(f"{rid}: deleted in Settings")
             _save(got)
-            _log(f"{rid}: deleted in Settings")
             return {"ok": True, "items": [], "result": "I deleted the rule. I won't use it again."}
         if op == "edit":
             if not RULE_MIN <= len(text) <= RULE_MAX:
                 return {"ok": True, "items": [], "result": f"Not done: a rule is {RULE_MIN} to {RULE_MAX} characters."}
-            r = got["rules"][rid]
-            r.setdefault("was", []).append(r.get("rule"))
-            r.update(rule=text, edited=_now())
+            for rid in ids:
+                r = got["rules"][rid]
+                r.setdefault("was", []).append(r.get("rule"))
+                r.update(rule=text, edited=_now())
+                _log(f"{rid}: edited in Settings")
             _save(got)
-            _log(f"{rid}: edited in Settings")
             return {"ok": True, "items": [], "result": "I saved your words. I use the rule as it reads now."}
     return {"ok": True, "items": [], "result": "Not done: I couldn't tell what to change."}

@@ -297,7 +297,7 @@ def asked_card(words, sentence, made, when, n=0, mod="", files=None, source="", 
               + ("It's a change to how I work: Approve makes it (the change is built, checked on your page and can be "
                  "undone); Disapprove or Cancel drops it with nothing changed. Discuss rewords it first."
                  if made == "change" else
-                 "It's a rule for your cards from now on: Approve saves it (Settings, Filters, Rules lists it); Disapprove or Cancel "
+                 "It's a rule for your cards from now on: Approve saves it (Settings, Automation, Rule book lists it); Disapprove or Cancel "
                  "drops it with nothing saved. Discuss rewords it first."))
     iid, _ = items.upsert(key, "chat", kind="question", area="From you", state="question", status=fields["status"], title=title,
                           detail=detail, source_who=common.owner(), source_when=when, extra=fields["extra"],

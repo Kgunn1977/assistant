@@ -823,7 +823,7 @@ def _act_later(rec):
     elif iid.startswith("rule-book:"):  # Keep, Edit or Retire in Settings, Rule book, pressed while nothing listened
         import rule_book
         rule_book.act(rec)
-    elif iid.startswith("lesson-rule:"):    # Edit or Delete in Settings, Your rules, pressed while nothing listened
+    elif iid.startswith("lesson-rule:"):    # Edit or Delete on a learned rule in Settings, Rule book, pressed while nothing listened
         import lesson_rules
         lesson_rules.act(rec)
     elif iid.startswith("lesson:"):         # his words on a card's lesson, given while nothing listened
@@ -2071,12 +2071,12 @@ def act_on_answer(answer, on_update=None):
             _record(rec, t0, {"id": rec["id"], "title": "Contacts"}, "contact_note", out.get("result"),
                     not str(out.get("result") or "").startswith("Not saved"), False)
             return out
-        if str(rec.get("id") or "").startswith("lesson-rule:"):    # Settings, Your rules: Edit or Delete (lesson_rules.py)
+        if str(rec.get("id") or "").startswith("lesson-rule:"):    # Settings, Rule book: Edit or Delete on a learned rule (lesson_rules.py)
             if rec.get("action") != "answer":
                 return {"ok": True, "items": [], "result": "", "thought": False, "secs": {}}
             import lesson_rules
             out = lesson_rules.act(rec)
-            _record(rec, t0, {"id": rec["id"], "title": "Your rules"}, "lesson_rule", out.get("result"),
+            _record(rec, t0, {"id": rec["id"], "title": "Rule book"}, "lesson_rule", out.get("result"),
                     not str(out.get("result") or "").startswith("Not done"), False)
             return out
         if str(rec.get("id") or "").startswith("lesson:"):         # his words or press on a card's lesson (lesson_rules.py)

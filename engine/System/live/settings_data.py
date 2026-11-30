@@ -175,7 +175,7 @@ def defs(now=None):
              explain="How much mail reaches your page as cards. Show more shows anything you might want, including every note a person wrote you, and a new setup starts here; Balanced shows what asks something of you or what you'd plainly want to know (a setup made earlier keeps its choice, Balanced if never changed); Only what needs me shows only what you must decide, answer or do. It starts the next time I check for messages, and anything I hide is under Hidden in Cards, with the reason."),
         _one("filter", "rules", "Rules", "rules", f.get("rules") or [],
              ways=_c((("show_less", "Show less"), ("always_show", "Always show"), ("card_rule", "How cards are written"))),
-             explain="Your own rules, one plain sentence each with a line on why (you can change it), saved as Show less, Always show or How cards are written. I follow them when I sort mail and write cards, and rules you approve on a card or give me in chat are saved here; each can be paused or removed. Starts the next time I check for messages."),
+             explain="Your own rules, one plain sentence each with a line on why (you can change it), saved as Show less, Always show or How cards are written, listed in the Rule book under All sources. I follow them when I sort mail and write cards, and rules you approve on a card or give me in chat are saved there; each can be paused or removed. Starts the next time I check for messages."),
         _one("filter", "always_through", "Priority senders", "list", f.get("always_through") or [],
              explain="Names, addresses or domains, one per line, whose messages I never hide. A message from them always becomes a card and counts for important-sender notifications. Starts the next time I check for messages."),
         _one("filter", "nothing_needed", "Mail needing no action", "choice", f.get("nothing_needed"),
@@ -273,7 +273,7 @@ def defs(now=None):
     except Exception:  # noqa: BLE001  a mod's section never costs the page its settings
         groups = list(GROUPS)
     return {"groups": [{"id": g, "label": w_, "can_save": save} for g, w_, save in groups], "settings": out, "commands": commands(pc),
-            "rule_book": rule_book(), "lesson_rules": lesson_rules(), "contacts": contacts()}
+            "rule_book": rule_book(), "rules": rules(), "contacts": contacts()}
 
 
 CONTACTS_EXPLAIN = ("Everyone you ever wrote to or heard from, in mail, texts and any other channel you connected, one-time senders "
@@ -310,14 +310,14 @@ def rule_book():
     return dict(got, label="Rule book", explain=RULE_BOOK_EXPLAIN)
 
 
-def lesson_rules():
-    """Settings, Your rules: every rule learned from his answers as a sentence, with its weight and strength in plain words
-    (lesson_rules.for_settings). Never costs the page its settings."""
+def rules():
+    """Settings, Automation, Rule book: every rule, approved and learned, in one list by message source (rule_list.py).
+    Never costs the page its settings."""
     try:
-        import lesson_rules as lr
-        return lr.for_settings()
+        import rule_list
+        return rule_list.for_settings()
     except Exception:  # noqa: BLE001
-        return {"label": "Your rules", "explain": "", "rules": [], "count": 0}
+        return {"label": "Rule book", "explain": "", "sections": [], "count": 0}
 
 
 LEVEL_WORDS = ((1, "1 - You teach me on the cards"), (2, "2 - I propose, you promote or reject"), (3, "3 - Automatic, up to 10 tries"))
