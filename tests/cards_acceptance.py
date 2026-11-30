@@ -59,6 +59,7 @@ out["11 server: reply from the account it came to is ready"] = tried("church@exa
 out["11 server: reply from another account he picked is ready"] = tried("work@example.com")[:8]
 # 12: the why line
 import answers, card
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out["12 fallback why has no raw channel prefix"] = card.why({"source_who": "Email: Pat Doe", "source_when": "2026-11-03"})
 out["12 an answer's rewrite carries a new why"] = answers.rebuilt_card(
     {"title": "Old title", "why": "Old reason."}, {"title": "New title", "why": "Pat still needs the date by Friday."}).get("why")
@@ -193,6 +194,7 @@ out["19 put back: every card exactly as it was"] = snap() == before
 out["19 put back: nothing of the rebuild is still owed"] = any(i in ((common.read_json(common.THINK_STATE, {}) or {}).get("rewrite_items") or []) for i in ("L921", "L922"))
 # 20: a correction he gives becomes his rule, shown back, listed in Settings, obeyed by every card writing, removable
 import filters, settings_page, chat
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 card_row("L931", "question", asks=["Reply to the vendor?"])
 chat._run = lambda words, told, sess: ("You will call them instead.\n"
     'ACTION: {"type": "rule", "text": "From now on, file anything from Summit Ridge Fire Protection under Work, never Personal."}\n'

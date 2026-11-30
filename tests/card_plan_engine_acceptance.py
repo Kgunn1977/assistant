@@ -35,6 +35,7 @@ import datetime as dt, hashlib, json, os, secrets, sys, time, urllib.request
 live = sys.argv[1]
 sys.path.insert(0, live); sys.path.insert(0, os.path.join(os.path.dirname(live), "live_page"))
 import common, db, items, answers, chat, card, filters, teach, presses
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 from connections import _store
 out = {}
 PDF, JPG = bytes.fromhex(sys.argv[2]), bytes.fromhex(sys.argv[3])

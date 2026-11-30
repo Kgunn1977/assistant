@@ -182,6 +182,14 @@ def approve(item):
     """Save the rule and switch it on. Plain words. No Claude."""
     rule = item.get("rule") or {}
     rid = int(str(item["source_key"])[len(PREFIX):])
+    go, refused, same = filters.judge_one(rule.get("text") or str(item.get("title") or "")[10:],   # judged against the list first
+                                          next_step="Press No, or change your other rule in Settings, Automation, Rule book "
+                                                    "and press Approve again.")
+    if not go:
+        common.log_line(os.path.join(common.LOGS, "settings.log"), f"filter: rule {rid} not saved: {refused}")
+        return refused
+    if same:
+        return f"That is already your rule: \"{same['text']}\". Nothing new was saved."
     saved = filters.add_rule(rule.get("text") or str(item.get("title") or "")[10:], rule.get("way") or "show_less", rule.get("from"), rid=rid,
                              reason=rule.get("reason") or "")
     clash = [(a, b) for a, b in filters.contradictions(filters.rules()) if saved["id"] in (a["id"], b["id"])]

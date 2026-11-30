@@ -61,6 +61,7 @@ ACT = r'''
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import common, db, answers, rule_book, settings_data
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 posts = json.loads(sys.argv[2])
 before = open(rule_book.STORE, encoding="utf-8").read()
 out = {"said": []}

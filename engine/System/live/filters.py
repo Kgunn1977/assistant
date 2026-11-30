@@ -163,6 +163,70 @@ def check_rules(value):
     return out
 
 
+_retire_after = []      # learned rules a written rule met (duplicate or conflict): retired when the Save is written
+
+
+def judge_written(rows):
+    """Each new or reworded rule of his, judged against every rule on the list before it is kept (rule_judge.py, one model
+    run each). A duplicate or a conflict is not kept: the plain words say which rule it meets, where he is writing it.
+    A judging that failed keeps nothing either. Raises ValueError."""
+    import rule_judge
+    _retire_after.clear()
+    old = {r["id"]: " ".join(str(r.get("text") or "").split()) for r in rules()}
+    for r in rows:
+        if r.get("id") is not None and old.get(r["id"]) == r["text"]:
+            continue                                # unchanged: judged when it was written
+        j = rule_judge.judge(r["text"], rule_store.ALL, skip=[str(r["id"])] if r.get("id") is not None else [])
+        if j["verdict"] == "failed":
+            raise ValueError(f"Not saved: I couldn't check \"{r['text']}\" against your other rules just now. Try again in a minute.")
+        if j["verdict"] in ("duplicate", "conflict") and j["kind"] == "learned":
+            _retire_after.append((j["rule"], "merged" if j["verdict"] == "duplicate" else "his own rule overrides it"))
+            continue                                # his own words win over a rule I learned: that one is retired on save
+        if j["verdict"] == "duplicate":
+            raise ValueError(f"Not saved: \"{r['text']}\" says the same as your rule \"{j['text']}\", which is already in your "
+                             "Rule book. Remove the new one, or change its words.")
+        if j["verdict"] == "conflict":
+            raise ValueError(f"Not saved: \"{r['text']}\" pulls against your rule \"{j['text']}\". Which should I follow? "
+                             "Change or remove one of them, then save.")
+
+
+class RuleRefused(ValueError):
+    """A rule judged against the list and not kept: his to settle, so the card that asked stays open."""
+
+
+OFFER_NEXT = "Press Discuss to change its words, or Disapprove; or change your other rule in Settings, Automation, Rule book."
+
+
+def judge_one(text, skip=(), next_step=OFFER_NEXT):
+    """One rule he is approving (on a card, in Talk), judged against every rule on the list first (rule_judge.py, one model
+    run): (go on, the refusal in plain words or None, the same rule of his already on the list or None). A rule I learned
+    that it duplicates or pulls against is retired: his own words win. A duplicate of his own rule saves nothing new; a
+    conflict with his own rule, or a judging that failed, saves nothing and says why."""
+    import rule_judge
+    t = " ".join(str(text or "").split())
+    j = rule_judge.judge(t, rule_store.ALL, skip=[str(x) for x in skip])
+    if j["verdict"] == "failed":
+        return False, f"Not saved: I couldn't check \"{t}\" against your other rules just now. Press Approve again in a minute.", None
+    if j["verdict"] in ("duplicate", "conflict") and j["kind"] == "learned":
+        _retire_learned(j["rule"], "merged" if j["verdict"] == "duplicate" else "his own rule overrides it")
+        return True, None, None
+    if j["verdict"] == "duplicate":
+        return True, None, next((r for r in rules() if str(r["id"]) == j["rule"]), None)
+    if j["verdict"] == "conflict":
+        return False, f"Not saved: \"{t}\" pulls against your rule \"{j['text']}\". Which should I follow? {next_step}", None
+    return True, None, None
+
+
+def _retire_learned(rid, why):
+    """A learned rule his own written rule met: kept in the list, not used."""
+    with rule_store.lock:
+        got = rule_store.read()
+        r = got["rules"].get(rid)
+        if r and r.get("kind") == "learned":
+            r.update(retired=common.now().isoformat(timespec="seconds"), retired_why=why)
+            rule_store.write(got)
+
+
 def save_rules(clean, seen=None):
     """Write a checked rules list: an entry keeps when it was made and what it came from, a new one starts now,
     one left out is gone. When the page says which rules it had seen, a rule it never saw (approved from a card
@@ -371,6 +435,7 @@ def check(vals):
             out[k] = rows
         elif k == "rules":
             out[k] = check_rules(v)
+            judge_written(out[k])
         elif k == "rules_seen":
             if not isinstance(v, list) or any(isinstance(x, bool) or not isinstance(x, int) for x in v):
                 raise ValueError("The list of rules the page had seen was not understood.")
@@ -391,6 +456,10 @@ def write(vals):
         seen, _seen["ids"] = _seen["ids"], None
         for a, b in save_rules(vals["rules"], seen)[:1]:
             said = (f" These two pull against each other: \"{a['text']}\" and \"{b['text']}\". Both are saved; change or pause one.")
+        for rid, why in _retire_after:
+            _retire_learned(rid, why)
+            said += " A rule I had learned that said otherwise is retired." if why != "merged" else ""
+        _retire_after.clear()
     rest = {k: v for k, v in vals.items() if k != "rules"}
     if rest:
         s = common.settings()

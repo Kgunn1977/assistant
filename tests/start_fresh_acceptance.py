@@ -46,6 +46,7 @@ PRESS = r'''
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
 import common, db, answers
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 db.init_schema()
 out = {}
 out["bare"] = answers.act_on_answer({"id": "start-fresh", "action": "answer", "at": "2026-11-25T09:00:00", "text": ""})["result"]

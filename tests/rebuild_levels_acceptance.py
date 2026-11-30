@@ -31,6 +31,7 @@ ENGINE = r'''
 import datetime as dt, json, os, sys, uuid
 sys.path.insert(0, sys.argv[1]); sys.path.insert(0, os.path.join(sys.argv[1], "core"))
 import common, db, items, rule_book, settings_page, settings_data, grader, coach, rsi_loop, levels, picks, presses, send, ai_steps
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 db.init_schema(); items.ensure()
 out = {}
 now = common.now().replace(microsecond=0)

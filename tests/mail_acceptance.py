@@ -132,6 +132,7 @@ INSIDE = r'''
 import datetime as dt, email, email.policy, hashlib, json, os, secrets, sys, time, urllib.request
 sys.path.insert(0, sys.argv[1]); sys.path.insert(0, os.path.join(os.path.dirname(sys.argv[1]), "live_page"))
 import common, db, items, answers, chat, mail, ready, send, connections
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 A, B = "me@one.example", "me@two.example"
 out = {}
 os.makedirs(os.path.join(common.HOME, "taught", "connections"), exist_ok=True)

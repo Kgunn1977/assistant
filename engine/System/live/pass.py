@@ -271,6 +271,7 @@ def main():
             if card_button.weekly(pass_id):         # while the Card button is on, once a week: keep it on, or turn it off
                 parts.append("the weekly card about the Card button made")
             import rule_store
+            rule_store.judge_moved()                # learned rules moved in by an update, judged against the list
             n11 = rule_store.ask_cards(pass_id)     # a learned rule that pulled against one he approved, as a question
             if n11:
                 parts.append(f"{n11} rule question card(s) made")

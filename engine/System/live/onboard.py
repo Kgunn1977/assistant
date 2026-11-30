@@ -722,6 +722,16 @@ def _noticed_answer(item, text, when, generic):
     iid = item["id"]
     extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
     n = dict(extra.get("noticed") or {})
+    if text == YES or (text and text not in (NOT_QUITE, SKIP_THIS) and not generic):
+        words = n.get("rule") if text == YES else text
+        go, refused, same = filters.judge_one(words or "", next_step="Press Not quite and type how it really is, or Skip this one.")    # judged first
+        if not go:
+            _note(iid, refused, when)       # the card stays open, saying why
+            return refused, None
+        if same:
+            said = f"That is already your rule: \"{same['text']}\". Nothing new was saved."
+            _close(iid, "noticed", said, text, when, status="Rule saved")
+            return said, _after_noticed()
     if text == YES:
         rule = filters.add_rule(n.get("rule") or "", n.get("way") or "card_rule",
                                 source="You said yes on a \"Here's what I noticed\" card", reason=n.get("source") or "")

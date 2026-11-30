@@ -32,6 +32,7 @@ import datetime as dt, hashlib, json, os, sys
 sys.path.insert(0, sys.argv[1])
 draft_file = sys.argv[2]
 import common, db, items, filters, rule_book, grader, settings_page
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out = {}
 db.init_schema()
 items.ensure()

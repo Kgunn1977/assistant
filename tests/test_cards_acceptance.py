@@ -27,6 +27,7 @@ import json, os, sys
 live = sys.argv[1]
 sys.path.insert(0, live); os.chdir(live)
 import common, answers
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 snap = common.read_json(common.ITEMS_JSON, {}).get("items") or []
 by = {str(i.get("source_key")): i for i in snap if str(i.get("source_key") or "").startswith("test:")}
 said = {}

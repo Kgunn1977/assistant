@@ -9,8 +9,11 @@ counts as confirmed.
 
 The move. The first time the list is read where the two old files are (personal\lesson_rules.json, the learned rules and the
 cards' lessons; personal\filter_rules.json, the approved rules), every rule is moved into this list: the approved ones as
-they are, then each learned one judged as a new rule is: the same words as a rule already on the list merge into it, and one
-that pulls against a rule he approved is not kept but put to him as a question on a card (pass.py makes it: ask_cards()).
+they are; a learned one with the same words as a rule already on the list merges into it, and every other learned one
+joins the list and keeps acting from the moment of the move (he reviewed them: "let the rules keep acting"), marked
+"judge_pending" until a check judges it as any new rule is (judge_moved(), rule_judge.py, one model run each): a duplicate
+merges into the rule it repeats, a conflict with a rule he approved takes it out and puts it to him as a question on a card
+(ask_cards()). A judging that fails leaves it acting and marked, for the next check.
 His hand edits and deletions are in the old files already, so they are kept as he left them. The two old files are then
 left untouched under a dated name beside this list (lesson_rules 2026-11-30.json), so the update can be undone: put the old
 version back and copy the two files back to their names. An old file found again at its name (the old version ran after an
@@ -19,6 +22,7 @@ undo) is the truth for its kind of rule: its rules are moved in again in place o
     read()              the list as it is on file (the move made first when it is due)
     write(got)          the whole list written (inside lock)
     lock                one writer at a time across every program and thread
+    judge_moved()       the moved learned rules judged against the list (one model run each); how many were settled
     ask_cards(pass_id)  a question card for each conflict not yet asked; how many were made
 """
 import os
@@ -32,8 +36,6 @@ OLD_APPROVED = os.path.join(common.PERSONAL, "filter_rules.json")
 ALL = "all"
 lock = common.FileLock(STORE)
 
-SHOW_LESS = re.compile(r"\b(show less|less of|hide|never show|keep off)\b", re.I)
-SHOW = re.compile(r"\b(always show|show)\b", re.I)
 
 
 def _empty():
@@ -60,23 +62,6 @@ def write(got):
 
 def _same(text):
     return re.sub(r"[^a-z0-9 ]", "", " ".join(str(text or "").lower().split()))
-
-
-def _way(text):
-    """A learned rule's show-or-hide pull, where its words say one: show_less, always_show or None."""
-    t = str(text or "")
-    return "show_less" if SHOW_LESS.search(t) else "always_show" if SHOW.search(t) else None
-
-
-def _against(text, approved):
-    """The approved rule a learned rule's words pull against, or None (filters.contradictions: the same matter, one way
-    show less and the other always show)."""
-    import filters
-    way = _way(text)
-    if not way:
-        return None
-    me = {"text": text, "way": way, "on": True}
-    return next((a for a in approved if a.get("on", True) and filters.contradictions([a, me])), None)
 
 
 def _dated(path, day):
@@ -133,11 +118,8 @@ def _move():
                 if (k.get("source") or "email") != (r.get("source") or "email"):
                     k["source"] = ALL
             continue
-        against = None if r.get("retired") else _against(r["rule"], approved)
-        if against:                                 # pulls against a rule he approved: a question, not a rule
-            got["asks"].append({"rule": r["rule"], "id": rid, "against": against["text"], "against_id": against["id"],
-                                "asked": None, "made": common.now().isoformat(timespec="seconds")})
-            continue
+        if has_l and not r.get("retired"):          # acting now; judged against the list at the next check
+            r["judge_pending"] = True
         got["rules"][rid] = r
         by_text[_same(r["rule"])] = rid
     common.write_json(STORE, got)
@@ -146,7 +128,43 @@ def _move():
         if os.path.exists(p):
             os.replace(p, _dated(p, day))
     common.log_line(os.path.join(common.LOGS, "lessons.log"),
-                    f"the rules moved into one list: {len(got['rules'])} rules, {len(got['asks'])} put as a question")
+                    f"the rules moved into one list: {len(got['rules'])} rules, "
+                    f"{sum(1 for r in got['rules'].values() if r.get('judge_pending'))} to be judged at the next check")
+
+
+def judge_moved():
+    """Each learned rule moved in by an update, judged against the rest of the list (rule_judge.judge, outside the lock so
+    no one waits on a model run): kept as it is, merged into the rule it repeats, or, when it pulls against a rule he
+    approved, taken out and put to him as a question. A failed judging leaves it acting and marked. Returns how many."""
+    import rule_judge
+    n = 0
+    for rid, r in list(read()["rules"].items()):
+        if not r.get("judge_pending"):
+            continue
+        j = rule_judge.judge(r.get("rule") or "", r.get("source") or "email", skip=[rid])
+        if j["verdict"] == "failed":
+            continue
+        with lock:
+            got = read()
+            held = got["rules"].get(rid)
+            if not held or not held.get("judge_pending"):
+                continue
+            held.pop("judge_pending", None)
+            k = got["rules"].get(j["rule"]) if j["rule"] else None
+            if j["verdict"] == "duplicate" and k:
+                got["rules"].pop(rid)
+                k.setdefault("merged", []).append(rid)
+                if k.get("kind") == "learned":
+                    k["events"] = sorted((k.get("events") or []) + (held.get("events") or []), key=lambda e: e.get("n") or 0)
+                    if (k.get("source") or "email") != (held.get("source") or "email"):
+                        k["source"] = ALL
+            elif j["verdict"] == "conflict" and k and k.get("kind") == "approved":
+                got["rules"].pop(rid)
+                got["asks"].append({"rule": held["rule"], "id": rid, "against": j["text"], "against_id": j["rule"],
+                                    "asked": None, "made": common.now().isoformat(timespec="seconds")})
+            write(got)
+        n += 1
+    return n
 
 
 def ask_cards(pass_id):

@@ -24,6 +24,7 @@ HOLDER = r'''
 import sys, time
 sys.path.insert(0, sys.argv[1])
 import answers
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 con = answers._connect()
 if con is None:
     print("busy", flush=True); sys.exit(3)
@@ -39,6 +40,7 @@ LISTENER_SIDE = r'''
 import sys, time, json
 sys.path.insert(0, sys.argv[1])
 import answers, db
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out = {}
 t = time.time(); con = answers._connect(); out["other_process"] = [con is None, round(time.time() - t, 2)]
 print(json.dumps(out), flush=True)
@@ -48,6 +50,7 @@ SAME_PROGRAM = r'''
 import sys, time, json
 sys.path.insert(0, sys.argv[1])
 import answers, db
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 reader = db.connect(read_only=True)
 t = time.time()
 try:

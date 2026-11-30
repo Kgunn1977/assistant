@@ -38,6 +38,7 @@ import datetime as dt, hashlib, json, os, sys
 live = sys.argv[1]
 sys.path.insert(0, live)
 import common, db, filters
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 sys.path.insert(0, common.paths.CORE)
 import rules, judgment_payload as jp
 CORE = os.path.join(live, "core_rules")
@@ -112,6 +113,7 @@ with open(os.path.join(common.paths.RULES, "Goals.md"), "w", encoding="utf-8", n
 before = open(common.SETTINGS, "rb").read()
 setup_steps.make_home()
 import filters
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 sys.path.insert(0, common.paths.CORE)
 import rules, judgment_payload as jp, start_fresh
 f = filters.get()

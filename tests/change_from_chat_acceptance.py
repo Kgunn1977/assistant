@@ -24,6 +24,7 @@ import json, os, sys
 sys.path.insert(0, sys.argv[1])
 real_claude = sys.argv[2] == "1"
 import common, chat, answers, changes_feed, change_job, mods, items
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 import setup_steps
 sys.path.insert(0, os.path.join(sys.argv[1], "setup"))
 import setup_changes as sc
@@ -107,6 +108,7 @@ UNDO = r'''
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
 import common, answers
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 got = answers.act_on_answer({"id": "change-undo:ch-0001:3", "action": "answer", "text": json.dumps({"press": {"name": "undo_change", "change": "ch-0001"}}),
                              "at": common.now().isoformat(timespec="seconds"), "device": "t"})
 c = json.load(open(os.path.join(common.HOME, "changes", "ch-0001.json"), encoding="utf-8"))

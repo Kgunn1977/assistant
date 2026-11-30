@@ -31,6 +31,7 @@ import datetime as dt, json, os, subprocess, sys, threading, time
 live = sys.argv[1]
 sys.path.insert(0, live)
 import common, db, items, answers, teach
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 from connections import _store
 out = {}
 

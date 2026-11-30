@@ -1846,10 +1846,16 @@ def _offer_answered(item, offer, do, when, on_update):
         it, _ = _land(_set(item["id"], did=said, extra=extra or None, last_press=presses._mark("rule_offer", when, said, ok=ok), **back))
         _asked_told(item, offer, "Approved", said)
         return it, said, False
-    rule = filters.add_rule(offer.get("text") or "", offer.get("way") or "card_rule",
-                            "You told me in Talk to your assistant" if made else
-                            f"Your words on the card \"{str(item.get('header') or item.get('title') or '')[:80]}\"",
-                            reason=offer.get("reason") or "")
+    go, refused, same = filters.judge_one(offer.get("text") or "")     # judged against every rule on the list first
+    if not go:
+        extra[card_rules.OFFER_KEY] = offer         # not saved: the proposal stays, with its four buttons
+        it, _ = _land(_set(item["id"], did=refused, extra=extra, state="question", status="Rule proposed",
+                           last_press=presses._mark("rule_offer", when, refused, ok=False, claude=True)))
+        return it, refused, True
+    rule = same or filters.add_rule(offer.get("text") or "", offer.get("way") or "card_rule",
+                                    "You told me in Talk to your assistant" if made else
+                                    f"Your words on the card \"{str(item.get('header') or item.get('title') or '')[:80]}\"",
+                                    reason=offer.get("reason") or "")
     import lesson_rules
     lesson_rules.settle(item["id"], "approved", rule)       # his approved rule is the card's lesson: one path
     if made:
@@ -1901,6 +1907,15 @@ def _rule_offer(before, item, press, rec, on_update):
     # Approve and Disapprove: his words are acted on for this card, as any typed words are, and no rule is saved from the talk.
     # The rule is saved, and the other cards gone over, only once that run has acted; a run that could not be made leaves the
     # proposal on the card as it was, with its four buttons.
+    same = None
+    if do == "approve":
+        go, refused, same = filters.judge_one(offer.get("text") or "")     # judged against every rule on the list first
+        if not go:          # not saved, and his words not acted on as a rule: the proposal stays, with its four buttons
+            extra = dict(item.get("extra") or {}) if isinstance(item.get("extra"), dict) else {}
+            extra[card_rules.OFFER_KEY] = offer
+            it, _ = _land(_set(item["id"], did=refused, extra=extra, state="question", status="Rule proposed",
+                               last_press=presses._mark("rule_offer", when, refused, ok=False, claude=True)))
+            return it, refused, True
     if do == "approve":
         lead = (f"(I approved this as my standing rule: \"{offer.get('text')}\". The program saves it: do not save it yourself. "
                 "Do on this card what the rule and my words say.)")
@@ -1922,9 +1937,9 @@ def _rule_offer(before, item, press, rec, on_update):
     close_if_free(follow, item)
     it, _ = _land(follow)
     if do == "approve":
-        rule = filters.add_rule(offer.get("text") or "", offer.get("way") or "card_rule",
-                                f"Your words on the card \"{str((before or {}).get('header') or (before or {}).get('title') or '')[:80]}\"",
-                                reason=offer.get("reason") or "")
+        rule = same or filters.add_rule(offer.get("text") or "", offer.get("way") or "card_rule",
+                                        f"Your words on the card \"{str((before or {}).get('header') or (before or {}).get('title') or '')[:80]}\"",
+                                        reason=offer.get("reason") or "")
         import lesson_rules
         lesson_rules.settle(item["id"], "approved", rule)   # his approved rule is the card's lesson: one path
         note, scanned = _scan_after(rule, item["id"], on_update, it or item)
@@ -2232,6 +2247,12 @@ def act_on_answer(answer, on_update=None):
         if press and ok_press and press["name"] == "approve" and teach.is_card(item):
             said = teach.approve(before)
             rid = int(str(item["source_key"])[len(teach.PREFIX):])
+            if said.startswith("Not saved"):        # judged against his rules and refused: the card stays open, saying why
+                item, _ = _land(_set(item["id"], state="question", status="Rule proposed", answer=None, answered_at=None,
+                                     assistant_did=_add((before or {}).get("assistant_did"), said),    # not "You approved"
+                                     last_press=presses._mark("approve", _when(rec), said, ok=False)))
+                said = None
+        if press and ok_press and press["name"] == "approve" and teach.is_card(item) and said is not None:
             kept, scanned = _scan_after(next((r for r in filters.rules() if r["id"] == rid), None), item["id"], on_update, item)
             said = " ".join(x for x in (said, scanned) if x)
             extra = dict(item.get("extra") or {}) if isinstance(item.get("extra"), dict) else {}

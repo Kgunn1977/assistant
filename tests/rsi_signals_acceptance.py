@@ -33,6 +33,7 @@ BUTTONS = r'''
 import datetime as dt, json, os, sys, time
 sys.path.insert(0, sys.argv[1])
 import common, db, items, presses, answers, rule_book, grader, rsi_loop, card, teach
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out = {}
 os.makedirs(common.LOGS, exist_ok=True)         # as every home has: teach logs its run there
 asked = []          # teach's Claude run, stood in: it proposes one made-up rule per way

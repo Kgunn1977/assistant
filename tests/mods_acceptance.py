@@ -60,6 +60,7 @@ INSIDE = r'''
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
 import common, mods, items, answers, think, settings_page, settings_data, chat, rebuild
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out = {}
 items.ensure()
 lines, bad = mods.pass_steps("t1")

@@ -36,6 +36,8 @@ import atexit
 atexit.register(lambda: print(json.dumps(out, default=str)))     # what was found, even when a step fails
 outbound = []
 replay_guard.refuse = lambda what: outbound.append(what)        # every outbound step calls this first
+import rule_judge                                               # no model here: every rule judged as standing alone
+rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}
 now = common.now()
 
 def make(key, title, why, days_ago, state="question", area="Work"):

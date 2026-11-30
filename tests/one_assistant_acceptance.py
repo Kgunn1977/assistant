@@ -28,6 +28,7 @@ INSIDE = r'''
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
 import common, db, items, answers, chat, people, ready
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out = {}
 p = common.read_json(common.PERSONAL_JSON, {}) or {}
 p["send_accounts"] = ["me@work.example"]

@@ -23,6 +23,7 @@ import json, os, sys
 live = sys.argv[1]
 sys.path.insert(0, live); sys.path.insert(0, os.path.join(live, "core")); os.chdir(live)
 import common, items, answers, chat, card
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 iid, _ = items.upsert("live:test-window", "t", kind="question", area="Work", state="question",
     title="The window install at 12 Elm Street needs a date",
     recommended="Ask Pat whether the installer's scheduler called with a time.",

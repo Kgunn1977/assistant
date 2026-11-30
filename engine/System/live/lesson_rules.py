@@ -934,7 +934,7 @@ def _reason(cid, his_words="", mode="", how=None):
     stale = False
     for _try in range(RERUNS + 1):
         seen = _approved_sig()
-        out, why, tally = _think(c, his_words, mode, parent, past)
+        out, why, tally, judged = _think(c, his_words, mode, parent, past)
         stale = _approved_sig() != seen
         if not stale:
             break
@@ -1039,6 +1039,30 @@ def _reason(cid, his_words="", mode="", how=None):
             _save(got)
             _log(f"{cid}: remove {rid} (his words)")
             return f"I stopped using your rule: \"{got['rules'][rid]['rule']}\""
+        if kind in ("refine", "new", "merge") and _passes(kind, tally):
+            j = judged if judged and judged.get("of") == text else None
+            if j is None:       # the reply's wording changed since it was judged: judged again by the next check
+                cc.update(state="pending", failed="not judged yet")
+                got["cards"][cid] = cc
+                _save(got)
+                return None
+            if j["verdict"] == "duplicate" and j["kind"] == "learned" and j["rule"] in got["rules"]:
+                kind, rid = "same", j["rule"]           # the same as a learned rule: merged into it, counted toward it
+            elif j["verdict"] == "duplicate":
+                cc.update(state="covered", approved=j["rule"], approved_text=j["text"], reason=reason, words=None, mode=None,
+                          failed=None, ask=None)
+                got["cards"][cid] = cc
+                _save(got)
+                _log(f"{cid}: the same as his rule {j['rule']}; nothing new kept")
+                return f"That is already your rule: \"{j['text']}\""
+            elif j["verdict"] == "conflict":
+                import rule_judge
+                cc.update(state="ask_conflict", proposed=text, against=j["rule"], against_text=j["text"], reason=reason,
+                          ask=rule_judge.question(text, j), words=None, mode=None, failed=None)
+                got["cards"][cid] = cc
+                _save(got)
+                _log(f"{cid}: \"{text}\" pulls against {j['rule']}; not kept, asked on the card")
+                return "This pulls against one of your rules, so I asked you on the card which to follow."
         if kind in ("refine", "new", "merge") and not _passes(kind, tally):
             n = (tally.get("new") or {}).get("against", 0)
             said = ("I didn't change your rule. The new wording went against more of your earlier answers than the rule as it reads now."
@@ -1100,8 +1124,9 @@ def _approved_sig():
 
 
 def _think(c, his_words, mode, parent, past):
-    """One reason run on the card's lesson as it is now, with the form fixed once and a new wording checked against his
-    earlier answers: (reply or None, why not, the check's tally)."""
+    """One reason run on the card's lesson as it is now, with the form fixed once, a new wording checked against his
+    earlier answers, then judged against every rule on the list (rule_judge.py; a judging that failed keeps nothing):
+    (reply or None, why not, the check's tally, the judging or None)."""
     out, why = _ask(c, his_words, mode, parent, past=past)
     if out is not None:
         t0 = _good(out, _load(), c.get("source"))[2]
@@ -1121,7 +1146,13 @@ def _think(c, his_words, mode, parent, past):
             tally, cwhy = _check(versions, past)
             if tally is None:
                 out, why = None, cwhy
-    return out, why, tally
+            elif _passes(kind, tally):
+                import rule_judge
+                judged = rule_judge.judge(text, source_word(c.get("source")), skip=[x for x in (rid, other) if x])
+                if judged["verdict"] == "failed":
+                    return None, f"the new rule could not be judged against your other rules ({judged['why']})", tally, None
+                return out, why, tally, dict(judged, of=text)
+    return out, why, tally, None
 
 
 def settle(cid, state, rule=None):
@@ -1373,6 +1404,11 @@ def _on_card(c, r, st):
         else:
             tail = " This is the reason you gave me."
         return {"state": st, "rule": r.get("rule"), "can_correct": True, "say": f"{lead}: \"{r.get('rule')}\"{tail}"}
+    if st == "covered":
+        return {"state": st, "can_correct": True, "say": f"That is already your rule: \"{c.get('approved_text')}\""}
+    if st == "ask_conflict":
+        return {"state": st, "ask": "why", "rule": c.get("against_text"),
+                "say": (c.get("ask") or "Which rule should I follow?") + " Tell me, and I'll go by your answer."}
     if st == "kept_out":
         return {"state": st, "can_correct": True,
                 "say": (c.get("said") or "I didn't save a rule from this.") + " Correct it if you want me to keep your reason."}

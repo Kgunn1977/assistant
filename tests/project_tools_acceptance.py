@@ -47,6 +47,7 @@ import json, os, sys, time
 root, base = sys.argv[1], sys.argv[2]
 sys.path.insert(0, sys.argv[3])
 import common, project_tools, answers
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out = {}
 P = lambda n: os.path.join(base, n)
 

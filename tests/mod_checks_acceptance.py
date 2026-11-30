@@ -22,6 +22,7 @@ INSIDE = r'''
 import json, os, sys
 sys.path.insert(0, sys.argv[1])
 import common, chat, answers, change_job, mods, items, mod_checks, settings_data
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 import setup_steps
 sys.path.insert(0, os.path.join(sys.argv[1], "setup"))
 import setup_changes as sc

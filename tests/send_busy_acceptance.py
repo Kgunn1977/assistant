@@ -28,6 +28,7 @@ sys.path.insert(0, sys.argv[1])
 import common
 assert os.path.abspath(common.HOME).startswith(os.path.abspath(sys.argv[2])), "not a scratch home: " + common.HOME
 import db, items, answers, send
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 db.init_schema()
 items.ensure()
 iid, _ = items.upsert("live:ready-busytest", "p1", kind="task", area="Personal", title="Busy test draft", state="done", draft=None)

@@ -39,6 +39,7 @@ NOISE = r'''
 import datetime as dt, json, os, sys
 sys.path.insert(0, sys.argv[1]); sys.path.insert(0, os.path.join(sys.argv[1], "core"))
 import common, db, items, presses, answers, rule_book, grader, rsi_loop, card, teach, think, limits, ai_steps, filters
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 import judgment_commit as jc
 out = {}
 os.makedirs(common.LOGS, exist_ok=True)

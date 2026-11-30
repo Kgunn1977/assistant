@@ -33,6 +33,7 @@ sys.path.insert(0, sys.argv[1])
 import common
 assert os.path.abspath(common.HOME).startswith(os.path.abspath(sys.argv[2])), "not a scratch home: " + common.HOME
 import db, items, answers, chat, calendar_view, texts, settings_page
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 import send as mailer
 from connections import _store
 import connections

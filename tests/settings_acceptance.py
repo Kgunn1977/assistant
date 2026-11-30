@@ -30,6 +30,7 @@ INSIDE = r'''
 import json, os, sys, types
 sys.path.insert(0, sys.argv[1])
 import common, db, settings_page, settings_data, paths
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 db.init_schema()
 out = {}
 job = {"off": True, "asked": []}           # the scheduled pass, switched off (as on a home where it was switched off by hand)

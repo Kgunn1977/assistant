@@ -29,6 +29,7 @@ import datetime as dt, json, sys
 sys.path.insert(0, sys.argv[1])
 import duckdb
 import presses, answers
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out = {}
 when = dt.datetime(2026, 11, 24, 9, 0)
 legacy = lambda r: answers._transform(card, {**r, "page_action": None})

@@ -99,6 +99,7 @@ live = sys.argv[1]
 sys.path.insert(0, live); sys.path.insert(0, os.path.join(live, "core")); os.chdir(live)
 os.environ["ASSISTANT_PAGE_LATER"] = "1"; os.environ["ASSISTANT_QUICK_PASS"] = "1"; os.environ["ASSISTANT_NO_PASS_NOW"] = "1"
 import common, db, items, answers, onboard, catalog, lookback, think, updates, setup_steps, contacts_book, settings_data, filters
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 P = __import__("pass")
 out = {}
 import traceback
@@ -238,6 +239,7 @@ live = sys.argv[1]
 sys.path.insert(0, live); sys.path.insert(0, os.path.join(live, "core")); os.chdir(live)
 os.environ["ASSISTANT_PAGE_LATER"] = "1"; os.environ["ASSISTANT_QUICK_PASS"] = "1"; os.environ["ASSISTANT_NO_PASS_NOW"] = "1"
 import common, db, items, onboard, catalog, think, updates, setup_steps, gather, mail
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 P = __import__("pass")
 updates.check = lambda pass_id: None
 think.needed = lambda g: None

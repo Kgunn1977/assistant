@@ -410,6 +410,7 @@ def decide(item, press):
     can never clear (already decided, his rules changed since, not fully scored) closes the card with that line and sets
     the proposal aside, so the section is never held by it. Never raises."""
     import coach
+    import filters
     pid = (((item or {}).get("extra") or {}).get("rsi") or {}).get("id")
     name = (press or {}).get("name")
     try:
@@ -421,6 +422,8 @@ def decide(item, press):
             return True, "", False
         coach.reject(pid, reason_of(press))
         return True, "", False
+    except filters.RuleRefused as e:     # judged against his rules and not kept: the card stays open, his to settle
+        return False, "Nothing was changed: " + _plain(str(e)), False
     except ValueError as e:
         try:
             got, path = coach._load(pid)

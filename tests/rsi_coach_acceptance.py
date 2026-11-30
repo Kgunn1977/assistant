@@ -30,6 +30,7 @@ SETUP = GRADER_INSIDE.split("\n\ndef snapshot():")[0]       # the grader test's 
 INSIDE = SETUP + r'''
 import subprocess as sp, types
 import coach, ai_steps
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 ENGINE = [os.path.join(sys.argv[1], "rules", "rulebook.json"), os.path.join(sys.argv[1], "grader.py"),
           os.path.join(sys.argv[1], "filters.py")]
 

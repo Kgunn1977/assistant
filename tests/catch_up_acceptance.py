@@ -23,6 +23,7 @@ import hashlib, json, os, secrets, subprocess, sys, threading, time, urllib.requ
 live = sys.argv[1]
 sys.path.insert(0, live); sys.path.insert(0, os.path.join(os.path.dirname(live), "live_page"))
 import common, db, items, answers, chat
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out = {}
 iid, _ = items.upsert("catchup:card", "chat", kind="task", area="From you", state="yours", title="A card answered while nobody listened")
 now = common.now().isoformat(timespec="seconds")

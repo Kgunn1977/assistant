@@ -33,6 +33,7 @@ INSIDE = r'''
 import datetime as dt, json, sys, time
 sys.path.insert(0, sys.argv[1])
 import common, db, items, presses, answers, held, rule_book
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out = {}
 db.init_schema()
 items.ensure()

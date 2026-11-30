@@ -30,6 +30,7 @@ live = sys.argv[1]
 sys.path.insert(0, live); sys.path.insert(0, os.path.join(live, "core")); os.chdir(live)
 os.environ["ASSISTANT_PAGE_LATER"] = "1"; os.environ["ASSISTANT_QUICK_PASS"] = "1"
 import common, db, items, think, gather, ai_steps, answers, rule_book, picks, card, updates
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 from connections import _store
 P = __import__("pass")
 out = {}

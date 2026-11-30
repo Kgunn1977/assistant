@@ -33,6 +33,7 @@ SETUP = COACH_INSIDE.split("\nasked = []")[0]       # the coach test's made-up h
 INSIDE = SETUP + r'''
 import threading, time
 import answers, coach, rsi_loop, convo, presses
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 
 claude = []                     # every start of Claude the engine could make: must stay empty
 

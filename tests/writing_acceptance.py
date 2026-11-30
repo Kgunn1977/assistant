@@ -28,6 +28,7 @@ import datetime as dt, json, os, sys
 live = sys.argv[1]
 sys.path.insert(0, live); sys.path.insert(0, os.path.join(live, "core")); os.chdir(live)
 import common, db, items, voice, ready, answers, send, texts, textlink, writing, rule_book, settings_page, settings_data
+import rule_judge; rule_judge.judge = lambda text, source="all", skip=(): {"verdict": "keep", "rule": None, "text": None, "kind": None, "why": ""}   # no model in tests: every rule judged as standing alone
 out = {}
 now = dt.datetime.now().replace(microsecond=0)
 db.init_schema(); items.ensure()

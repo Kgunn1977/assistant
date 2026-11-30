@@ -559,6 +559,14 @@ def promote(proposal, by_itself=False):
     change = got["change"]
     rows = apply(live, change)
     _checked(rows)
+    if change["change"] in ("add", "edit"):     # judged against every rule on the list before it is kept
+        go, refused, same = filters.judge_one(change["text"], skip=[change["rule"]] if change["change"] == "edit" else [],
+                                              next_step="Press Reject, or change your other rule in Settings, Automation, Rule "
+                                                        "book and press Promote again.")
+        if not go:
+            raise filters.RuleRefused(refused[0].lower() + refused[1:])
+        if same:
+            raise ValueError(f"that is already your rule \"{same['text']}\"; nothing new was saved")
     version = _record("version", got, got.get("reason"), {"coach_reason": got.get("reason"), "rules": before_file,
                                                          "rule": change.get("rule")})
     reason = filters._reason(change.get("reason") or got.get("reason"))
