@@ -172,9 +172,9 @@ def main():
         # 3 (cont.): a regular pass recounts and learns; only the quick one leaves them out
         g = open(os.path.join(live, "gather.py"), encoding="utf-8").read()
         p = open(os.path.join(live, "pass.py"), encoding="utf-8").read()
-        check("3 a regular pass recounts and learns the voice (only an update's quick check leaves them out)",
+        check("3 a regular pass recounts (only an update's quick check leaves it out); nothing learns the voice on its own",
               ("contact_strength" not in g and re.search(r'not os\.environ\.get\("ASSISTANT_QUICK_PASS"\):\s+t1 = time\.time\(\)\s+contact_strength\.refresh\(\)', p) is not None,
-               re.search(r'not os\.environ\.get\("ASSISTANT_QUICK_PASS"\) and voice\.refresh\(\)', p) is not None), (True, True))
+               re.search(r"voice\.(refresh|build)\(", p + g) is None), (True, True))
     finally:
         _cleanup.remove(tmp)
     for name, ok, got, want in results:

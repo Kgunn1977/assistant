@@ -256,8 +256,8 @@ def main():
     g = got["one email: label, mark unread"]
     check("one email: label and mark unread reach mail.act", g[2], [{"message": 41, "act": "label", "label": "Suppliers"}, {"message": 41, "act": "unread"}])
     g = got["many emails by description: planned, then done on yes"]
-    check("many emails: planned and shown, then done on yes", [g[0].startswith("I would star (flag) 2 emails"), g[1], [x["act"] for x in g[2]]],
-          [True, "Starred 2 of 2 emails.", ["star", "star"]])
+    check("many emails asked in his plain words: done at once, and a later yes does nothing more", [g[0].startswith("Starred 2 of 2 emails."), g[1], [x["act"] for x in g[2]]],
+          [True, "I could not find that plan any more (they last 30 minutes), so nothing was done. Ask me again.", ["star", "star"]])
     f = got["folders"]
     check("folders: make, rename, move, delete an empty one", f[5], [["create", "Suppliers", "F1"], ["rename", "F3", "Spare"], ["move", "F2", None], ["delete", "F3"]])
     check("a folder holding mail says what is in it and waits", f[4].endswith("holds 3 emails. (stand-in mailbox) Nothing is changed yet: tell me yes to delete it."), True)

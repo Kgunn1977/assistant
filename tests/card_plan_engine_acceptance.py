@@ -79,7 +79,7 @@ out["typed words: before they are read the card keeps its place, its questions, 
 r = answers.act_on_answer({"id": iid, "action": "answer", "text": "When did I send both of these invoices?", "at": "2026-11-19T08:32:00"})
 answers.wait_landed()
 got = items.card_for(iid, wait=True)
-out["a typed question: the card stays open with its question"] = [r.get("ok"), got["state"], got["asks"]]
+out["a typed question: Save closes the card, its question kept"] = [r.get("ok"), got["state"], got["asks"]]
 out["... and the reply is in the card's Conversation, after his question"] = [
     [l for l in str(got["assistant_did"]).split("\n") if "send both" in l or "Both went out" in l]]
 out["... kept in the card's own conversation, not in the chat at the top"] = [any("Both went out" in str(t.get("text")) for t in chat.load(iid)["turns"]),
@@ -168,7 +168,7 @@ WANT = {
     "the card carries its papers with the reference that opens them, and its two messages":
         [[["Invoice 1101.pdf", "pdf", "att:"], ["Site photo.jpg", "image", "att:"]], [["You", "Invoices 1101 and 1102"], ["Dana", "Re: Invoices 1101 and 1102"]]],
     "typed words: before they are read the card keeps its place, its questions, Reading...": [None, False, "Thinking"],
-    "a typed question: the card stays open with its question": [True, "question", ["Remind Dana about the $6,000?"]],
+    "a typed question: Save closes the card, its question kept": [True, "done", ["Remind Dana about the $6,000?"]],
     "... and the reply is in the card's Conversation, after his question":
         [['You wrote 11/19 8:32 AM: "When did I send both of these invoices?"', "Both went out 11/3 at 9:41 AM, to dana@vendor.example."]],
     "... kept in the card's own conversation, not in the chat at the top": [True, False],

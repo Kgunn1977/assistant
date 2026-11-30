@@ -180,10 +180,14 @@ out["cards in order"] = order
 # today's mail now comes in, and a new sender is looked up
 lookback.ensure(); db.execute("DELETE FROM sender_context")
 P.main()
-ctx = lookback.context("email:pat.lane@example.test") or {}
-fetched = db.query("SELECT count(*) FROM envelopes WHERE body IS NOT NULL AND provider_id LIKE 'pat-%'")[0][0]
 out["today's mail pulled once the catalog is built"] = [msgs() >= 1, calls() >= 1]
 mid = db.query("SELECT id FROM messages WHERE from_key LIKE '%pat.lane%' ORDER BY id DESC LIMIT 1")[0][0]
+# the look-back is for every new card (lookback.py), and no card writer runs here: the card for Pat's message is made, then looked back for
+items.upsert("task:work::pat-quote", "t", kind="info", state="done", area="Work", title="Made-up card from Pat",
+             source_messages=[str(mid)])
+P.main()                                        # the check itself runs the look-back: the test never calls it
+fetched = db.query("SELECT count(*) FROM envelopes WHERE body IS NOT NULL AND provider_id LIKE 'pat-%'")[0][0]
+ctx = lookback.context("email:pat.lane@example.test") or {}
 con = db.connect(read_only=True)
 try:
     words = lookback.words_for(con, mid) or ""

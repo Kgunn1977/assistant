@@ -185,7 +185,7 @@ def main():
         check("2. a missed pick queues the coach for that kind of work", o["2 queued"], [["bills", "work"]])
         check("2. the coach was told the misses", o["2 told"][:2], [True, True])
         check("2. a Pick change card at level 1: Approve, fixes 3, breaks 0, both scores",
-              o["2 card"], ["Pick change: For cards from Acme Deals: my pick is \"Drop\"", "work", "Approve", 3, 0, "4 of 8 matched",
+              o["2 card"], ["Pick change: For cards from Acme Deals: my pick is \"Drop\"", "work", "Promote", 3, 0, "4 of 8 matched",
                             "7 of 8 matched", ["My picks get 3 more of your past answers right and 0 wrong.", "My picks get 4 of 8 of your past answers right now. With this change: 7 of 8."]])
         check("2. after Approve, my pick on the next Acme Deals card is Drop",
               {k: v for k, v in (o["2 pick after promote"] or {}).items() if k in ("do", "press", "by")}, {"do": "press", "press": "drop", "by": "rule"})

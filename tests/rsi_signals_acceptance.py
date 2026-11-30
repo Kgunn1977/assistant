@@ -155,7 +155,7 @@ for name in ("done", "later"):
     press(rid, name, "2026-11-24T09:0" + str(5 + len(refused)) + ":00")
     r2 = items.rows("id=?", (rid,))[0]
     refused.append([r2["state"], (r2.get("last_press") or {}).get("ok")])
-out["C. Done and Snooze on a rule change card change nothing, so no proposal is left holding its section"] = refused
+out["C. Done closes a rule change card, as on every card, and Snooze on the done card is refused"] = refused
 # level 2 with a rule change already waiting for the section: the switch offers no rule and says so
 import coach
 s = common.settings(); s["rsi"] = {"levels": {"mailings": 2}}; common.write_json(common.SETTINGS, s)
@@ -234,13 +234,13 @@ WANT = {
     "A2. a choice's words still go to Claude": "button",
     "A2. an add-on's choice with a meaning off the list is cleared": [
         "Red", {"label": "Green", "text": "Green"}, {"label": "Blue", "text": "Blue", "meaning": "agrees"}],
-    "C. a rule change card reaches the page with what draws Approve and Reject": ["made-up-1", "rule", "Approve", True, "live:rsi-made-up-1"],
+    "C. a rule change card reaches the page with what draws Approve and Reject": ["made-up-1", "rule", "Promote", True, "live:rsi-made-up-1"],
     "C. a switch card reaches the page with its switches and its key": [
         [{"id": "hide_like_this", "label": "Hide mailings like this"}, {"id": "keep_showing", "label": "Keep showing these"}],
         "task:home::club-news"],
     "C. a card's choices reach the page with their meanings": [
         ["Ask Pat for a swatch", "agrees"], ["Stop showing paint offers", "contradicts-show"], ["Leave it", None], ["Warm grey", None]],
-    "C. Done and Snooze on a rule change card change nothing, so no proposal is left holding its section": [["question", False]] * 2,
+    "C. Done closes a rule change card, as on every card, and Snooze on the done card is refused": [["done", True], ["done", False]],
     "D. level 2 with a rule change waiting: no rule offered, and the result says why": [
         "done", "Done. Nothing else changes. A rule change for this is already waiting on your page.", 0, 0, "contradicts-show"],
     "B. a new home: nothing hidden at the start, strictness show more": ["show", "show_each", "show", "show", "show_more"],

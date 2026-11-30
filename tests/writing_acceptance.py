@@ -119,7 +119,7 @@ out["3. a text sent from the page against my draft counts"] = [q.get("ok"), sum(
 sc = writing.score()
 lv = {d["id"]: d for d in settings_data.defs(settings_page.for_page())["settings"] if d["group"] == "learning"}
 out["4. the replies score in Settings beside the autonomy levels"] = [sc["drafts"], sc["unchanged"], 0 < (sc["kept"] or 0) < 100,
-    lv["learn_replies"]["help"].startswith("Not enough of your answers yet. You kept "), "went out unchanged" in lv["learn_replies"]["help"],
+    lv["learn_replies"]["help"].startswith("My picks: ") and "Show or hide: Not enough of your answers yet. You kept " in lv["learn_replies"]["help"], "went out unchanged" in lv["learn_replies"]["help"],
     "You kept" in lv["learn_mailings"]["help"]]
 rb = settings_data.rule_book()
 words = [x["you"] for sct in rb["sections"] if sct["id"] == "replies" for x in sct["rows"] if x["message"].startswith("draft:")]

@@ -148,7 +148,7 @@ c = card("L971")
 out["1. in one go: the event is added once"] = len(adds)
 out["1. in one go: a reply to the person who asked is in Drafts"] = [len(ready_for("L971")), [r["draft"]["to"] for r in ready_for("L971")]]
 out["1. in one go: the to-do is on the page"] = len(tasks())
-out["1. in one go: nothing is left asked; the card waits only on the reply's Send"] = [c["asks"], c["state"], c["status"]]
+out["1. in one go: nothing is left asked; Save closes the card, the reply waiting in Drafts"] = [c["asks"], c["state"], c["status"]]
 
 # 2. three questions, one at a time, as the page sends each press (the questions renumber as each one is answered)
 a0, t0 = len(adds), len(tasks())
@@ -211,7 +211,7 @@ WANT = {
     "1. in one go: the event is added once": 1,
     "1. in one go: a reply to the person who asked is in Drafts": [1, [["nia@garden.example"]]],
     "1. in one go: the to-do is on the page": 1,
-    "1. in one go: nothing is left asked; the card waits only on the reply's Send": [[], "handled", "Email in Drafts"],
+    "1. in one go: nothing is left asked; Save closes the card, the reply waiting in Drafts": [[], "done", "Email in Drafts"],
     "2a. Add to calendar adds the event once; the other two stay asked": [1, [SWAP_Q, GIFT_Q], "question", None],
     "2a. the answered question shows on the card, answered": [[CAL_Q], [SWAP_Q, GIFT_Q], ["Yes, I am in", "No thanks"]],
     "2b. the swap button drafts the reply; the to-do stays asked though the run said handled": [1, [GIFT_Q], "question"],

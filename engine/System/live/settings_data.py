@@ -379,7 +379,7 @@ def learning(levels):
             import writing
             kept = writing.score_line()
             if kept != writing.NO_SCORE:
-                help = f"{help}. {kept}"
+                help = f"{help} {kept}"
         out.append(_one("learning", f, rule_book.SECTION_WORDS[sec], "choice", levels.get(f, settings_page.LEARN_DEFAULT),
                         help=help, explain=LEARNING_EXPLAIN,
                         says={str(n): lv.says(sec, n) for n in settings_page.LEARN_LEVELS},

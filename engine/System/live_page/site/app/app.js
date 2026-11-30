@@ -7077,7 +7077,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     var one = FEED.f !== 'held', sec = $('sec-held');
     if (sec) sec.classList.toggle('held-one', one);
     if (one) {
-      setHtml(el, '<article class="card held-card"><span>' + (all ? 'Held back: <b>' + all + '</b>' + (old && n ? ' (' + n + ' today)' : n ? ' today' : '') + '.' : 'Nothing is held back.') + '</span>' +
+      setHtml(el, '<article class="card held-card"><span>' + (all ? 'Hidden: <b>' + all + '</b>' + (old && n ? ' (' + n + ' today)' : n ? ' today' : '') + '.' : 'Nothing is held back.') + '</span>' +
         (all ? ' <button class="btn held-see" type="button" data-s="feed-f" data-f="held">See them all</button>' : '') +
         (m.tips && m.tips.hidden ? '<div class="why tip">' + hc(m.tips.hidden) + '</div>' : '') + '</article>');
       return;

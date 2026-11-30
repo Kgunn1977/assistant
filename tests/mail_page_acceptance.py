@@ -306,11 +306,11 @@ def main():
 
     # 1. the part
     d = o["dflt"]
-    check("mail is a known part, default in bottom", d["bottom"], ["mail", "texts", "calendar"])
+    check("mail is a known part, default in bottom", d["bottom"], ["mail", "texts", "calendar", "contacts"])
     check("the other parts are where they were", (d["top"], d["left"][:1], d["right"]), (["chat", "about"], ["feed"], ["today"]))
     check("it is named Email in the Settings part list", o["name"], "Email")
     check("it can be placed in another area", (o["moved"]["top"], "mail" in o["moved"]["bottom"]), (["mail", "chat", "about"], False))
-    check("an older arrangement still gets it at the bottom", o["movedOld"], ["mail", "texts", "calendar"])
+    check("an older arrangement still gets it at the bottom", o["movedOld"], ["mail", "texts", "calendar", "contacts"])
     check("it can be switched off like the others", (o["hidden"], o["hiddenOther"], o["visible"]), (True, False, False))
     check("its element is in the bottom area", html.index('id="sec-mail"') > html.index('id="area-bottom"'), True)
 

@@ -59,7 +59,9 @@ ADDRESS = re.compile(r"[a-z0-9._%+'=-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 # a rough rate for the time-left estimate before any account has reported its own (Gmail's is the slowest)
 FIRST_GUESS_PER_MINUTE = 600
 NEWS_DAYS = 7                   # how much email from before the catalog was built is judged
-BACKFILL_BATCH = 25
+BACKFILL_BATCH = 10             # small, so each hold of the database is short
+BACKFILL_PAUSE = 1.0            # seconds left free after each portion, for a press or a Settings save
+BACKFILL_GAP = 0.25             # and between the writes inside one portion
 HISTORY = "history"             # the 'judged' verdict of a message kept for context only: never held, never a card
 
 
@@ -301,6 +303,7 @@ def backfill(end):
                     try:
                         mod.fetch(c, [pid])
                         done += 1
+                        time.sleep(BACKFILL_GAP)
                     except Exception:  # noqa: BLE001
                         failed.add(pid)
                 if len(failed) == len(want):       # the account itself cannot be read now: tried again next check
@@ -308,7 +311,9 @@ def backfill(end):
                     trouble.append(f"{_label(c)}: {keys.scrub(f'{type(e).__name__}: {e}')[:200]}")
                     break
             finally:
+                time.sleep(BACKFILL_GAP)
                 mark_history()
+                time.sleep(BACKFILL_GAP)
                 if mark:            # storing older mail never moves the account's place back
                     for name in {f"email:{address}", f"email:{address.lower()}"}:
                         if db.watermark(name) is not None:
@@ -316,6 +321,7 @@ def backfill(end):
             ids = [i for i, pid in rows if pid not in failed or time.time() < end]
             if ids:
                 db.execute(f"UPDATE envelopes SET filled_at = ? WHERE id IN ({','.join('?' * len(ids))})", (common.now(), *ids))
+            time.sleep(BACKFILL_PAUSE)     # whoever waits to write goes now
     said = ([f"{done} older email(s) added to Email"] if done else []) + [f"PROBLEM {t}" for t in trouble]
     return "history fill: " + "; ".join(said) if said else ""
 
