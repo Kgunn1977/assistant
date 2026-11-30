@@ -211,18 +211,34 @@ def save_ladder(clean):
 
 
 # --- offers ---------------------------------------------------------------------------------------
-def count_approvals(kind, area):
-    """How many times the owner, by hand, did this kind of thing on a card of this area. Setup's presses never count."""
+def _matches(kind, it):
+    """True for a card, as it stands, that this kind of standing approval is about."""
+    import card
+    extra = it.get("extra") if isinstance(it.get("extra"), dict) else {}
+    if kind == "close_info":
+        return card.needs(it) == "nothing" and it.get("state") in ("handled", "new")
+    return kind == "drop_waiting" and bool(extra.get("came_back")) and it.get("state") == "yours"
+
+
+def fits(press, was):
+    """The kind a press by hand counts toward, judged on the card as it stood when pressed; None when it counts for none."""
+    return next((k for k, v in KINDS.items() if was and press in v["presses"] and _matches(k, was)), None)
+
+
+def count_approvals(kind, area, titles=False):
+    """How many times the owner, by hand, did this kind of thing on a card of this area that the kind is about (titles True:
+    those cards' titles, newest first). Setup's presses never count."""
     import db
     import onboard
     span = onboard.setup_span()
     marks = ",".join("?" for _ in KINDS[kind]["presses"])
     try:
-        return db.query(f"SELECT count(*) FROM live_presses p JOIN live_items i ON i.id = p.item_id WHERE p.ok AND p.press IN ({marks})"
-                        f" AND p.device <> ? AND i.area = ?" + (" AND NOT (p.pressed_at >= ? AND p.pressed_at < ?)" if span else ""),
-                        (*KINDS[kind]["presses"], DEVICE, area, *(span or ())))[0][0]
+        got = db.query(f"SELECT p.item_title FROM live_presses p JOIN live_items i ON i.id = p.item_id WHERE p.ok AND p.press IN ({marks})"
+                       f" AND p.fits = ? AND p.device <> ? AND i.area = ?" + (" AND NOT (p.pressed_at >= ? AND p.pressed_at < ?)" if span else "")
+                       + " ORDER BY p.pressed_at DESC", (*KINDS[kind]["presses"], kind, DEVICE, area, *(span or ())))
     except Exception:  # noqa: BLE001  no presses table yet: nothing has been approved
-        return 0
+        got = []
+    return [r[0] for r in got] if titles else len(got)
 
 
 def earned():
@@ -256,9 +272,11 @@ def offers(pass_id):
     declined = _data().get("declined") or {}
     for kind, area, c in earned():
         again = f"-{c}" if f"{kind}|{area}" in declined else ""        # an offer he turned down comes back as a new card
+        counted = count_approvals(kind, area, titles=True)
+        listed = "; ".join(f'"{t}"' for t in counted[:20]) + (f"; and {len(counted) - 20} more" if len(counted) > 20 else "")
         items.upsert(f"{OFFER_PREFIX}{kind}-{area}{again}", pass_id, kind="question", area=area, state="question", status=None,
                      title=KINDS[kind]["sentence"].format(area=area),
-                     detail=f"You have done this by hand {c} times for cards in {area}. {KINDS[kind]['what']} "
+                     detail=f"You have done this by hand {c} times for cards in {area}. The cards counted: {listed}. {KINDS[kind]['what']} "
                             "You can pause or remove it any time in Settings, under Approvals, and every use is listed "
                             "with an Undo. Nothing is done for you unless you say yes here.",
                      asks=["Shall I do it for you from now on?"], why="You have done the same thing by hand several times.",
@@ -273,7 +291,6 @@ def offers(pass_id):
 
 # --- doing what the owner's entries say -----------------------------------------------------------
 def _candidates(entry):
-    import card
     import items
     out = []
     for it in items.rows("state <> 'done' AND shelf IS NULL AND area = ?", (entry["area"],)):
@@ -282,9 +299,7 @@ def _candidates(entry):
         extra = it.get("extra") if isinstance(it.get("extra"), dict) else {}
         if extra.get("standing_skip") or it.get("replayed"):
             continue                                    # he took one of these back, or the card came from the replay: never acted on
-        if entry["kind"] == "close_info" and card.needs(it) == "nothing" and it["state"] in ("handled", "new"):
-            out.append(it)
-        elif entry["kind"] == "drop_waiting" and extra.get("came_back") and it["state"] == "yours":
+        if _matches(entry["kind"], it):
             out.append(it)
     return out
 

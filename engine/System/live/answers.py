@@ -1421,7 +1421,7 @@ def _held_press(rec, t0):
     return {"ok": True, "items": [item] if item else [], "result": result, "thought": False, "secs": {"own": round(time.time() - t0, 3)}}
 
 
-def _record(rec, t0, item, name, happened, ok, claude_ran, press=None, calls=None, pick=None):
+def _record(rec, t0, item, name, happened, ok, claude_ran, press=None, calls=None, pick=None, was=None):
     """One row in the table of presses for this answer, whatever it was, with the one meaning it carries; and, for a press
     that landed on a card that came from messages, its rows in the rule book (rule_book.py). calls: what was decided about
     the card's messages, read before the press changed it. pick: what I predicted he would do on the card, read before the
@@ -1435,6 +1435,8 @@ def _record(rec, t0, item, name, happened, ok, claude_ran, press=None, calls=Non
         name = rec.get("page_action") or rec.get("action") or "answer"
         if name == "answer" and text.startswith("{"):
             name = "press"
+    import standing
+    fits = standing.fits(name, was)         # was: the card as it stood before this press
     choice = presses.choice_of(press) if press else ("-" if typed or text.startswith("{") else (rec.get("label") or text or "-"))
     meaning, button = presses.meaning_of(press) if press else None, None
     picked = presses.chosen(rec) if not press else None
@@ -1445,7 +1447,7 @@ def _record(rec, t0, item, name, happened, ok, claude_ran, press=None, calls=Non
     presses.record(pressed_at=rec.get("at"), received_at=rec.get("acted_at") or common.now(),
                    item_id=(item or {}).get("id") or rec.get("id"), item_title=(item or {}).get("title") or "-",
                    press=name, choice=choice, words=text if typed else "-", device=rec.get("device"),
-                   happened=happened, ok=ok, claude_ran=claude_ran, secs=time.time() - t0, meaning=meaning, button=button)
+                   happened=happened, ok=ok, claude_ran=claude_ran, secs=time.time() - t0, meaning=meaning, button=button, fits=fits)
     took = str(rec.get("pick") or "") == "1"
     if ok and typed and pick is not None and text:
         _rule_book("on_press", item, "words", "neutral", "-", text[:200], rec.get("at"), calls, pick, took, text)
@@ -2413,7 +2415,7 @@ def act_on_answer(answer, on_update=None):
         mark = item.get("last_press") if isinstance(item.get("last_press"), dict) else {}
         pick_was = _pick_before(before)
         _record(rec, t0, item, (press or {}).get("name") or ("words" if kind in ("typed", "waits", "rule words") else None),
-                result, mark.get("ok", True), thought, press, pick=pick_was)
+                result, mark.get("ok", True), thought, press, pick=pick_was, was=before)
         offer_now = ((item.get("extra") or {}) if isinstance(item.get("extra"), dict) else {}).get(card_rules.OFFER_KEY) or {}
         if mark.get("ok", True) and before and not press and offer_now and " ".join(str(offer_now.get("words") or "").split())                 == " ".join(str(rec.get("text") or "").split()):
             import lesson_rules         # his words became a rule offer: that offer is this answer's one learning path

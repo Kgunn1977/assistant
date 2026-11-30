@@ -133,14 +133,16 @@ CREATE TABLE IF NOT EXISTS live_presses (
   claude_ran  BOOLEAN NOT NULL,
   secs        DOUBLE NOT NULL,
   meaning     VARCHAR NOT NULL,
-  button      VARCHAR NOT NULL
+  button      VARCHAR NOT NULL,
+  fits        VARCHAR
 );
 """
 # a table made before presses carried a meaning gets the columns: meaning filled from each row's press (_fill_meanings), button "-"
 MIGRATE = ("ALTER TABLE live_presses ADD COLUMN IF NOT EXISTS meaning VARCHAR;"
-           " ALTER TABLE live_presses ADD COLUMN IF NOT EXISTS button VARCHAR;")
+           " ALTER TABLE live_presses ADD COLUMN IF NOT EXISTS button VARCHAR;"
+           " ALTER TABLE live_presses ADD COLUMN IF NOT EXISTS fits VARCHAR;")
 COLUMNS = ("pressed_at", "received_at", "item_id", "item_title", "press", "choice", "words", "device",
-           "happened", "ok", "claude_ran", "secs", "meaning", "button")
+           "happened", "ok", "claude_ran", "secs", "meaning", "button", "fits")
 
 
 # --- reading a press out of an answer -----------------------------------------------------------
@@ -791,7 +793,7 @@ def junk_list(item, name, undo=False, when=None):
 
 # --- the table of presses -----------------------------------------------------------------------
 def _row(pressed_at, received_at, item_id, item_title, press, choice, words, device, happened, ok, claude_ran, secs, meaning=None,
-         button=None):
+         button=None, fits=None):
     def t(v):
         try:
             return (v if isinstance(v, dt.datetime) else dt.datetime.fromisoformat(str(v))).isoformat(timespec="milliseconds")
@@ -804,7 +806,8 @@ def _row(pressed_at, received_at, item_id, item_title, press, choice, words, dev
             "happened": " ".join(str(happened or "-").split())[:600] or "-", "ok": bool(ok),
             "claude_ran": bool(claude_ran), "secs": round(float(secs or 0), 3),
             "meaning": meaning if meaning in MEANINGS else _row_meaning(str(press or "-"), str(choice or "-"), happened),
-            "button": " ".join(str(button or "-").split())[:60] or "-"}
+            "button": " ".join(str(button or "-").split())[:60] or "-",
+            "fits": fits}       # the standing-offer kind the card matched as it stood when pressed (standing.fits)
 
 
 def ensure_on(con):
@@ -832,7 +835,7 @@ def _insert(con, rows):
     for r in rows:
         if r.get("meaning") not in MEANINGS:        # a press that waited in the file from before meanings
             r = dict(r, meaning=_row_meaning(str(r.get("press") or "-"), str(r.get("choice") or "-"), r.get("happened")))
-        r = dict(r, button=r.get("button") or "-")
+        r = dict(r, button=r.get("button") or "-", fits=r.get("fits"))
         con.execute(f"INSERT INTO live_presses ({', '.join(COLUMNS)}) VALUES ({', '.join('?' for _ in COLUMNS)})",
                     tuple(r[c] for c in COLUMNS))
 
