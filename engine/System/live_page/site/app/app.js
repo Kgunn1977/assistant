@@ -6797,6 +6797,14 @@ window.RM_RUN = function (document, localStorage, claude) {
     drawLine();
   }
   setInterval(function () { if (Object.keys(S.think).length || LINE.queue.length) checkThink(); }, 2000);
+  /* A setup card's button that is an action on the page (onboard.py): Settings opened at its place. True when the label is one. */
+  function goPlace(label) {
+    var nav = {'Open Settings': ['tools', 'tools']}[label];
+    if (!nav) return false;
+    S.panel.settings = 'open'; SET.backTo = window.pageYOffset; setsShut(); SET.nav = nav; render();
+    window.scrollTo(0, 0);
+    return true;
+  }
   /* To where the card now sits: its section unfolded, the card opened and in view. */
   function jump(k) {
     LINE.now = null;
@@ -7415,6 +7423,7 @@ window.RM_RUN = function (document, localStorage, claude) {
     if (a === 'junk') { save(it, pressRec('junk', null, 'Junk')); return; }
     if (a === 'never-junk') { save(it, pressRec('never_junk', null, 'Never junk')); return; }
     if (a === 'choice') {
+      if (/^live:setup-/.test(String(it.source_key || '')) && goPlace(b.getAttribute('data-text'))) return;      /* a setup card's pointer button: go there; the card stays */
       var cq = +(b.getAttribute('data-q') || 0), crec = {action: 'answer', label: b.textContent, text: b.getAttribute('data-text') || b.textContent, result: 'Answered'};
       if (cq) { crec.question = cq; crec.result = 'Answered question ' + cq; }
       if (b.getAttribute('data-b')) { crec.button = b.getAttribute('data-b'); crec.meaning = b.getAttribute('data-m') || 'other'; }      /* recorded with the press */

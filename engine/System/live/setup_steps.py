@@ -245,6 +245,13 @@ def add_connection(type_name, answers=None, say=print, conn_id=None):
                 connections.put_secret(old_id, name[len(new_id) + 1:], keys.get(name))
                 keys.forget(name)
         conn = dict(twin[0], **{k: v for k, v in conn.items() if k != "id"})
+    conn["connected_at"] = common.now().isoformat(timespec="seconds")
+    connections.save(conn)
+    try:                             # proof for the page: one harmless read, in its own words
+        line = str(mod.check(conn)).replace(f"{conn.get('label')}: ", "")
+        conn["proof"] = " ".join(line.split())[:80]
+    except Exception:  # noqa: BLE001
+        conn["proof"] = "signed in, but a test read failed"
     connections.save(conn)
     me = _me()
     me["sources"] = list(dict.fromkeys(list(me.get("sources") or []) + [mod.KIND]))

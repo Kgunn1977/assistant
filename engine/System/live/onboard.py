@@ -55,6 +55,8 @@ TOPICS = ("What should I call you, and what's your full name?",
           "Who do you work with most, and who else matters to you? Family, colleagues, customers, anyone.",
           "What do you most want help with? What slips through the cracks, or takes more of your time than it should?",
           "What areas does your life split into? For example Work, Family, House, Church.")
+OPEN_SETTINGS = "Open Settings"
+POINTERS = (OPEN_SETTINGS,)     # buttons the page acts on itself (it goes there); the card stays as it is
 ANYTHING_ELSE = "Anything else I should know about you or how you like to work? When you're finished, press I'm done."
 
 TIPS = {
@@ -162,6 +164,39 @@ def _add_on_connected():
     return [c.get("label") or c["id"] for c in connections.listed() if c.get("kind") not in CORE_KINDS]
 
 
+def _so_far_connected(kind=None):
+    """"Connected so far: <each account, with its proof>." for one kind, or for the add-ons."""
+    import connections
+    out = []
+    for c in connections.listed(kind):
+        if kind is None and c.get("kind") in CORE_KINDS:
+            continue
+        proof = []
+        try:
+            proof.append(f"signed in {dt.datetime.fromisoformat(str(c.get('connected_at'))):%m/%d %I:%M %p}")
+        except ValueError:
+            pass
+        if c.get("proof"):
+            proof.append(c["proof"])
+        out.append((c.get("label") or c.get("address") or c["id"]) + (f" ({'; '.join(proof)})" if proof else ""))
+    return f"Connected so far: {', '.join(out)}." if out else "Nothing connected yet."
+
+
+def _texts_proof():
+    """What shows the texts link works: since when, and how many texts are in."""
+    proof = []
+    try:
+        import textlink
+        since = textlink.public().get("since")
+        if since:
+            proof.append(f"connected since {textlink._when(since)}")
+        import db
+        proof.append(f"{db.query('SELECT count(*) FROM messages WHERE channel=?', ('sms',))[0][0]} texts in so far")
+    except Exception:  # noqa: BLE001  the state itself is still said
+        pass
+    return "Your texts are connected: Google Messages on your phone" + (f" ({'; '.join(proof)})" if proof else "") + "."
+
+
 def _fields(step, st):
     """The card for one setup step: its columns (items.upsert)."""
     q = {"kind": "question", "state": "question", "area": AREA}
@@ -177,7 +212,7 @@ def _fields(step, st):
                     detail="Email is the heart of what I read. Connect every account you use; each sign-in opens Google's or "
                            "Microsoft's own page in the browser on your computer, and I never see a password. I only read: I never "
                            "delete, move or answer anything there. "
-                           + (f"Connected so far: {', '.join(have)}." if have else "Nothing connected yet."),
+                           + _so_far_connected("email"),
                     asks=["Which email account should I connect?" if not have else "Another email account, or Next?"],
                     why=_step_line("email", "your email"))
     if step == "texts":
@@ -188,7 +223,7 @@ def _fields(step, st):
     if step == "calendar":
         return dict(q, title="Connect your calendar",
                     detail="With your calendar I can see what's coming, spot clashes and answer invitations when you say so. "
-                           "This card ticks itself off once it's connected.",
+                           "This card ticks itself off once it's connected. " + _so_far_connected("calendar"),
                     asks=["Which calendar should I connect?"], why=_step_line("calendar", "your calendar"))
     if step == "channels":
         extra = _types(add_ons=True)
@@ -197,7 +232,7 @@ def _fields(step, st):
                            "once connected, I read it, learn from it and add its people to Contacts, just like email and texts. "
                            + ("Ready to connect: " + ", ".join(n for _t, n, _k in extra) + ". " if extra else "")
                            + "If yours isn't listed, type its name and I'll note it; adding a new kind of channel is a change you "
-                             "ask for from Settings.",
+                             "ask for from Settings (the button below opens it). " + _so_far_connected(),
                     asks=["Any other channel to connect?"], why=_step_line("channels", "other channels"))
     if step == "lookback":
         return dict(q, title="How far back should I look?",
@@ -271,7 +306,8 @@ def choices(item):
     if step == "calendar":
         return [f"Connect {n}" for _t, n, _k in _types("calendar")] + [SKIP]
     if step == "channels":
-        return [f"Connect {n}" for _t, n, _k in _types(add_ons=True)] + [NEXT if _add_on_connected() else NONE_NOW]
+        return ([f"Connect {n}" for _t, n, _k in _types(add_ons=True)] + [OPEN_SETTINGS]
+                + [NEXT if _add_on_connected() else NONE_NOW])
     if step == "lookback":
         return list(SPANS)
     if step == "about":
@@ -403,10 +439,13 @@ def pass_step(pass_id):
     if step in ("email", "channels") and iid:
         refresh(step, pass_id)          # an account connected meanwhile
     elif step == "texts" and iid and _texts_connected():
-        _close(iid, step, "Your texts are connected.", "", common.now(), pass_id, status="Connected")
+        proof = _texts_proof()
+        items.update(iid, pass_id, detail=proof, asks="[]")
+        _close(iid, step, proof, "", common.now(), pass_id, status="Connected")
         _advance(step, pass_id)
         said = "texts connected"
     elif step == "calendar" and iid and _connected("calendar"):
+        refresh(step, pass_id)
         _close(iid, step, "Connected: " + ", ".join(_connected("calendar")) + ".", "", common.now(), pass_id, status="Connected")
         _advance(step, pass_id)
         said = "calendar connected"
@@ -493,6 +532,10 @@ def _act(step, item, text, when):
     """(plain words for the page, a new card's id or None)."""
     iid = item["id"]
     generic = text.startswith("press:")
+    if text in POINTERS:        # typed, or from a page that did not go there itself: never taken as an answer
+        said = "That button opens its place on this page."
+        _note(iid, said, when)
+        return said, None
     if step == "welcome":
         _close(iid, step, "Let's go.", START, when)
         return "Let's go.", _advance(step)
