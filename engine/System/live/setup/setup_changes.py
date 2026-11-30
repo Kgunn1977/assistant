@@ -355,18 +355,7 @@ def default_runner(ss, expect=""):
                                    env=env, creationflags=NO_WINDOW, timeout=300)
                 return (r.returncode == 0, "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[-300:])
             if step == "restart the listener":
-                fn = getattr(ss, "restart_listener", None)
-                if fn:
-                    return fn()
-                name = ss.job_names()[1]
-                if name not in ss.tasks_on():
-                    return False, "the listener is not switched on, so the change cannot be seen on the page"
-                subprocess.run(["schtasks", "/End", "/TN", name], capture_output=True, creationflags=NO_WINDOW)
-                r = subprocess.run(["schtasks", "/Run", "/TN", name], capture_output=True, text=True, creationflags=NO_WINDOW)
-                if r.returncode:
-                    return False, "Windows would not start the listener again"
-                served = ss.local_page_served(wait=60)
-                return (True, "") if served else (False, "the page did not answer within a minute")
+                return ss.restart_listener()
             if step == "run a check":
                 fn = getattr(ss, "check_once", None)
                 ok, lines = fn() if fn else ss.first_pass(say=lambda *_: None)
