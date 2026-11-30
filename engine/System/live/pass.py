@@ -198,6 +198,15 @@ def main():
             parts.append(f"{ran} promised job(s) done")
         made, changed, closed = items.sync_from_tasks(pass_id)
 
+        try:        # learned rules an update moved in and could not judge then: judged before any new mail is judged
+            import rule_store
+            rule_store.judge_moved()
+            n11 = rule_store.ask_cards(pass_id)     # a learned rule that pulled against one he approved, as a question
+            if n11:
+                parts.append(f"{n11} rule question card(s) made")
+        except Exception as e:  # noqa: BLE001
+            problems.append(f"the moved rules could not be judged: {type(e).__name__}: {e}"[:200])
+
         limits.step("thinking")
         why = think.needed(g)
         import settings_page
@@ -270,11 +279,6 @@ def main():
             import card_button
             if card_button.weekly(pass_id):         # while the Card button is on, once a week: keep it on, or turn it off
                 parts.append("the weekly card about the Card button made")
-            import rule_store
-            rule_store.judge_moved()                # learned rules moved in by an update, judged against the list
-            n11 = rule_store.ask_cards(pass_id)     # a learned rule that pulled against one he approved, as a question
-            if n11:
-                parts.append(f"{n11} rule question card(s) made")
             import levels
             n9, n10 = levels.act(pass_id), levels.summary(pass_id)
             standing.write_feed()

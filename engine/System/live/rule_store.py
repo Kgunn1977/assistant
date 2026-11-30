@@ -11,9 +11,10 @@ The move. The first time the list is read where the two old files are (personal\
 cards' lessons; personal\filter_rules.json, the approved rules), every rule is moved into this list: the approved ones as
 they are; a learned one with the same words as a rule already on the list merges into it, and every other learned one
 joins the list and keeps acting from the moment of the move (he reviewed them: "let the rules keep acting"), marked
-"judge_pending" until a check judges it as any new rule is (judge_moved(), rule_judge.py, one model run each): a duplicate
-merges into the rule it repeats, a conflict with a rule he approved takes it out and puts it to him as a question on a card
-(ask_cards()). A judging that fails leaves it acting and marked, for the next check.
+"judge_pending" until it is judged as any new rule is (judge_moved(), rule_judge.py, one model run each), by the update
+itself (setup_steps.judge_moved_rules) once the new version is laid down: a duplicate merges into the rule it repeats, a
+conflict with a rule he approved takes it out and puts it to him as a question on a card (ask_cards()). A judging that
+fails never fails the update; it leaves the rule acting and marked, and the next check judges it before any mail.
 His hand edits and deletions are in the old files already, so they are kept as he left them. The two old files are then
 left untouched under a dated name beside this list (lesson_rules 2026-11-30.json), so the update can be undone: put the old
 version back and copy the two files back to their names. An old file found again at its name (the old version ran after an
@@ -129,7 +130,7 @@ def _move():
             os.replace(p, _dated(p, day))
     common.log_line(os.path.join(common.LOGS, "lessons.log"),
                     f"the rules moved into one list: {len(got['rules'])} rules, "
-                    f"{sum(1 for r in got['rules'].values() if r.get('judge_pending'))} to be judged at the next check")
+                    f"{sum(1 for r in got['rules'].values() if r.get('judge_pending'))} to be judged")
 
 
 def judge_moved():

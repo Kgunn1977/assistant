@@ -86,6 +86,30 @@ def make_home():
     return common.HOME
 
 
+def judge_moved_rules():
+    """During an update, once the new version is laid down: the rules are moved into the one list (rule_store.py) and each
+    learned rule moved in is judged against it now (rule_store.judge_moved), so a duplicate merges and a clash with a rule
+    he approved becomes a question card, never an acting rule. A judging that fails (no model) never fails the update: the
+    rule keeps acting, marked, and the next check judges it before any mail. Returns one line for the update to say."""
+    try:
+        import rule_store
+        rule_store.read()                       # the move itself, when it is due
+        n = rule_store.judge_moved()
+        left = sum(1 for r in rule_store.read()["rules"].values() if r.get("judge_pending"))
+        pass_id = "update-" + common.now().strftime("%Y%m%d-%H%M%S")
+        q = rule_store.ask_cards(pass_id)
+        if q:                                   # the question card is on the page now, not only after the next check
+            import items
+            items.export(pass_id)
+    except Exception as e:  # noqa: BLE001 - the update goes on; the next check judges what is left
+        common.log_line(os.path.join(common.LOGS, "errors.log"), f"rules not judged in the update: {type(e).__name__}: {e}")
+        return "The moved rules could not be judged now; they keep acting and the next check judges them first."
+    if not n and not left:
+        return ""
+    return (f"{n} moved rule(s) judged against your list" + (f", {q} put to you as a question" if q else "")
+            + (f"; {left} could not be judged now, keep acting and are judged at the next check first" if left else "") + ".")
+
+
 DESKTOP_MARK = "# This folder is your assistant (written by the assistant plugin"
 
 

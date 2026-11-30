@@ -1081,6 +1081,11 @@ def update_apply(c, choices_file=None, wait_minutes=PASS_WAIT_MINUTES):
         bad = imports_fail(c, plan["take"] + plan["added"] + plan["fits"] + list(choices))
         if bad:
             raise RuntimeError("these program files do not load: " + "; ".join(bad[:5]))
+        step = "judging the rules moved into one list"     # before anything runs: a clash is a question, never an acting rule
+        try:
+            judged = c.engine().judge_moved_rules()
+        except Exception as e:  # noqa: BLE001 - never fails the update; the next check judges them first
+            judged = f"The moved rules could not be judged now ({type(e).__name__}); the next check judges them first."
         step = "bringing the background job up to date"     # made again from the install script; off stays off
         c.engine().renew_listener_job(was_off=not listener_on)
         if (listener_on or was_running) and c.jobs_on():
@@ -1099,6 +1104,8 @@ def update_apply(c, choices_file=None, wait_minutes=PASS_WAIT_MINUTES):
         say(f"Updated {'within version ' + str(plan['to']) if plan['from'] == plan['to'] else 'from ' + str(plan['from']) + ' to ' + str(plan['to'])}: "
             f"{len(plan['take']) + len(plan['added'])} files taken, "
             f"{len(plan['keep']) + len(plan.get('yours', []))} of yours kept, {len(choices)} chosen by you. Old copy kept in {aside}.")
+        if judged:
+            say(judged)
         say(NO_PASS)
         code = 0
         retire_pass_job(c, paused)

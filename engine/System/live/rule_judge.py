@@ -42,10 +42,12 @@ The rules on the list now. "approved" means {OWNER} wrote or approved it; "learn
 Decide one of:
 - "duplicate": a rule on the list already says the same thing (the same kind of matter and the same action, in other
   words). Give that rule's id.
-- "conflict": following the new rule would go against a rule on the list for some of the same matters: a different action,
-  timing, place or answer for the same kind of matter. It need not be an exact opposite. Give the id of the rule it pulls
-  against, an approved one first when there are several.
-- "keep": neither; it is about other matters, or only narrows or adds to a rule without going against it.
+- "conflict": both rules would apply to the same message or situation and tell the assistant to do incompatible things
+  there, so it could not follow both. It need not be an exact opposite. Give the id of the rule it pulls against, an
+  approved one first when there are several.
+- "keep": neither; it is about a different kind of thing, or only narrows or adds to a rule without going against it.
+  Rules about different kinds of thing are "keep" even when both mention times, days, people or similar actions (a rule
+  about appointment times and a rule about rehearsal times are "keep").
 
 Answer with only this JSON, nothing else:
 {{"verdict": "keep" | "duplicate" | "conflict", "rule": "<the id, or null for keep>", "why": "<one short plain sentence>"}}

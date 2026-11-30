@@ -236,8 +236,8 @@ out["F. a replay day makes no I'd hide this card; a real day makes it"] = [on_re
 # G. the Level 3 Undo confirm speaks of the rules, not files
 page = open(os.path.join(os.path.dirname(sys.argv[1]), "live_page", "page.html"), encoding="utf-8").read()
 out["G. the Undo confirm for a change made on its own speaks of the rules"] = [
-    "Your rules go back as they were before I changed them on my own." in page,
-    "x.part === 'rsi' ? 'Your rules go back" in page]
+    "The rule book goes back as it was before I changed it on my own." in page,
+    "x.part === 'rsi' ? 'The rule book goes back" in page]
 print(json.dumps(out, default=str))
 '''
 
