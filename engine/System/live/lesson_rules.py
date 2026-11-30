@@ -1047,6 +1047,10 @@ def _reason(cid, his_words="", mode="", how=None):
             text = _voiced(text, not own)
         if kind in ("refine", "new", "merge") and _passes(kind, tally):
             j = judged if judged and judged.get("of") == raw_text else None
+            if j and j["verdict"] in ("duplicate", "conflict") and (
+                    j["rule"] not in got["rules"] or not covers(got["rules"][j["rule"]], c.get("source"))):
+                _log(f"{cid}: {j['verdict']} against {j['rule']} refused: that rule is not for this {source_word(c.get('source'))} message")
+                j = dict(j, verdict="keep", rule=None, text=None, kind=None)     # never merged into another source's rule
             if j is None:       # the reply's wording changed since it was judged: judged again by the next check
                 cc.update(state="pending", failed="not judged yet")
                 got["cards"][cid] = cc
