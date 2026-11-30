@@ -853,7 +853,7 @@ def _fix_note(text, avoid):
         return (f"Your rule named {', '.join(bad)}, which is about this one sender. Write it about the kind of matter, with no "
                 "names.")
     low = text.lower()
-    if not low.startswith("when ") or " because " not in low:
+    if not low.startswith("when ") or (" because " not in low and f" {GUESS_SAYS.lower()} " not in low):
         return ("Write the rule in the form \"When [kind of situation], [do this], because [the reason], unless "
                 "[exception].\", leaving off the unless part when there is no exception.")
     return ""
@@ -1039,8 +1039,14 @@ def _reason(cid, his_words="", mode="", how=None):
             _save(got)
             _log(f"{cid}: remove {rid} (his words)")
             return f"I stopped using your rule: \"{got['rules'][rid]['rule']}\""
+        raw_text = text
+        own = how in ("typed", "corrected") or bool(his_words)        # this answer's words are his
+        if not own and kind in ("refine", "merge") and any(_his(got["rules"].get(x)) for x in (rid, other)):
+            kind = "same"       # a rule in his own words is never reworded by a press without words: counted toward it
+        if text:      # a guessed reason is kept as "My guess: ...", never as his own motive (1.6)
+            text = _voiced(text, not own)
         if kind in ("refine", "new", "merge") and _passes(kind, tally):
-            j = judged if judged and judged.get("of") == text else None
+            j = judged if judged and judged.get("of") == raw_text else None
             if j is None:       # the reply's wording changed since it was judged: judged again by the next check
                 cc.update(state="pending", failed="not judged yet")
                 got["cards"][cid] = cc
@@ -1082,15 +1088,19 @@ def _reason(cid, his_words="", mode="", how=None):
             r = got["rules"][rid]
             r.setdefault("was", []).append(r.get("rule"))
             r["rule"] = text
+            r["his_words"] = own        # whether the wording is his travels with the rule
             r["words"] = _words((r.get("words") or []) + list(out.get("words") or []))
             said = "I changed your rule to cover this"
         elif kind == "merge":
             _merge(got, rid, other, text, out.get("words"))
+            got["rules"][rid]["his_words"] = own
             said = "I joined two of your rules that said the same thing"
         else:
             src = source_word(cc.get("source"))
             same = _same_text(got, text, src)
             rid = same or _new_rule(got, text, out.get("words"), cc.get("section"), cid, out.get("narrower_than"), src)
+            if not same:
+                got["rules"][rid]["his_words"] = own
             said = "I counted this toward your rule" if same else "I saved this as a rule"
         counted_here = rid in already or (kind == "merge" and other in already)
         if not counted_here and not (mode == "different" and parent and parent["id"] in (rid, other)):
@@ -1173,6 +1183,32 @@ def settle(cid, state, rule=None):
         _log(f"{cid}: its lesson is {'the rule he approved' if state == 'approved' else 'the rule offered on it'}")
     except Exception as e:  # noqa: BLE001
         _err(f"settle {cid}: {type(e).__name__}: {e}")
+
+
+FIRST_PERSON = re.compile(r"\b(i|i'm|i've|i'd|i'll|me|my|mine|myself|we|we're|our|ours|us|ourselves)\b", re.I)
+GUESS_SAYS = "My guess:"
+
+
+def _his(rule):
+    """Is the rule's wording his: marked so, or confirmed before the mark was kept (no mark and not a guess: he reviewed it)."""
+    r = rule or {}
+    return bool(r.get("his_words")) or (bool(r) and "his_words" not in r and not r.get("guess"))
+
+
+def _voiced(text, guessed):
+    """A rule as it is kept (1.6: a learned rule never puts a motive in his mouth). His own words keep "because"; a guessed
+    reason is said as "My guess: ...", and one in the first person is left off (no words rewritten), whatever the reply."""
+    text = _one(text)
+    head, sep, why = text.partition(" because ")
+    if not sep:
+        head, sep, why = text.partition(f" {GUESS_SAYS} ")
+        head = head.rstrip(".")
+    if not sep or not guessed:
+        return text
+    head = head.rstrip(",. ")
+    if FIRST_PERSON.search(why):
+        return head + "."
+    return f"{head}. {GUESS_SAYS} {why.strip()}"
 
 
 def _settled(out, got, c, his_words, mode):
@@ -1307,7 +1343,7 @@ def _discuss(cid, op, words):
                 _save(got)
                 return "Not done: your rule's wording changed since I offered that. Tell me again how it should read."
             r.setdefault("was", []).append(r.get("rule"))
-            r.update(rule=text, reworded=_now())        # the same rule: its events (up and down) are left as they are
+            r.update(rule=text, reworded=_now(), his_words=True)        # his chosen wording; the same rule: its events (up and down) are left as they are
             c.pop("discuss", None)
             _save(got)
             _log(f"{cid}: {r['id']} reworded after Discuss")
@@ -1398,7 +1434,9 @@ def _on_card(c, r, st):
         lead = c.get("said") or "I saved this as a rule"
         why = _one(c.get("reason")).rstrip(".")
         why = re.sub(r"^(?:(?:my|a) )?(?:best )?guess(?: at (?:your|the) reason)?(?: is)?\s*[:,-]\s*", "", why, flags=re.I)
-        if st == "guess":
+        if st == "guess" and GUESS_SAYS in str(r.get("rule") or ""):
+            tail = " Correct it if I got it wrong."         # the rule already says "My guess: ..."
+        elif st == "guess":
             tail = (f" My guess at your reason: {why}." if why else " This is my guess at your reason.") + \
                 " Correct it if I got it wrong."
         else:
@@ -1470,7 +1508,7 @@ def act(rec):
             for rid in ids:
                 r = got["rules"][rid]
                 r.setdefault("was", []).append(r.get("rule"))
-                r.update(rule=text, edited=_now())
+                r.update(rule=text, edited=_now(), his_words=True)      # his own words in the Rule book
                 _log(f"{rid}: edited in Settings")
             _save(got)
             return {"ok": True, "items": [], "result": "I saved your words. I use the rule as it reads now."}
