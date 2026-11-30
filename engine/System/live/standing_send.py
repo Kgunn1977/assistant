@@ -40,9 +40,13 @@ def send_log():
 
 def hand_sends():
     """Replies the owner sent by hand that look like the kind: sent, one recipient, no copy, no attachment, short, not under
-    a standing approval. [(when, account, recipient, subject, card id)]."""
+    a standing approval, and not during setup. [(when, account, recipient, subject, card id)]."""
+    import onboard
+    span = onboard.setup_span()
     out = []
     for r in send_log():
+        if span and str(span[0].isoformat()) <= str(r.get("at") or "")[:19] < span[1].isoformat():
+            continue
         to = [str(a).lower() for a in r.get("to") or []]
         if r.get("result") == "sent" and (r.get("channel") or "email") == "email" and not r.get("standing") and not r.get("level") and len(to) == 1 and not r.get("cc") and not r.get("attach") \
                 and isinstance(r.get("body_chars"), int) and r["body_chars"] <= MAX_BODY and r.get("item"):

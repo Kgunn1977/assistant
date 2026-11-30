@@ -212,12 +212,15 @@ def save_ladder(clean):
 
 # --- offers ---------------------------------------------------------------------------------------
 def count_approvals(kind, area):
-    """How many times the owner, by hand, did this kind of thing on a card of this area."""
+    """How many times the owner, by hand, did this kind of thing on a card of this area. Setup's presses never count."""
     import db
+    import onboard
+    span = onboard.setup_span()
     marks = ",".join("?" for _ in KINDS[kind]["presses"])
     try:
         return db.query(f"SELECT count(*) FROM live_presses p JOIN live_items i ON i.id = p.item_id WHERE p.ok AND p.press IN ({marks})"
-                        f" AND p.device <> ? AND i.area = ?", (*KINDS[kind]["presses"], DEVICE, area))[0][0]
+                        f" AND p.device <> ? AND i.area = ?" + (" AND NOT (p.pressed_at >= ? AND p.pressed_at < ?)" if span else ""),
+                        (*KINDS[kind]["presses"], DEVICE, area, *(span or ())))[0][0]
     except Exception:  # noqa: BLE001  no presses table yet: nothing has been approved
         return 0
 

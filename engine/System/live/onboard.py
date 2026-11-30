@@ -96,6 +96,21 @@ def active():
     return bool(st.get("begun")) and not st.get("finished")
 
 
+def setup_span():
+    """(start, end) of this home's setup on cards, or None when it never ran one. Presses and sends made in it are practice with
+    the cards, so no offer counts them (standing.py, standing_send.py). Still under way: no end yet."""
+    st = state()
+    try:
+        start = dt.datetime.fromisoformat(str(st.get("begun")))
+    except ValueError:
+        return None
+    try:
+        end = dt.datetime.fromisoformat(str(st.get("finished"))) + dt.timedelta(seconds=1)      # kept to the second
+    except ValueError:
+        end = dt.datetime(9999, 12, 31)
+    return start, end
+
+
 def holding():
     """True while new messages wait: only a brand-new home going through the setup cards (marked "fresh" when its cards
     began with no message stored), until its envelope catalog is built. A home already running (no setup cards, or cards
