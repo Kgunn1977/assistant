@@ -1,0 +1,88 @@
+/* Rules the working page adds to desk.css (the accepted look). Nothing here changes a class the screens use. */
+html,body{margin:0;background:#12101c}
+body.light-page,html.light-page{background:#ece8f6}
+.desk{min-height:100vh}
+a{color:var(--accent)}
+.desk .btn[disabled]{opacity:.5;cursor:default}
+.desk .btn.sm{min-height:36px;padding:2px 12px;font-size:13px}
+.note{min-height:1.4em;font-size:14px;color:var(--fg2)}
+.note.bad{color:var(--warn)}
+.note:empty{display:none}
+.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.empty{padding:28px 8px;color:var(--fg2);font-size:15px}
+.mrow>button.btn{flex:none}
+.mrow .av{flex:none}
+.mrow .grow{min-width:0}
+.mrow.read b{font-weight:500}
+.desk .mrow>a{cursor:pointer}
+.mailbody{background:#fff;color:#1b1b22;border-radius:16px;padding:22px 24px;white-space:pre-wrap;overflow-wrap:anywhere}
+.mailframe{width:100%;border:0;border-radius:16px;background:#fff;min-height:200px;display:block}
+.draftbox{display:grid;gap:8px}
+.draftbox .pv{white-space:pre-wrap}
+.kv{display:flex;gap:10px;font-size:14px}.kv>.lab{flex:0 0 70px}.kv>span:last-child{min-width:0;overflow-wrap:anywhere;color:var(--fg)}
+.desk textarea{min-height:200px}
+.desk .side .box{justify-content:flex-start}
+.desk .bub .btn{flex:none}
+.bub>div{overflow-wrap:anywhere}
+.convs{max-height:70vh;overflow:auto}
+.thread{max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+.tag.ch{margin-right:4px}
+@media (max-width:600px){.desk{padding:14px 12px 32px}.open{padding:16px}}
+.desk textarea.short{min-height:64px}
+.desk :is(input[type=password],input[type=date],input[type=time]){width:100%;min-height:44px;border-radius:14px;background:var(--well);border:1px solid var(--field-line);padding:10px 14px;display:block;margin-bottom:6px}
+.chatlog{display:flex;flex-direction:column;gap:8px;max-height:42vh;overflow:auto}
+.say-me,.say-it{white-space:pre-wrap;overflow-wrap:anywhere}.say-it :is(ul,.row,.col,p){white-space:normal}
+.cardcols{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.cardhost{flex:999 1 620px;min-width:0}
+.cardcols>.today{flex:1 1 230px}
+.today li>div{min-width:0;overflow-wrap:anywhere}
+.mrow.wrap{flex-wrap:wrap}.mrow.wrap>a{flex:1 1 260px}
+.hideline{padding:4px 0}.hideline .grow{overflow-wrap:anywhere}
+.cmd{flex:1;min-width:0;overflow-wrap:anywhere;background:var(--well);border:1px solid var(--soft);border-radius:10px;padding:8px 12px;user-select:all}
+.desk details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}.desk details>.col{margin-top:8px}
+/* a look other than Glass: its own letters and corners, and a panel under words its ground would swallow */
+.desk.looked :is(h1,h2){font-family:var(--f-display)}
+.desk.looked .btn{border-radius:var(--r-btn)}
+.desk.looked :is(.glass,.open,.mrow,.sunk,.say-me,.say-it,.words,.mailbody,.mailframe){border-radius:var(--r)}
+.desk.looked :is(input[type=text],input[type=search],input[type=password],textarea,select){border-radius:var(--r-sm)}
+.desk.looked .glass{-webkit-backdrop-filter:none;backdrop-filter:none}
+.desk.boxed .page{background:var(--solid);padding:16px 24px;border-radius:var(--r)}
+@media (max-width:600px){.desk.boxed .page{padding:12px}.set>.v{flex-basis:100%}}
+[hidden]{display:none!important}
+/* a phone only: the section's name at the very top (swipe for the next), card filters as a list */
+.desk .phone,.ptitle,div#deskcards .csort label.cfil-pick{display:none}
+/* a wide screen: search and the section buttons stay at the top; the page opens with the chat scrolled up out of view */
+@media (min-width:601px){
+.deskbar{position:sticky;top:0;z-index:30;display:flex;flex-direction:column;gap:10px;margin:0 -24px;padding:12px 24px;background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--soft)}
+.deskbar>.find{flex:none!important}
+.cardcols:not([hidden]),.secmain:not(:empty){min-height:calc(100vh - 150px)}
+.cardcols>.today{position:sticky;top:150px}
+:is(.thread,.panes>.main){scroll-margin-top:150px}
+}
+:is(.thread,.panes>.main){scroll-margin-top:64px}
+/* a phone: the cards on the first screen, mail before its folders, nothing wasted at the sides */
+@media (max-width:600px){
+.ptitle{display:block;position:sticky;top:0;z-index:30;margin:-14px -12px -6px;padding:10px 12px;text-align:center;background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--soft)}
+.desk h2.ptitle{font-size:20px}
+nav[aria-label=Sections],.deskbar{display:none!important}
+.cardcols:not([hidden]),.secmain:not(:empty){min-height:calc(100vh - 60px)}
+div#deskcards div.cfil{display:none}
+div#deskcards .csort label.cfil-pick{display:inline-flex}
+.deskhead{gap:8px 10px!important}
+.deskhead>h1{display:none}
+.deskhead>.find{flex:1 1 0!important}
+.deskhead>.small{display:none}
+.desk .deskhead .btn.out{min-height:36px;padding:2px 14px;font-size:13px}
+.page{gap:14px}
+.glass{padding:12px 14px;border-radius:20px}
+.chat-h{display:none}
+.chatlog{max-height:96px}
+.sec-b{padding-left:8px}
+.desk .phone{display:inline-flex}
+.panes>.side.shut{display:none}
+.mrow{padding:6px 10px 6px 6px;gap:8px;min-height:58px}
+.mrow .av{display:none}
+.desk .mrow>button.btn{min-height:36px;padding:2px 12px;font-size:13px}
+.desk .mrow>a{gap:8px}
+#deskcards .bgk{display:inline-block;padding:8px 0}
+}

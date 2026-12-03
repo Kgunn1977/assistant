@@ -1,0 +1,994 @@
+"""First run and update (map part "setup"): the steps he meets first, one at a time, each kept as done only with a proof that it worked.
+
+What is done is in setup_state.json in the data folder (step names, proofs and times; never a key), so a restart carries on. The desk's first start, and
+every later one, calls first_run() once, which takes up the fetch of the past week if a stop cut it off.
+update and restore start tools\\install_desk.py as a process of its own; what an update leaves to do (your additions, the add-on's version) is looked at
+once at each start.
+"""
+import datetime as dt
+import email.utils
+import glob
+import importlib.util
+import itertools
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+from desk.app import BUILD_ROOT, not_built
+from desk.index import line
+
+WEEK_S = 7 * 86400
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+FUNNEL_PORT = 10000                        # the public port of the phone address; 443 and 8443 belong to the old desk and another page
+STEPS = (("password", "Choose the page password", False), ("claude", "Sign in to Claude", False), ("addon", "Put the mail add-on in Thunderbird", False),
+         ("mailboxes", "Your mailboxes", False), ("you", "Getting to know you", False), ("texts", "Link your phone for texts", True),
+         ("calendar", "Where new events go", True), ("windows", "Start with Windows", True), ("address", "The address for your phone", True),
+         ("begin", "Fetch the past week and start", False))         # name, title, may be skipped
+STAGES = ("contacts", "mailboxes", "week", "index", "style", "junk", "sorter")
+SAID = {"contacts": "Copying your contacts.", "mailboxes": "Starting each mailbox a week back.", "week": "Fetching the past week.",
+        "index": "Filling the search. A few minutes for a year of mail (measured before: 2 minutes for 15,000 messages).",
+        "style": "Reading how you write.", "junk": "Looking for mailing lists.", "sorter": "Starting the cards."}
+STYLE_MAILS, STYLE_S = 40, 45              # how many sent emails the style run gets, and how long reading them may take
+_QUOTED = re.compile(r"^\s*(?:On .{5,200}wrote:|-{2,} ?(?:Original|Forwarded) [Mm]essage|_{20,}|From: .+)\s*$", re.M)     # an older email starts there
+_SHORTCUT = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:DESK_LNK);$s.TargetPath=$env:DESK_TARGET;$s.Arguments=$env:DESK_ARGS;"
+             "$s.WorkingDirectory=$env:DESK_CWD;$s.Description='Your desk';$s.Save();"
+             "(New-Object -ComObject WScript.Shell).CreateShortcut($env:DESK_LNK).TargetPath")
+
+
+# ------------------------------------------------------------------------------------------------------ Windows helpers (also used by the installer)
+def _quiet(args, env=None, timeout=60, **more):
+    """Runs a program with no window. Gives (exit code, what it said)."""
+    p = subprocess.run(args, env=env, timeout=timeout, creationflags=NO_WINDOW, stdin=None if "input" in more else subprocess.DEVNULL,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", **more)
+    return p.returncode, (p.stdout or "") + (("\n" + p.stderr) if p.stderr else "")
+
+
+def _folder(which):
+    """A Windows folder of his as Windows has it (Desktop, Startup)."""
+    code, said = _quiet(["powershell", "-NoProfile", "-NonInteractive", "-Command", f"[Environment]::GetFolderPath('{which}')"])
+    if code or not said.strip():
+        raise OSError(f"Windows did not say where the {which} folder is")
+    return said.strip().splitlines()[0]
+
+
+def _shortcut(path, target, args, cwd):
+    """Makes a shortcut and reads it back from disk. Gives its path."""
+    env = dict(os.environ, DESK_LNK=path, DESK_TARGET=target, DESK_ARGS=args, DESK_CWD=cwd)
+    code, said = _quiet(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SHORTCUT], env=env)
+    if code or not os.path.isfile(path) or target.lower() not in said.lower():
+        raise OSError("Windows did not make the shortcut")
+    return path
+
+
+def _pythonw():
+    q = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    return q if os.path.isfile(q) else sys.executable
+
+
+def desktop_icon(root, folder=None):
+    """The icon on his desktop: opens the page, starting the desk first when it is not running. Gives its path."""
+    return _shortcut(os.path.join(folder or _folder("Desktop"), "Desk.lnk"), _pythonw(), "-m desk --open", root)
+
+
+def _boxed():
+    """Was this started from inside a packaged app (the Claude app)? Windows then puts what it writes under AppData, the Startup folder too, in that app's
+    private storage, where Windows itself never looks. Found by trying: a small file, looked for there, and removed."""
+    name = "desk-" + secrets.token_hex(8) + ".tmp"
+    path = os.path.join(os.environ["APPDATA"], name)
+    with open(path, "w"):
+        pass
+    try:
+        return bool(glob.glob(os.path.join(glob.escape(os.environ["LOCALAPPDATA"]), "Packages", "*", "LocalCache", "Roaming", name)))
+    finally:
+        os.remove(path)
+
+
+def _number(v):
+    """A version as numbers, so 0.1.10 is after 0.1.9."""
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or "")))
+
+
+def _many(v):
+    return [x for x in (re.split(r"[\s,;]+", v) if isinstance(v, str) else [str(i) for i in v or []]) if x]
+
+
+_NONE = {"no", "none", "nobody", "no one", "noone", "nope", "n/a", "na", "not really", "-"}
+_ADDR = re.compile(r"^[^@\s<>]{1,64}@[^@\s<>]+\.[a-z]{2,63}$", re.I)
+
+
+def _names(v, split_and=False):
+    """Names typed in one box: commas, semicolons or new lines between them (and "and" between people). "No" and the like give none."""
+    parts = re.split(r"\s*(?:[,;\n]|\s&\s|\band\b)\s*" if split_and else r"\s*[,;\n]\s*", str(v or "").strip(), flags=re.I)
+    out = []
+    for p in parts:
+        p = p.strip(" .")
+        if p and p.casefold() not in _NONE and p.casefold() not in (x.casefold() for x in out):
+            out.append(p)
+    return out
+
+
+def _people_text(people):
+    """People as one line for a box: Dana Example <dana@example.test>, Sam Sample."""
+    return ", ".join(p["name"] + (f" <{p['address']}>" if p.get("address") and p["address"] != p["name"] else "") for p in people or [])
+
+
+def _people(v):
+    """people_text read back: [{"name", "address"}]."""
+    out = []
+    for p in re.split(r"\s*[,;\n]\s*", str(v or "").strip()):
+        m = re.fullmatch(r"(.*?)\s*<\s*([^<>\s]+)\s*>", p.strip())
+        name, address = (m[1].strip(), m[2].lower()) if m else (p.strip(), "")
+        if not m and _ADDR.match(name):
+            address = name.lower()
+        if name or address:
+            out.append({"name": name or address, "address": address})
+    return out
+
+
+class Setup:
+    def __init__(self, desk, root=None):
+        self.desk = desk
+        self._root = root or BUILD_ROOT
+        self._file = os.path.join(desk.data_dir, "setup_state.json")
+        self._lock = threading.RLock()
+        self._run = _quiet                  # tests put a stand-in here, and for the three below
+        self._link = _shortcut
+        self._where = _folder
+        self._packaged = _boxed
+        self._claude = None
+        self._outside = None                # and here, for the installer's own process
+        self._looked = False
+        self._testing = None
+        self._thread = None
+        self._halt = threading.Event()
+        self._wait_s = 10
+        try:
+            with open(self._file, encoding="utf-8") as f:
+                self._st = json.load(f)
+        except (OSError, ValueError):
+            self._st = {}
+        self._st = {"done": {}, "stage": None, "why": "", **self._st}
+
+    def _save(self):
+        with self._lock:
+            with open(self._file + ".part", "w", encoding="utf-8") as f:
+                json.dump(self._st, f, indent=1)
+            os.replace(self._file + ".part", self._file)
+
+    def _stop(self):
+        self._halt.set()
+        t = self._thread
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(5)
+
+    # --------------------------------------------------------------------------------------------------- first_run
+    def first_run(self, step=None, given=None):
+        """Sets up the desk as for a new user, one step at a time. With nothing: where it is (and a fetch that a stop cut off is taken up again).
+        Takes: step (the one shown), given (what its card's fields and the pressed button hold; {"skip": True} skips one that may be skipped,
+        {"back": True} with a skipped step's name shows that one again).
+        Gives: {"step": name or None, "card": {"step", "title", "says": [lines], "commands": [{"for", "text"}], "fields": [{"name", "label", "kind"
+        (password, text, long, choice, tick), "value", "options": [{"value", "label"}]}], "buttons": [{"face", "given"}], "optional", "why" (what went
+        wrong, or empty), "emoji"}, "steps": [{"step", "title", "state" (done, skipped, now, next), "proof"}], "waiting": words (what the fetch is at, or
+        empty), "finished": time or ""}. Press: the fields' values and the button's given together, as given. All of it only on this computer until a
+        page password is kept; a kept password is never changed here."""
+        why, extra = "", {}
+        with self._lock:
+            now = self._now()
+            if step is not None:
+                if (given or {}).get("back") and (self._st["done"].get(step) or {}).get("skipped"):
+                    del self._st["done"][step]                          # a skipped step is shown again, also after setup has finished
+                    self._save()
+                elif step != now:
+                    why = "" if step in self._st["done"] else "Another step comes first."
+                else:
+                    try:
+                        why, extra = self._do(step, dict(given or {}))
+                    except Exception as e:  # noqa: BLE001 - the step stays, and says why
+                        self.desk.log.warning("setup step %s: %s", step, type(e).__name__)
+                        why = self._plain(e)
+            self._look_once()
+            self._resume()
+            return self._show(why, extra)
+
+    def _now(self):
+        return next((s for s, _, _ in STEPS if s not in self._st["done"]), None)
+
+    def _done(self, step, proof, skipped=False):
+        self._st["done"][step] = {"proof": proof, "skipped": skipped, "at": dt.datetime.now().isoformat(timespec="seconds")}
+        self._save()
+
+    @staticmethod
+    def _plain(e):
+        return str(e).strip() or type(e).__name__
+
+    def _do(self, step, g):
+        """One press on the step shown. Gives (why it is not done, or ""; more for its card)."""
+        if g.get("skip"):
+            if not next(o for s, _, o in STEPS if s == step):
+                return "This step cannot be skipped.", {}
+            self._done(step, "Skipped. You can do it later.", skipped=True)
+            return "", {}
+        got = getattr(self, "_do_" + step)(g)
+        return got if isinstance(got, tuple) else (got, {})
+
+    # ---- each step: "" when done, else why not
+    def _do_password(self, g):
+        if self.desk.accounts.secret(name="page password"):
+            return "A password is already kept."
+        one, two = g.get("password"), g.get("again")
+        if not isinstance(one, str) or len(one) < 8:
+            return "At least 8 letters, please: the page can be reached from your phone."
+        if one != two:
+            return "The two are not the same."
+        self.desk.accounts.secret(name="page password", keep=one)
+        if self.desk.accounts.secret(name="page password") != one:
+            return "It was not kept. Press again."
+        alerts = self.desk.accounts.secret(name="push key") and self.desk.accounts.secret(name="push public key")      # made by notify when the desk starts
+        self._done("password", "Kept, locked to your Windows account, and read back. " + (
+            "The keys for phone alerts are there." if alerts else "Phone alerts are off: their keys are not made, and everything else works."))
+        return ""
+
+    def _do_claude(self, g):
+        token = re.sub(r"\s+", "", str(g.get("code") or ""))             # a command window breaks a long code over lines
+        if not re.fullmatch(r"[\w.-]{40,400}", token):
+            return "That is not the whole code. It is one long line that starts with sk-ant-oat."
+        program = self._claude or shutil.which("claude")
+        if not program:
+            return "The claude program is not on this computer."
+        model = self.desk.settings.get("ai_model") or "opus"
+        config = os.path.join(self.desk.data_dir, "claude")
+        os.makedirs(config, exist_ok=True)
+        env = {k: v for k, v in os.environ.items() if not re.match(r"CLAUDE|ANTHROPIC", k, re.I)}
+        env.update(CLAUDE_CODE_OAUTH_TOKEN=token, CLAUDE_CONFIG_DIR=config)
+        empty = os.path.join(self.desk.data_dir, "runs", "empty", "setup")
+        os.makedirs(empty, exist_ok=True)
+        code, said = self._run([program, "-p", "--model", model, "--output-format", "json", "--tools", "", "--mcp-config", '{"mcpServers":{}}',
+                                "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"],
+                               env=env, timeout=180, cwd=empty, input="Answer with the one word: ready")
+        try:
+            got = json.loads(next(x for x in said.splitlines() if x.lstrip().startswith("{")))
+        except (StopIteration, ValueError):
+            got = {}
+        if code or got.get("is_error") or not got.get("result"):
+            return "Claude did not take the code: " + (str(got.get("result") or said).replace(token, "[removed]").strip()[:300] or "it said nothing")
+        self.desk.accounts.secret(name="claude signin", keep=token)
+        if getattr(self.desk, "tools", None) is not None and not self.desk.accounts.secret(name="connector pass"):      # for the plugin's mail connector
+            self.desk.accounts.secret(name="connector pass", keep=self.desk.tools.issue_pass(role="app")["pass"])
+        self._done("claude", f"Claude ({model}) answered a test question with this sign-in.")
+        return ""
+
+    def _addon(self):
+        """The add-on's file, made here with the link's and the door's own tokens and the build guard off. Gives {"path", "version"}."""
+        tok = {}
+        for name in ("link token", "door token"):
+            tok[name] = self.desk.accounts.secret(name=name)
+            if not tok[name]:
+                tok[name] = secrets.token_urlsafe(32)
+                self.desk.accounts.secret(name=name, keep=tok[name])
+        spec = importlib.util.spec_from_file_location("desk_make_addon", os.path.join(self._root, "tools", "make_addon.py"))
+        maker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(maker)
+        return maker.make(os.path.join(self.desk.data_dir, "Thunderbird add-on"), tok["link token"], tok["door token"], port=int(self.desk.port),
+                          ship=True)
+
+    def _do_addon(self, g):
+        want = self._addon()["version"]
+        link = self.desk.mailsvc.listen()
+        if not link.get("linked"):
+            return "The add-on has not answered yet. Is Thunderbird open, and the add-on put in from the file? It can take half a minute."
+        if link.get("build_guard") is not False:
+            return "The test version of the add-on answers, not this one. Put it in from the file above."
+        if link.get("version") != want:
+            return f"Version {link.get('version')} of the add-on answers; the file holds {want}. Put it in from the file above."
+        self._done("addon", f"The add-on, version {want}, answers from Thunderbird.")
+        return ""
+
+    def _boxes(self):
+        return [b for b in (self.desk.mailsvc.accounts() or {}).get("mailboxes") or [] if b.get("mailbox")]
+
+    def _do_mailboxes(self, g):
+        boxes = self._boxes()
+        if not boxes:
+            return "Thunderbird has no mailbox yet. Add yours there, then press Look again."
+        if not g.get("right"):
+            return ""
+        self._done("mailboxes", f"Thunderbird gave {len(boxes)}: " + ", ".join(b["mailbox"] for b in boxes))
+        return ""
+
+    # ---- getting to know you: one question at a time; where it is is kept in setup_state.json under "interview", so a restart carries on
+    def _talk(self):
+        t = self._st.get("interview")
+        if not isinstance(t, dict):
+            t = self._st["interview"] = {"first": "", "last": "", "named": False, "boxes": None, "asked": [], "areas": [], "todo": [], "more": False}
+        if t["boxes"] is None and t["named"]:
+            t["boxes"] = [b["mailbox"] for b in self._boxes()]            # the desk's own list, as Thunderbird gave it; kept for the rest of the talk
+        return t
+
+    @staticmethod
+    def _area(t, name):
+        return next((a for a in t["areas"] if a["name"].casefold() == name.casefold()), None)
+
+    def _question(self, t):
+        """The question now: {"q": its key, ...}."""
+        if not t["named"]:
+            return {"q": "name"}
+        if t["todo"]:
+            return dict(t["todo"][0], q=":".join([t["todo"][0]["ask"], t["todo"][0]["area"], t["todo"][0].get("person") or ""]))
+        box = next((b for b in t["boxes"] or [] if b not in t["asked"]), None)
+        if box:
+            return {"q": "box:" + box, "box": box}
+        return {"q": "more"} if not t["more"] else {"q": "review"}
+
+    def _new_areas(self, t, names, box=None):
+        """Areas named in an answer: one already given only gets the mailbox; a new one gets its three questions."""
+        for name in names:
+            a = self._area(t, name[:60])
+            if a is None:
+                a = {"name": name[:60], "role": "", "people": [], "notes": "", "mailboxes": []}
+                t["areas"].append(a)
+                t["todo"] += [{"ask": k, "area": a["name"]} for k in ("role", "people", "notes")]
+            if box and box not in a["mailboxes"]:
+                a["mailboxes"].append(box)
+
+    def _find(self, name, boxes):
+        """An address for someone named in the interview: his contacts first, then his mail in Thunderbird. Gives (address or "", where it was found)."""
+        want = name.casefold()
+        try:
+            for c in (self.desk.contacts.lookup(name=name) or {}).get("contacts") or []:
+                if want in str(c.get("name") or "").casefold() and c.get("emails"):
+                    return str(c["emails"][0]).lower(), "your contacts"
+        except Exception as e:  # noqa: BLE001 - not found then; he may type it
+            self.desk.log.warning("interview lookup in contacts: %s", type(e).__name__)
+        seen = {}
+        for box in boxes or []:
+            try:
+                for m in (self.desk.mailsvc.search(mailbox=box, sender=name, cap=20) or {}).get("messages") or []:
+                    shown, address = email.utils.parseaddr(str(m.get("from") or ""))
+                    if address and want in shown.casefold():
+                        seen[address.lower()] = seen.get(address.lower(), 0) + 1
+            except Exception as e:  # noqa: BLE001
+                self.desk.log.warning("interview lookup in mail: %s", type(e).__name__)
+        return (max(seen, key=seen.get), "your mail") if seen else ("", "")
+
+    def _do_you(self, g):
+        t = self._talk()
+        now = self._question(t)
+        if g.get("q") != now["q"]:
+            return ""                                                     # a press on a question already answered: show the one now
+        q = now["q"]
+        if q == "name":
+            first, last = str(g.get("first_name") or "").strip(), str(g.get("last_name") or "").strip()
+            if not first:
+                return "Your first name is needed."
+            if len(first) > 60 or len(last) > 60:
+                return "At most 60 letters each."
+            t.update(first=first, last=last, named=True)
+            self._talk()
+        elif q.startswith("box:"):
+            self._new_areas(t, _names(g.get("answer")), now["box"])
+            t["asked"].append(now["box"])
+        elif q == "more":
+            names = [] if g.get("no") else _names(g.get("answer"))
+            if names:
+                self._new_areas(t, names)
+            else:
+                t["more"] = True
+        elif q == "review":
+            return self._finish_you(t, g)
+        else:
+            a, ask = self._area(t, now["area"]), now["ask"]
+            if ask == "address":
+                address = "" if g.get("skip") else str(g.get("address") or "").strip().lower()
+                if address and not _ADDR.match(address):
+                    return "That is not an email address. Correct it, or press Skip this person."
+                for p in (a or {}).get("people") or []:
+                    if p["name"] == now["person"]:
+                        p["address"] = address
+            t["todo"].pop(0)
+            if a is not None and ask in ("role", "notes"):
+                a[ask] = str(g.get("answer") or "").strip()[:2000 if ask == "notes" else 300]
+            elif a is not None and ask == "people":
+                ahead = []                                                # each person's address is asked next, before the area's last question
+                for who in _names(g.get("answer"), split_and=True)[:50]:
+                    if any(p["name"].casefold() == who.casefold() for p in a["people"]):
+                        continue
+                    a["people"].append({"name": who[:100], "address": ""})
+                    found, where = self._find(who, t["boxes"])
+                    ahead.append({"ask": "address", "area": a["name"], "person": who[:100], "found": found, "where": where})
+                t["todo"] = ahead + t["todo"]
+        self._save()
+        return ""
+
+    def _finish_you(self, t, g):
+        """The areas as corrected on the last card, saved with the name; the people's confirmed addresses become priority senders."""
+        areas = []
+        for i in range(len(t["areas"])):
+            name = str(g.get(f"area{i}_name") or "").strip()
+            if name:                                                      # an emptied name takes the area out
+                areas.append({"name": name, "role": str(g.get(f"area{i}_role") or ""), "people": _people(g.get(f"area{i}_people")),
+                              "notes": str(g.get(f"area{i}_notes") or ""), "mailboxes": _many(g.get(f"area{i}_mailboxes"))})
+        first = str(g.get("first_name") or t["first"]).strip()
+        if not first:
+            return "Your first name is needed."
+        mine = [p["address"] for a in areas for p in a["people"] if p["address"]]
+        senders = list(dict.fromkeys((self.desk.settings.get("priority_senders") or []) + mine))
+        for name, value in (("first_name", first), ("last_name", str(g.get("last_name", t["last"]) or "").strip()), ("areas", areas),
+                            ("priority_senders", senders)):
+            got = self.desk.settings.set(name, value, by="page")
+            if not got.get("saved"):
+                return {"areas": "Your areas: ", "priority_senders": "Priority people: "}.get(name, "") + str(got.get("why"))
+        self._done("you", f"Saved: {first}, {len(areas)} area{'s' if len(areas) != 1 else ''}, {len(mine)} priority "
+                          f"{'person' if len(mine) == 1 else 'people'} with an address.")
+        return ""
+
+    def _do_texts(self, g):
+        if g.get("request"):
+            got = self.desk.texts.pair(request=g["request"])
+            if not got.get("ok"):
+                return got.get("error") or "The sign-in did not work."
+            return "", {"emoji": got.get("emoji") or ""}
+        st = self.desk.texts.status()
+        if not st.get("ok"):
+            return st.get("say") or "Your phone is not linked yet."
+        self._done("texts", "Google Messages is connected.")
+        return ""
+
+    def _calendars(self):
+        return [c for c in (self.desk.cal.calendars() or {}).get("calendars") or [] if c.get("writable")]
+
+    def _do_calendar(self, g):
+        pick = next((c for c in self._calendars() if str(c["id"]) == str(g.get("calendar"))), None)
+        if pick is None:
+            return "Pick one from the list."
+        got = self.desk.settings.set("new_event_calendar", str(pick["id"]), by="page")
+        if not got.get("saved"):
+            return str(got.get("why"))
+        self._done("calendar", f"New events go on {pick.get('name')}.")
+        return ""
+
+    def _do_windows(self, g):
+        if self._packaged():
+            return "The desk was started from inside another app, and Windows would hide this from itself. Close it, start it from its icon, then press again."
+        if not os.path.isfile(os.path.join(self._root, "installed.json")):
+            return "This is the build's own copy, not an installed desk."
+        folder = self._where("Startup")
+        self._link(os.path.join(folder, "Desk.lnk"), _pythonw(), "-m desk", self._root)
+        proof = "Windows starts the desk, hidden, when you sign in: the shortcut is in your Startup folder"
+        if g.get("thunderbird"):
+            exe = next((p for p in (os.path.join(os.environ.get(v) or "", "Mozilla Thunderbird", "thunderbird.exe")
+                                    for v in ("ProgramFiles", "ProgramFiles(x86)")) if os.path.isfile(p)), None)
+            if not exe:
+                return "The desk's start is made. Thunderbird's program was not found, so untick it and press again."
+            self._link(os.path.join(folder, "Thunderbird.lnk"), exe, "", os.path.dirname(exe))
+            proof += ", and Thunderbird's too"
+        self._done("windows", proof + ". Seen working only at your next sign-in.")
+        return ""
+
+    def _do_address(self, g):
+        program = shutil.which("tailscale") or os.path.join(os.environ.get("ProgramFiles") or "", "Tailscale", "tailscale.exe")
+        code, said = self._run([program, "funnel", "status", "--json"], timeout=30)          # only reads; he runs the one that changes
+        got = json.loads(said[said.index("{"):said.rindex("}") + 1]) if not code and "{" in said else {}
+        for host, site in (got.get("Web") or {}).items():
+            to = ((site.get("Handlers") or {}).get("/") or {}).get("Proxy") or ""
+            if to.rstrip("/").endswith(f":{self.desk.port}") and (got.get("AllowFunnel") or {}).get(host):
+                self._done("address", f"Tailscale sends https://{host}/ to this desk. Open it on your phone and sign in with the page password.")
+                return ""
+        return "Tailscale does not send any address to this desk yet."
+
+    def _do_begin(self, g):
+        if not self.desk.mailsvc.listen().get("linked"):
+            return "Thunderbird is closed or its add-on does not answer. Open it, then press again."
+        self._st.update(stage=STAGES[0], why="")
+        self._done("begin", "Started.")
+        return ""
+
+    # ---------------------------------------------------------------------------------------------------- what the page shows
+    def _show(self, why, extra):
+        now = self._now()
+        steps = [{"step": s, "title": t, "state": ("skipped" if self._st["done"][s]["skipped"] else "done") if s in self._st["done"]
+                  else "now" if s == now else "next", "proof": (self._st["done"].get(s) or {}).get("proof") or ""} for s, t, _ in STEPS]
+        card = None
+        if now is not None:
+            title, optional = next((t, o) for s, t, o in STEPS if s == now)
+            card = {"step": now, "title": title, "says": [], "commands": [], "fields": [], "buttons": [], "optional": optional, "why": why, "emoji": "", **extra}
+            try:
+                card.update(getattr(self, "_card_" + now)(card))
+            except Exception as e:  # noqa: BLE001 - the card still shows, with why
+                card["why"] = why or self._plain(e)
+                card["buttons"] = [{"face": "Look again", "given": {}}]
+            if optional:
+                card["buttons"] = card["buttons"] + [{"face": "Skip for now", "given": {"skip": True}}]
+        stage = self._st["stage"]
+        waiting = "" if stage in (None, "done") else SAID[stage] + (" " + self._st["why"] if self._st["why"] else "")
+        return {"step": now, "card": card, "steps": steps, "waiting": waiting, "finished": self.desk.settings.get("setup_finished") or ""}
+
+    @staticmethod
+    def _field(name, label, kind="text", value="", options=None):
+        return {"name": name, "label": label, "kind": kind, "value": value, "options": options or []}
+
+    def _card_password(self, c):
+        return {"says": ["You sign in to this page with it, here and on your phone."],
+                "fields": [self._field("password", "Password, at least 8 letters", "password"), self._field("again", "The same again", "password")],
+                "buttons": [{"face": "Keep it", "given": {}}]}
+
+    def _card_claude(self, c):
+        return {"says": ["If the setup opened a black window asking you to sign in, use it. If not: press the Windows key, type cmd, press Enter, type the line below and press Enter.",
+                         "Your browser opens: sign in and allow it.",
+                         "The black window then shows one long code. Select it, press Enter to copy it, and paste it here with Ctrl+V.",
+                         "The desk tries it with one short question."],
+                "commands": [{"for": "In the black window", "text": "claude setup-token"}],
+                "fields": [self._field("code", "The code", "password")], "buttons": [{"face": "Try it and keep it", "given": {}}]}
+
+    def _card_addon(self, c):
+        made = self._addon()
+        return {"says": ["The file is made. Open Thunderbird. In its menu (the three lines at the top right), choose Add-ons and Themes.",
+                         "Press the gear there, then Install Add-on From File. Paste the line below as the file name and press Open, then Add. If Thunderbird calls it unverified, that is expected. It takes the place of an older one.",
+                         "Then press Check."],
+                "commands": [{"for": f"The file, version {made['version']}", "text": made["path"]}], "buttons": [{"face": "Check", "given": {}}]}
+
+    def _card_mailboxes(self, c):
+        boxes = self._boxes()
+        return {"says": ["Thunderbird gave these:" if boxes else "Thunderbird has no mailbox yet. Add yours there, then press Look again."] + [b["mailbox"] for b in boxes],
+                "buttons": ([{"face": "These are right", "given": {"right": True}}] if boxes else []) + [{"face": "Look again", "given": {}}]}
+
+    def _card_you(self, c):
+        t = self._talk()
+        now = self._question(t)
+        q, f, go = now["q"], self._field, lambda face, **more: {"face": face, "given": {"q": now["q"], **more}}
+        if q == "name":
+            return {"title": "What is your name?",
+                    "says": ["A few questions, one at a time. Each email and task is put in one of the areas of your life you name here, and your role "
+                             "in each tells me what needs you and what is someone else's. Only your name is needed; the rest may stay empty.",
+                             "Your name: I write your cards and drafts with it, and know you when an email names you."],
+                    "fields": [f("first_name", "First name"), f("last_name", "Last name")], "buttons": [go("Next")]}
+        if q.startswith("box:"):
+            return {"title": f"I see this email address: {now['box']}. What area(s) of your life do you use this for?",
+                    "says": ["Mail that comes to this address goes in that area, unless it plainly belongs to another. Name one, like Work or Family; "
+                             "for more than one, put a comma between them. An area you already named is not asked about again."],
+                    "fields": [f("answer", "Area(s)")], "buttons": [go("Next")]}
+        if q == "more":
+            return {"title": "Are there any other areas that you want me to keep track of?",
+                    "says": ["Areas so far: " + (", ".join(a["name"] for a in t["areas"]) or "none") + ".",
+                             "Name another, and I ask the same questions about it. When there are no more, press No."],
+                    "fields": [f("answer", "Another area")], "buttons": [go("Add this area"), go("No", no=True)]}
+        if q == "review":
+            fields = [f("first_name", "First name", value=t["first"]), f("last_name", "Last name", value=t["last"])]
+            for i, a in enumerate(t["areas"]):
+                n = f"Area {i + 1}"
+                fields += [f(f"area{i}_name", f"{n}: name (empty it to take the area out)", value=a["name"]), f(f"area{i}_role", f"{n}: your role", value=a["role"]),
+                           f(f"area{i}_people", f"{n}: people you work closely with, as Name <address>, with commas between", "long", _people_text(a["people"])),
+                           f(f"area{i}_notes", f"{n}: anything else to know", "long", a["notes"]),
+                           f(f"area{i}_mailboxes", f"{n}: its email addresses, with a space between", value=" ".join(a["mailboxes"]))]
+            return {"title": "Here is what I have. Is it right?",
+                    "says": ["Correct anything here, then press These are right. You can change all of it later in Settings, where the priority people are listed too."]
+                    + ([] if t["areas"] else ["No areas yet: cards then name their own area in a word or two."]),
+                    "fields": fields, "buttons": [go("These are right")]}
+        area = now["area"]
+        if now["ask"] == "address":
+            where = f"I found {now['found']} in {now['where']}. Correct it if it is wrong." if now["found"] else \
+                f"I found no address for {now['person']} in your contacts or your mail. Type it, or skip this person."
+            return {"title": f"{now['person']}'s email address",
+                    "says": [where, "With an address, their mail is never hidden by itself and their cards come first in your list."],
+                    "fields": [f("address", "Email address", value=now["found"])], "buttons": [go("This is right"), go("Skip this person", skip=True)]}
+        return {"role": {"title": f"{area}: what is your role in that area of life?",
+                         "says": ["Your role tells me what needs you in this area and what is someone else's. It may stay empty."],
+                         "fields": [f("answer", "Your role")]},
+                "people": {"title": f"{area}: is there anyone in particular that you work closely with in that area?",
+                           "says": ["They become your priority people: their mail is never hidden by itself, and their cards come first in your list. "
+                                    "Name them with commas between, or leave it empty. I look for each one's address next."],
+                           "fields": [f("answer", "Their names", "long")]},
+                "notes": {"title": f"{area}: is there anything else you want me to know about that area?",
+                          "says": ["I keep it in mind when I write this area's cards and drafts. It may stay empty."],
+                          "fields": [f("answer", "Anything else", "long")]}}[now["ask"]] | {"buttons": [go("Next")]}
+
+    def _card_texts(self, c):
+        if c["emoji"]:
+            return {"says": ["Google Messages on your phone now shows a few emoji. Tap the one below, then press Check."], "buttons": [{"face": "Check", "given": {}}]}
+        return {"says": ["If another program here gets your texts through Google Messages, it may stop getting them afterwards. Nothing changes if you skip.",
+                         "Open Firefox and press Ctrl+Shift+P. A private window opens. Type the address below in it and press Enter.",
+                         "Sign in with the Google account Google Messages on your phone uses. A page of text opens; that is right.",
+                         "Press F12, click Network, then press F5. Right-click the line named config, choose Copy Value, then Copy as cURL (POSIX).",
+                         "Paste it here and press Hand over the sign-in. It can take 2 minutes. Then close the private window with its X; do not sign out there."],
+                "commands": [{"for": "The address", "text": "accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config"}],
+                "fields": [self._field("request", "What you copied", "long")],
+                "buttons": [{"face": "Hand over the sign-in", "given": {}}, {"face": "Check", "given": {"request": ""}}]}
+
+    def _card_calendar(self, c):
+        cals = self._calendars()
+        return {"says": ["Which calendar do new events go on? You can pick another for each event."] if cals else
+                ["Thunderbird holds no Google calendar the desk can write to. Turn on calendar sync there and press Look again, or skip this."],
+                "fields": [self._field("calendar", "Calendar", "choice", self.desk.settings.get("new_event_calendar"),
+                                       [{"value": str(x["id"]), "label": x.get("name") or str(x["id"])} for x in cals])] if cals else [],
+                "buttons": [{"face": "Use this one" if cals else "Look again", "given": {}}]}
+
+    def _card_windows(self, c):
+        return {"says": ["The desk starts by itself, hidden, each time you sign in to Windows. Without it, use the Desk icon."],
+                "fields": [self._field("thunderbird", "Start Thunderbird too (mail comes in only while it runs)", "tick", True)],
+                "buttons": [{"face": "Yes, start with Windows", "given": {}}]}
+
+    def _card_address(self, c):
+        return {"says": ["This lets your phone reach the page from anywhere, behind your page password. Your old desk's address stays as it is.",
+                         "Press the Windows key, type cmd and press Enter. Type the line below and press Enter. If it shows a link, open it and allow it.", "Then press Check."],
+                "commands": [{"for": "In the black window", "text": f"tailscale funnel --bg --https={FUNNEL_PORT} http://127.0.0.1:{self.desk.port}"}],
+                "buttons": [{"face": "Check", "given": {}}]}
+
+    def _card_begin(self, c):
+        return {"says": ["Your contacts are copied and the past week of mail is fetched; then the cards come, newest first.",
+                         "The whole week can take a while. From then on only new mail is sorted."],
+                "buttons": [{"face": "Start", "given": {}}]}
+
+    # ----------------------------------------------------------------------------------------------------- the past week
+    def _resume(self):
+        if self._st["stage"] in (None, "done") or self._halt.is_set() or (self._thread is not None and self._thread.is_alive()):
+            return
+        self._thread = threading.Thread(target=self._fetch, name="desk-first-run", daemon=True)
+        self._thread.start()
+
+    def _fetch(self):
+        """The stages in order, each tried again until it works; the one it is at is on disk."""
+        while not self._halt.is_set() and self._st["stage"] != "done":
+            stage = self._st["stage"]
+            try:
+                why = getattr(self, "_stage_" + stage)()
+            except Exception as e:  # noqa: BLE001 - said on the page, and tried again
+                self.desk.log.warning("first run, %s: %s: %s", stage, type(e).__name__, e)
+                why = self._plain(e) + " It is tried again by itself."
+            if self._halt.is_set():
+                return
+            if why:
+                self._st["why"] = why
+            else:
+                self._st.update(stage="done" if stage == STAGES[-1] else STAGES[STAGES.index(stage) + 1], why="")
+            self._save()
+            line(self.desk, "web.refresh", lambda: self.desk.web.refresh(change={"setup": True}))
+            if why:
+                self._halt.wait(self._wait_s)
+
+    def _stage_contacts(self):
+        self.desk.contacts.copy()
+
+    def _stage_mailboxes(self):
+        boxes = self._boxes()
+        if not boxes:
+            return "Thunderbird gave no mailbox."
+        for b in boxes:
+            self.desk.collect.add_mailbox(mailbox=b["mailbox"])
+        self._st["boxes"] = [str(b["mailbox"]).lower() for b in boxes]
+
+    def _stage_week(self):
+        self.desk.collect.check_new()                        # a look already running gives nothing; what is stored says whether the week is here
+        held = {m["mailbox"] for m in self._emails()}
+        empty = [b for b in self._st.get("boxes") or [] if b not in held]
+        self._st["looks"] = self._st.get("looks", 0) + 1
+        if empty and self._st["looks"] < 3:                  # a mailbox may simply have had no mail
+            return "Nothing yet from " + ", ".join(empty) + "; looking again."
+
+    def _stage_index(self):
+        got = self.desk.index.build(mailboxes=self._st.get("boxes"))
+        back = (time.time() - 86400 * int(self.desk.settings.get("look_back_days"))) * 1000
+        if got.get("done") or (got.get("oldest_ms") is not None and got["oldest_ms"] <= back):
+            return
+        return f"{got.get('weeks_done') or 0} weeks done. " + str(got.get("waiting") or "")
+
+    def _stage_style(self):
+        """Waits for the note, 10 minutes at most, so the first drafts can follow it; without one they stay short and plain."""
+        if self.desk.settings.get("style_note"):
+            return None
+        if not self._st.get("style_asked"):
+            if "queued" not in (self.style() or {}):
+                return None
+            self._st["style_asked"] = time.time()
+        return "It takes a minute or two (estimate)." if time.time() < self._st["style_asked"] + 600 else None
+
+    def _stage_junk(self):
+        line(self.desk, "sort.junk_offer", lambda: self.desk.sort.junk_offer())       # fails: no junk card and nothing held, everything goes to the sorter
+
+    def _stage_sorter(self):
+        if getattr(self.desk, "sort", None) is None:
+            return "The sorter is not built yet."
+        rows, week = self._emails(state="new"), dt.datetime.fromtimestamp(time.time() - WEEK_S - 86400).isoformat(sep=" ")      # a day to spare for time zones
+        old = {m["id"] for m in rows if str(m.get("date") or "").replace("T", " ") < week}
+        if old:
+            self.desk.store.mark(ids=sorted(old), state="sorted")
+        if not self.desk.settings.get("setup_finished"):
+            got = self.desk.settings.set("setup_finished", dt.datetime.now().isoformat(timespec="seconds"), by="setup")
+            if not got.get("saved"):
+                return str(got.get("why"))
+        ids = [m["id"] for m in reversed(rows) if m["id"] not in old]                  # newest first
+        if ids:
+            self.desk.sort.new_mail(ids=ids)
+
+    def _emails(self, state=None):
+        return self.desk.store.get(channel="email", state=state) or []
+
+    # ------------------------------------------------------------------------------------------------------- your writing style
+    def style(self, done=None):
+        """Learns how you write from your own sent mail, found in the index and read in Thunderbird; one run writes the note drafts follow.
+        Takes: nothing. Internal: done (the run's answer).  Gives: {"queued": job} or {"ok": False, "why"}; by done: {"style_note": text}, or
+        {"ok": False, "why"} and the old note stays (the runner's card offers Try again)."""
+        if done is not None:
+            words = str(done.get("words") or "").strip()
+            if not done.get("ok") or not words:
+                return {"ok": False, "why": done.get("why") or "the run gave no note"}
+            got = self.desk.settings.set("style_note", words[:8000], by="setup")
+            if not got.get("saved"):
+                raise RuntimeError(str(got.get("why")))
+            return {"style_note": got["value"]}
+        if getattr(self.desk, "runner", None) is None:
+            return not_built("setup.style")
+        mails = self._sent_words()
+        if not mails:
+            return {"ok": False, "why": "No mail you sent could be read. Is Thunderbird open, and the search filled?"}
+        return self.desk.runner.once(brief="style", input={"emails you sent": mails}, asker={"call": "setup.style", "args": {}})
+
+    def _sent_words(self):
+        found, seen = [], set()
+        for b in self._boxes():
+            heads = []
+            for a in dict.fromkeys(str(x).lower() for x in [b["mailbox"], *(b.get("identities") or [])]):
+                got = self.desk.index.search(sender=a, mailbox=b["mailbox"], channel="mail", page={"n": 200}) or {}
+                for h in got.get("headers") or []:
+                    if h.get("sent") and h.get("message_id") not in seen:
+                        seen.add(h.get("message_id"))
+                        heads.append(h)
+            found.append(heads[::max(1, len(heads) // STYLE_MAILS)])           # spread over the newest ones, not all from one week
+        picked = [h for row in itertools.zip_longest(*found) for h in row if h is not None]             # the mailboxes in turn
+        out, end = [], time.monotonic() + STYLE_S
+        for h in picked:
+            if len(out) >= STYLE_MAILS or time.monotonic() > end:
+                break
+            try:
+                m = self.desk.mailsvc.read(mailbox=h["mailbox"], message_id=h["message_id"], date=h["date"])
+            except Exception as e:  # noqa: BLE001 - the others still count
+                self.desk.log.info("writing style: one sent email could not be read: %s", type(e).__name__)
+                continue
+            words = _QUOTED.split(str((m or {}).get("text") or ""), maxsplit=1)[0]
+            words = "\n".join(x for x in words.splitlines() if not x.lstrip().startswith(">")).strip()[:1500]
+            if words:
+                out.append({"to": str(h.get("to") or "")[:200], "words": words})
+        return out
+
+    # ------------------------------------------------------------------------------------------------------- the add-on's tests
+    def retest(self, send=False, press=None):
+        """Reruns the add-on's tests on your mailboxes, one function at a time; the results come on one card. By itself (nothing passed) it only reads.
+        The card's button goes on with the tests that send or make something: each press does the one the button names, through the safety gate (a
+        Desk test email from one mailbox to your own addresses; last, a made-up event).  Takes: send, press (your press, needed for send).
+        Gives: {"started": True}; {"started": False, "ok": False, "why"}. Raises when the add-on is not linked, so the engine tries again."""
+        if send and not (press or {}).get("id"):
+            return {"started": False, "ok": False, "why": "The tests that send need your press."}
+        if not self.desk.mailsvc.listen().get("linked"):
+            raise RuntimeError("Thunderbird is closed or its add-on does not answer.")
+        with self._lock:
+            if self._testing is not None and self._testing.is_alive():
+                return {"started": False, "ok": False, "why": "The tests are running already."}
+            self._testing = threading.Thread(target=self._tests, args=(dict(press) if send else None,), name="desk-retest", daemon=True)
+            self._testing.start()
+        return {"started": True}
+
+    def _tests(self, press):
+        rows = []
+
+        def one(name, call):
+            try:
+                said = call()
+                rows.append((True, f"{name}: passed." + (f" {said}" if isinstance(said, str) and said else "")))
+                return said
+            except Exception as e:  # noqa: BLE001 - that function's result
+                rows.append((False, f"{name}: FAILED. {self._plain(e)}"))
+                return None
+        try:
+            boxes = [b["mailbox"] for b in self._boxes()]
+            button = None
+            if press is None:
+                self._reading(one, boxes)
+                at = 0
+            else:
+                at = int(self._st.get("retest_at") or 0)
+                if at < len(boxes):
+                    one(f"Sending from {boxes[at]}", lambda: self._send_test(boxes, at, press))
+                else:
+                    entry = one("A made-up event", lambda: self._event_test(press))
+                    if isinstance(entry, dict) and entry.get("undo") is not None:
+                        button = {"face": "Take the made-up event off", "hover": "Removes the Desk test event from your calendar.",
+                                  "does": {"call": "gate.undo", "args": {"entry": entry["undo"]}}}
+                at += 1
+            self._st["retest_at"] = at if at <= len(boxes) else 0
+            self._save()
+            if at <= len(boxes):
+                what = (f"sends one Desk test email from {boxes[at]} to your own addresses" if at < len(boxes) else
+                        "makes one made-up event, with no guests, on the calendar new events go on")
+                button = {"face": "Also run the tests that send" if press is None else "Next test", "hover": f"It {what}. Nothing else.",
+                          "does": {"call": "setup.retest", "args": {"send": True}}}
+                rows.append((True, f"The button {what}."))
+        except Exception as e:  # noqa: BLE001 - said on the card
+            rows.append((False, f"The tests stopped: {self._plain(e)}"))
+            button = None
+        bad = sum(not ok for ok, _ in rows)
+        line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
+            "kind": "problem" if bad else "result", "key": f"retest-{time.time_ns()}",       # a card of its own: the one pressed on closes
+            "title": f"The add-on's tests: {bad} failed" if bad else "The add-on's tests passed", "text": "\n".join(t for _, t in rows),
+            "buttons": [button] if button else []}))
+
+    def _reading(self, one, boxes):
+        day = 86400000
+        now = int(time.time() * 1000)
+
+        def ask(op, mailbox=None, **args):
+            return self.desk.mailsvc.listen(op=op, args=args, lane="bg", mailbox=mailbox)
+
+        def opened(box):
+            got = ask("search", box, folder="inbox", **{"from": now - 30 * day, "to": now + day}, cap=200)
+            m = next(iter((got or {}).get("messages") or []), None)
+            if m is None:
+                return "No mail in the last 30 days to open."
+            mail = ask("read", box, message_id=str(m["message_id"]).strip("<> "), date=m["date"], pictures=False)
+            if "text" not in (mail or {}):
+                raise RuntimeError("the email came without its text")
+            small = next((a for a in mail.get("attachments") or [] if a.get("part") and (a.get("size") or 0) < 2_000_000), None)
+            if small and not (ask("attachment", box, message_id=str(m["message_id"]).strip("<> "), date=m["date"], part=small["part"], name=None) or {}).get("base64"):
+                raise RuntimeError("an attached file did not open")
+            return "With an attached file." if small else ""
+        one("Its version", lambda: f"Version {ask('version')['version']}.")
+        one("The mailboxes and their folders", lambda: f"{len(ask('accounts')['mailboxes'])} mailboxes.")
+        for box in boxes:
+            one(f"{box}, new mail", lambda: f"{len(ask('fetch_new', box, point=None, days=1, start=None)['messages'])} in the last day.")    # noqa: B023
+            one(f"{box}, mail between two dates", lambda: f"{len(ask('fetch_range', box, **{'from': now - day, 'to': now})['messages'])} in the last day.")    # noqa: B023
+            one(f"{box}, finding and opening an email", lambda: opened(box))    # noqa: B023
+        one("The calendars (the part that also sends)", lambda: f"{len(ask('cal_calendars')['calendars'])} calendars.")
+        one("A week of events", lambda: f"{len(ask('cal_events', **{'from': now, 'to': now + 7 * day}, calendars=None)['events'])} events.")
+        one("The contacts", lambda: f"{len(ask('contacts_all')['contacts'])} contacts.")
+        one("Finding a contact", lambda: f"{len(ask('contacts_search', query='a')['contacts'])} found.")
+
+    def _send_test(self, boxes, at, press):
+        to = [b for b in boxes if b != boxes[at]] or [boxes[at]]
+        d = self.desk.gate.draft(draft={"kind": "email", "mailbox": boxes[at], "to": to, "subject": "Desk test", "source": "page",
+                                        "body": "This is a test of the desk's sending. Nothing needs doing."})
+        if not d.get("drafted"):
+            raise RuntimeError(str(d.get("why")))
+        got = self.desk.gate.approve_send(draft={"id": d["drafted"], "fingerprint": d["fingerprint"]}, press=press)
+        if got.get("sent") is not True:
+            raise RuntimeError(str(got.get("why") or "It is not known whether it was sent."))
+        return "Sent to " + ", ".join(to) + "."
+
+    def _event_test(self, press):
+        eid = "desk-test-" + secrets.token_hex(8)
+        start = int((dt.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0) + dt.timedelta(days=1)).timestamp() * 1000)
+        got = self.desk.gate.act(action={"type": "event_add", "items": [eid], "calendar": self.desk.settings.get("new_event_calendar"),
+                                         "event": {"id": eid, "title": "Desk test event", "start": start, "end": start + 900000}},
+                                 authority={"by": "press", "press": {"id": press["id"], "type": "event_add", "items": [eid]}})
+        if not got.get("done"):
+            raise RuntimeError(str(got.get("why") or got.get("ask") or "it was not made"))
+        return got
+
+    # ------------------------------------------------------------------------------------------------------- update, restore
+    def _installed(self):
+        try:
+            with open(os.path.join(self._root, "installed.json"), encoding="utf-8") as f:
+                got = json.load(f)
+            return got if isinstance(got, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _newer(self, here):
+        """The newest program of the installed plugin that is newer than this desk: {"version", "plugin", "program"} or None. Claude Code keeps each
+        version of a plugin in a folder of its own, beside the one this desk came from."""
+        found = []
+        if os.path.basename(here.get("source") or "") != "program":
+            return None
+        beside = os.path.dirname(os.path.dirname(here["source"]))
+        for name in os.listdir(beside) if os.path.isdir(beside) else []:
+            plugin = os.path.join(beside, name)
+            try:
+                with open(os.path.join(plugin, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+                    m = json.load(f)
+            except (OSError, ValueError):
+                continue
+            program = os.path.join(plugin, "program")
+            if m.get("name") == "desk" and _number(m.get("version")) > _number(here.get("version")) and os.path.isfile(os.path.join(program, "tools", "install_desk.py")):
+                found.append({"version": m["version"], "plugin": plugin, "program": program})
+        return max(found, key=lambda x: _number(x["version"]), default=None)
+
+    def _installer(self, program, *args):
+        """Starts the installer as a process of its own, hidden: it stops this desk, does its work and starts the desk again."""
+        script = os.path.join(program, "tools", "install_desk.py")
+        if self._outside is not None:
+            return self._outside([script, *args])
+        spec = importlib.util.spec_from_file_location("desk_install", script)
+        inst = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inst)
+        inst._Outside([inst.quiet_python(), script, *args], os.path.dirname(self._root))
+        return None
+
+    def update(self, version=None):
+        """Your press on Update. A new version comes from GitHub with the plugin; one that is on this computer already is put in: the desk is stopped, its
+        whole folder copied, the program changed and the desk started again (one that does not start is taken out again).  Takes: version (none: the newest).
+        Gives: {"updating": True, "version"}, or {"updating": False, "why"} with what to do."""
+        here = self._installed()
+        if not here:
+            return {"updating": False, "why": "This is the build's own copy, not an installed desk."}
+        new = self._newer(here)
+        if new is None or version not in (None, new["version"]):
+            return {"updating": False, "why": "No newer version is on this computer. A new one comes from GitHub: in Claude Code send /plugin marketplace update desk, "
+                                              "then /plugin update desk@desk. Close Claude Code and open it again, then send /desk:setup."}
+        self._st["updating"] = new["version"]
+        self._save()
+        try:
+            self._installer(new["program"], "--to", self._root, "--plugin", new["plugin"], "--no-icon")
+        except Exception:
+            self._st["updating"] = ""
+            self._save()
+            raise
+        return {"updating": True, "version": new["version"]}
+
+    def restore(self, by="press"):
+        """Puts the version before the last update back, from the copy kept then, and starts it as a new process.  Takes: by ("press": the program, and your
+        additions as they were fitted before, the data stays as it is now; "start": an update that did not start, the program and the saved data).
+        Gives: {"restored": True, "data_too": bool}, or by press {"restored": False, "why"}; by start it raises when it cannot."""
+        here, marker = self._installed(), os.path.join(self.desk.data_dir, "update_pending.json")
+        copy = here.get("copy")
+        if by == "start":
+            try:
+                with open(marker, encoding="utf-8") as f:
+                    copy = json.load(f).get("copy") or copy
+            except (OSError, ValueError, AttributeError):
+                pass
+        why = ("This is the build's own copy, not an installed desk." if not here else
+               "The version before is back already." if by == "press" and here.get("restored_from") else
+               "No copy of a version before is kept." if not copy or not os.path.isfile(os.path.join(copy, "installed.json")) else "")
+        if why:
+            if by == "start":
+                raise RuntimeError(why)
+            return {"restored": False, "why": why}
+        if os.path.exists(marker):
+            os.remove(marker)                                     # first, so it can never go round
+        if by == "press" and here.get("version"):
+            got = line(self.desk, "changes.undo", lambda: self.desk.changes.undo(fitted_before=here["version"])) or {}
+            if not got.get("undone"):
+                self.desk.log.info("additions left as they are: %s", got.get("why"))
+        self._installer(self._root, "--to", self._root, "--restore", copy, *(["--with-data"] if by == "start" else []))
+        return {"restored": True, "data_too": by == "start"}
+
+    def _look_once(self):
+        """Once each time an installed desk starts: what an update or a restore leaves to do."""
+        if not self._looked:
+            self._looked = True
+            here = self._installed()
+            if here:
+                threading.Thread(target=self._after_start, args=(here,), name="desk-after-start", daemon=True).start()
+
+    def _after_start(self, here):
+        try:
+            now, was, asked = here.get("version") or "", self._st.get("version"), self._st.get("updating")
+            if asked and asked != now:
+                self._note("update-failed", "The update was not put in", f"Version {asked} was not put in, and version {now or 'before'} runs. "
+                           f"The reason is in install.log in the folder {self._root} copies.")
+            if now and was and was != now and not here.get("restored_from"):
+                got = line(self.desk, "changes.reapply", lambda: self.desk.changes.reapply(version=now), default={})
+                if got.get("ok") is False:
+                    now = was                                     # asked again at the next start
+            self._st.update(version=now, updating="")
+            self._save()
+            if "addon" not in self._st["done"]:
+                return
+            made, end = self._addon(), time.monotonic() + 600     # Thunderbird may start after the desk
+            while not self._halt.is_set() and time.monotonic() < end:
+                link = self.desk.mailsvc.listen()
+                if link.get("linked"):
+                    if link.get("version") != made["version"]:
+                        self._note("addon-version", "Put the desk's mail add-on in again",
+                                   f"Version {link.get('version')} of the add-on answers; this desk comes with {made['version']}. Until then the desk works with the one there, where it can.\n"
+                                   "In Thunderbird's menu choose Add-ons and Themes. Press the gear, then Install Add-on From File.\n"
+                                   f"Paste this as the file name, press Open, then Add: {made['path']}")
+                    return
+                self._halt.wait(self._wait_s)
+        except Exception as e:  # noqa: BLE001 - the desk runs either way
+            self.desk.log.error("after the start: %s: %s", type(e).__name__, e)
+
+    def _note(self, key, title, text):
+        line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={"kind": "problem", "key": key, "title": title, "text": text}))

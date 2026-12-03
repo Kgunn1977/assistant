@@ -1,0 +1,485 @@
+"""Your additions: changes and add-ons you ask for in the chat, kept apart from the program. None come with the desk.
+
+Files: <data>\\additions\\<name>\\ (one folder each), <data>\\additions_saved\\<change>\\ and \\before-<version>\\ (the saved copies).
+Tables: changes_change (change = {change, card, words, title, says, kind, name, pass, brief, every, state: proposed|approved|made|failed|undone, why}) and
+changes_addition (addition = {name, kind, on, pass, brief, every, says, change, why_off, last}).
+The server never loads added code: a program addition runs through runner.addition, as its own process."""
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import threading
+
+from desk import dbx
+from desk.index import line
+
+FILES = {"page": "page.html", "style": "style.css", "brief": "brief.md", "check": "main.py", "timed job": "main.py", "tool": "main.py", "connector": "main.py"}
+CODE = ("check", "timed job", "tool", "connector")
+BRIEFS = ("card", "card_edit", "card_check","main", "sorting", "sent", "rule_check", "style")
+LIMIT = "It runs as your Windows user, so it is not walled off from the files on this computer."
+_NAME = re.compile(r"^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[a-z][a-z0-9-]{0,39}$")      # a letter first: never a card's number
+_CSS = re.compile(r"\\|@import|url\s*\(|src\s*\(|image-set\s*\(|//|</style", re.I)      # a backslash could hide any of the others
+_DONE = re.compile(r"^\W*(NOT MADE|MADE)\W*$", re.M)
+MAX = {"page": 500_000, "style": 200_000, "brief": 8_000}
+
+
+def _now():
+    return dt.datetime.now().isoformat(timespec="microseconds")      # undo puts changes in order by it
+
+
+class Changes:
+    def __init__(self, desk):
+        self.desk = desk
+        self._lock = threading.RLock()
+        self._passes = {}                                   # a page piece's pass, one for as long as the desk runs
+        self._dir, self._saved = os.path.join(desk.data_dir, "additions"), os.path.join(desk.data_dir, "additions_saved")
+        self._db = dbx.open(desk.data_dir)
+        self._db.ensure("CREATE TABLE IF NOT EXISTS changes_change(change INTEGER PRIMARY KEY, name TEXT, state TEXT, card TEXT, made TEXT, data TEXT)")
+        self._db.ensure("CREATE TABLE IF NOT EXISTS changes_addition(name TEXT PRIMARY KEY, kind TEXT, data TEXT)")
+
+    # ------------------------------------------------------------------------------------------------------ records
+    def _change(self, change):
+        with self._db.read() as con:
+            try:
+                r = con.execute("SELECT * FROM changes_change WHERE change=?", (int(change),)).fetchone()
+            except (TypeError, ValueError):
+                return None
+        return {**json.loads(r["data"]), "change": r["change"], "name": r["name"], "state": r["state"], "card": r["card"]} if r else None
+
+    def _state(self, c, state, why=""):
+        with self._db.write() as con:
+            data = json.loads(con.execute("SELECT data FROM changes_change WHERE change=?", (c["change"],)).fetchone()["data"])
+            data.update(why=why, **{state: _now()})
+            con.execute("UPDATE changes_change SET state=?, data=? WHERE change=?", (state, dbx.safe(json.dumps(data)), c["change"]))
+        c.update(state=state, why=why)
+
+    def _additions(self):
+        with self._db.read() as con:
+            return [{**json.loads(r["data"]), "name": r["name"], "kind": r["kind"]} for r in con.execute("SELECT * FROM changes_addition ORDER BY name")]
+
+    def _keep(self, name, a):
+        """Writes one addition's record; None takes it off."""
+        with self._db.write() as con:
+            if a is None:
+                con.execute("DELETE FROM changes_addition WHERE name=?", (name,))
+            else:
+                con.execute("INSERT OR REPLACE INTO changes_addition(name, kind, data) VALUES(?,?,?)", (name, a["kind"], dbx.safe(json.dumps(a))))
+
+    def _off(self, a, why):
+        why = str(why or "it failed")[:300]
+        self.desk.log.error("the addition %s is switched off: %s", a["name"], why)
+        self._keep(a["name"], {**a, "on": False, "why_off": why})
+        return {"name": a["name"], "why": why}
+
+    def _building(self):
+        with self._db.read() as con:
+            return {r["name"] for r in con.execute("SELECT name FROM changes_change WHERE state='approved'")}
+
+    # -------------------------------------------------------------------------------------------------------- files
+    @staticmethod
+    def _list(folder):
+        out = {}
+        for at, _, names in os.walk(folder):
+            for n in names:
+                p = os.path.join(at, n)
+                out[os.path.relpath(p, folder)] = os.path.getsize(p)
+        return out
+
+    def _copy(self, src, dst):
+        """A copy, seen on disk before it counts."""
+        shutil.rmtree(dst, ignore_errors=True)
+        if os.path.isdir(src):
+            shutil.copytree(src, dst)
+        else:
+            os.makedirs(dst)
+        if self._list(dst) != (self._list(src) if os.path.isdir(src) else {}):
+            raise OSError("the saved copy is not whole")
+
+    def _save_copy(self, where, name):
+        was = next((a for a in self._additions() if a["name"] == name), None)
+        self._copy(os.path.join(self._dir, name), os.path.join(where, name))
+        with open(os.path.join(where, name + ".json"), "w", encoding="utf-8") as f:
+            json.dump(was, f)
+
+    def _put_back(self, where, name):
+        """One addition as its saved copy holds it: its files and its record, or neither when there was none."""
+        with open(os.path.join(where, name + ".json"), encoding="utf-8") as f:
+            was = json.load(f)
+        live, new, old = os.path.join(self._dir, name), os.path.join(self._dir, "~new"), os.path.join(self._dir, "~old")
+        shutil.rmtree(old, ignore_errors=True)
+        os.makedirs(self._dir, exist_ok=True)
+        self._copy(os.path.join(where, name), new)
+        if os.path.isdir(live):
+            os.rename(live, old)                            # fails when a program of it still holds a file: then nothing is changed
+        if was is None:
+            shutil.rmtree(new)
+        else:
+            os.rename(new, live)
+        shutil.rmtree(old, ignore_errors=True)
+        self._keep(name, was)
+
+    def _read(self, a):
+        """A page, style sheet or brief addition's words, or a ValueError saying what is wrong with it."""
+        with open(os.path.join(self._dir, a["name"], FILES[a["kind"]]), encoding="utf-8-sig") as f:
+            words = f.read(MAX[a["kind"]] + 1)
+        if not words.strip():
+            raise ValueError("its file is empty")
+        if len(words) > MAX[a["kind"]]:
+            raise ValueError("its file is too long")
+        if a["kind"] == "style" and _CSS.search(words):
+            raise ValueError("a style sheet may hold no address, import or backslash")
+        return words
+
+    def _run(self, a, **more):
+        return self.desk.runner.addition(addition={k: a.get(k) for k in ("name", "kind", "pass", "every")} | {
+            "folder": os.path.join(self._dir, a["name"]), "file": os.path.join(self._dir, a["name"], FILES[a["kind"]])}, **more)
+
+    def _stop_it(self, name, kind):
+        if kind in CODE:
+            line(self.desk, "runner.addition", lambda: self._run({"name": name, "kind": kind}, start=False))
+        given = self._passes.pop(name, None)
+        if given:
+            line(self.desk, "tools.issue_pass", lambda: self.desk.tools.issue_pass(end=given))
+
+    # ------------------------------------------------------------------------------------------------------ propose
+    def propose(self, words, plan):
+        """Turns what you asked into a card saying what would change, with Approve.  Takes: words (yours, from the turn's record), plan {title, says,
+        kind (page, style, brief, check, timed job, tool, connector), name (small letters, digits, dashes), pass (the door tools its program may use),
+        replaces (the addition it changes), brief (for added lines: which brief), every (for a timed job: minutes, or a time of day like "07:30")}.
+        Gives: {"change", "card"} or {"ok": False, "why"}."""
+        def no(why):
+            return {"ok": False, "why": why}
+        if not str(words or "").strip():
+            return no("a change is proposed only in a turn your own chat message started")
+        if not isinstance(plan, dict):
+            return no("the plan is an object: title, says, kind, name, pass, replaces")
+        p = {k: str(plan.get(k) or "").strip() for k in ("title", "says", "kind", "name", "replaces", "brief")}
+        p["kind"], p["name"] = p["kind"].replace("_", " "), p["name"] or p["replaces"]
+        tools, every = plan.get("pass") or [], plan.get("every")
+        if not p["title"] or not p["says"]:
+            return no("the plan needs a title and what it says")
+        if p["kind"] not in FILES:
+            return no("the kind is one of: " + ", ".join(FILES))
+        if not _NAME.match(p["name"]):
+            return no("the name is small letters, digits and dashes")
+        if not isinstance(tools, list) or not all(isinstance(t, str) and re.fullmatch(r"[a-z_]+(\.[a-z_]+)?", t) for t in tools):
+            return no('pass is a list of door tools, like "mail.read"')
+        if tools and p["kind"] not in CODE:
+            return no("only an addition with a program has a pass")
+        if p["kind"] == "brief" and p["brief"] not in BRIEFS:
+            return no("brief says which one the lines go in: " + ", ".join(BRIEFS))
+        if p["kind"] == "timed job":
+            if isinstance(every, str) and every.isdigit():
+                every = int(every)
+            if not (type(every) is int and 15 <= every <= 525_600 or isinstance(every, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", every)):
+                return no('every is a number of minutes (15 or more), or a time of day like "07:30"')
+        was = next((a for a in self._additions() if a["name"] == p["name"]), None)
+        if p["replaces"] and (was is None or p["replaces"] != p["name"]):
+            return no("replaces names the addition that is changed, and it keeps its name")
+        if was and was["kind"] != p["kind"]:
+            return no(f"{p['name']} is there already, as another kind ({was['kind']})")
+        if getattr(self.desk, "cards", None) is None:
+            return no("cards are not built yet")
+        data = {**p, "words": str(words), "pass": tools, "every": every if p["kind"] == "timed job" else None, "why": "", "proposed": _now()}
+        with self._db.write() as con:
+            n = con.execute("INSERT INTO changes_change(name, state, made, data) VALUES(?,'proposed',?,?)", (p["name"], _now(), dbx.safe(json.dumps(data)))).lastrowid
+        text = [p["says"], f"You asked: {str(words).strip()[:500]}", f"It changes your addition {p['name']}." if was else f"It is a new addition, {p['name']} ({p['kind']})."]
+        if p["kind"] == "brief":
+            text.append(f"Its lines are read after the desk's own in the brief: {p['brief']}.")
+        if p["kind"] == "timed job":
+            text.append(f"It runs every {every} minutes." if isinstance(every, int) else f"It runs each day at {every}.")
+        if p["kind"] == "page":
+            text.append("It shows in its own frame. It can ask the main session, never press for you.")
+        if p["kind"] in CODE:
+            text += ["Its pass allows: " + (", ".join(tools) or "nothing on the desk") + ".", LIMIT]
+        try:
+            card = self.desk.cards.open_note(content={"kind": "change", "key": f"change-{n}", "title": p["title"], "text": "\n".join(text), "buttons": [
+                {"face": "Approve", "hover": "It is built now, after a copy is saved. You can undo it.", "does": {"call": "changes.apply", "args": {"change": n}}}]})["card"]
+        except Exception as e:  # noqa: BLE001
+            self._state({"change": n}, "failed", "its card could not be made")
+            return no(f"its card could not be made: {e}")
+        with self._db.write() as con:
+            con.execute("UPDATE changes_change SET card=? WHERE change=?", (str(card), n))
+        return {"change": n, "card": card}
+
+    # -------------------------------------------------------------------------------------------------------- apply
+    def apply(self, change, done=None):
+        """After your Approve: a copy is saved first, then a builder run that may write only in that addition's folder makes the change.  Takes: change.
+        Internal: done (the builder run's answer).  Gives: {"queued": job}; by done {"made": True} or {"made": False, "why"}; a second Approve: its state."""
+        with self._lock:
+            c = self._change(change)
+            if c is None:
+                return {"made": False, "why": "there is no such change"}
+            if done is not None:
+                return self._built(c, done)
+            if c["state"] != "proposed":
+                return {"made": c["state"] == "made", "state": c["state"], "why": c.get("why") or f"it is {c['state']} already"}
+            if c["name"] in self._building():
+                return {"made": False, "why": f"another change to {c['name']} is being made; press Approve again when it is done"}
+            folder, where = os.path.join(self._dir, c["name"]), os.path.join(self._saved, str(c["change"]))
+            try:
+                os.makedirs(where, exist_ok=True)
+                self._save_copy(where, c["name"])
+                os.makedirs(folder, exist_ok=True)
+            except OSError as e:
+                return {"made": False, "why": f"nothing was changed, because the copy could not be saved: {e}"}
+            self._state(c, "approved")
+            self._stop_it(c["name"], c["kind"])
+            kept = {k: c.get(k) for k in ("title", "says", "kind", "name", "pass", "brief", "every")}
+            try:
+                return self.desk.runner.once(brief="builder", input=f"The approved plan:\n{json.dumps(kept, indent=1)}\n\nIn the owner's words: {c['words']}\n\nFolder: {folder}\n"
+                                             + self._how(c["kind"]), asker={"call": "changes.apply", "args": {"change": c["change"]}}, yours=True, card=c["card"], folder=folder)
+            except Exception as e:  # noqa: BLE001
+                self.undo(change=c["change"])
+                return {"made": False, "why": f"the builder could not be started: {e}"}
+
+    @staticmethod
+    def _how(kind):
+        how = {"page": "One whole page piece, with its style and script inside the file and no outside addresses.",
+               "style": "CSS only: no url(), no import, no address, no backslash, no // anywhere.", "brief": "Plain lines, under 8,000 characters."}.get(kind) or (
+            "Python 3.12, standard library only. Its pass is in the environment as DESK_PASS, the door's address as DESK_DOOR, its own key, if the owner kept one, "
+            "as DESK_KEY. The call is in door_mcp.py (_door), in the desk's program folder " + os.path.dirname(os.path.abspath(__file__)) + ". It ends with an error when it fails."
+            + {"check": " It is given {\"message\"} as JSON on standard input (from_key, to_keys, subject, body, date, channel) and prints make a card, or nothing. 30 seconds at most.",
+               "tool": " It is given what the session asks as a JSON object on standard input and prints its answer as JSON. 90 seconds at most.",
+               "timed job": " It does its work once and ends.",
+               "connector": " It runs until it is stopped. It brings a message in at the door with act, bring_in: message {message_id, thread, date, from_key, body, direction "
+                            "(in, or out for the owner's own)}. A send the owner approved comes as one JSON line on standard input, {\"send\": {id, to, body, files, "
+                            "conversation}}; it answers with one JSON line on standard output, flushed: {\"answer\": that id, \"sent\": true or false, \"why\", "
+                            "\"id\": the message's own id}. It sends nothing else."}[kind])
+        return f"Write its one starting file there as {FILES[kind]}. {how}\nEnd with a line of its own: MADE, or NOT MADE."
+
+    def _built(self, c, done):
+        if c["state"] != "approved":
+            if c["state"] in ("failed", "undone") and not c.get("told"):
+                if done.get("ok"):                          # put back while its run was still writing: what it wrote since goes too
+                    self._put_back(os.path.join(self._saved, str(c["change"])), c["name"])
+                self._told(c, done.get("why"))
+            return {"made": c["state"] == "made", "why": c.get("why") or ""}
+        words, why = str(done.get("words") or ""), None
+        a = {"name": c["name"], "kind": c["kind"], "on": True, "pass": c["pass"], "brief": c["brief"], "every": c["every"], "says": c["says"],
+             "change": c["change"], "why_off": "", "last": _now()}
+        said = _DONE.findall(words)
+        if not done.get("ok"):
+            why = str(done.get("why") or "the run failed")
+        elif not said or said[-1] != "MADE":
+            why = _DONE.sub("", words).strip()[-1500:] or "the builder did not say it was made"
+        elif not os.path.isfile(os.path.join(self._dir, c["name"], FILES[c["kind"]])):
+            why = "its file is not there"
+        elif c["kind"] in MAX:
+            try:
+                self._read(a)
+            except (OSError, ValueError) as e:
+                why = str(e)
+        if why:
+            self.undo(change=c["change"])
+            self._told(self._change(c["change"]), why)
+            return {"made": False, "why": why}
+        self._keep(c["name"], a)
+        self._state(c, "made")
+        line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Made. " + _DONE.sub("", words).strip()[-1500:]))
+        line(self.desk, "cards.close", lambda: self.desk.cards.close(card=c["card"], reason="made", evidence="your Approve, and the change was made"))
+        if c["kind"] == "connector":
+            self.load(kind="connector")
+        return {"made": True}
+
+    def _told(self, c, why):
+        with self._db.write() as con:
+            data = json.loads(con.execute("SELECT data FROM changes_change WHERE change=?", (c["change"],)).fetchone()["data"])
+            data.update(told=True, why=str(why or "")[:1500])
+            con.execute("UPDATE changes_change SET data=? WHERE change=?", (dbx.safe(json.dumps(data)), c["change"]))
+        if why:
+            line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Not made: " + str(why)[:1500]))
+
+    # --------------------------------------------------------------------------------------------------------- undo
+    def undo(self, change=None, fitted_before=None):
+        """Puts back the copy saved before a change, and stops that addition's process.  Takes: change; or fitted_before (a version, from setup.restore): all
+        your additions as they were fitted before that update; one made since is left.  Gives: {"undone": True} or {"undone": False, "why"}."""
+        with self._lock:
+            if fitted_before is not None:
+                return self._undo_all(fitted_before)
+            c = self._change(change)
+            if c is None:
+                return {"undone": False, "why": "there is no such change"}
+            if c["state"] in ("failed", "undone"):
+                return {"undone": True}
+            if c["state"] == "proposed":
+                return {"undone": False, "why": "it was never made"}
+            with self._db.read() as con:
+                later = con.execute("SELECT 1 FROM changes_change WHERE name=? AND change<>? AND state IN ('approved','made') AND change IN "
+                                    "(SELECT change FROM changes_change WHERE json_extract(data,'$.approved') > ?)",
+                                    (c["name"], c["change"], c.get("approved") or "")).fetchone()
+            if later and c["state"] == "made":
+                return {"undone": False, "why": f"a later change to {c['name']} was made; undo that one first"}
+            self._stop_it(c["name"], c["kind"])
+            try:
+                self._put_back(os.path.join(self._saved, str(c["change"])), c["name"])
+            except OSError as e:
+                return {"undone": False, "why": f"its saved copy could not be put back: {e}"}
+            pressed = c["state"] == "made"                  # only your press undoes a made one; one still being made is a run that failed
+            self._state(c, "undone" if pressed else "failed", "" if pressed else "it could not be made")
+            line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Undone. It is as it was before." if pressed else
+                                                                       "It was not made. The copy saved before it is back."))
+            if pressed:
+                line(self.desk, "cards.close", lambda: self.desk.cards.close(card=c["card"], reason="undone", evidence="your press on Undo"))
+            if c["kind"] == "connector":
+                self.load(kind="connector")                 # the one before it, if there was one
+            return {"undone": True}
+
+    def _set(self, version):
+        return os.path.join(self._saved, "before-" + re.sub(r"[^A-Za-z0-9.]", "-", str(version)).strip(".")[:40])
+
+    def _undo_all(self, version):
+        where, bad = self._set(version), []
+        if not os.path.isfile(os.path.join(where, "whole.txt")):
+            return {"undone": False, "why": "no copy of your additions was saved before that version"}
+        for n in sorted(f[:-5] for f in os.listdir(where) if f.endswith(".json")):
+            a = next((a for a in self._additions() if a["name"] == n), None)
+            if a:
+                self._stop_it(n, a["kind"])
+            try:
+                self._put_back(where, n)
+            except OSError as e:
+                bad.append(f"{n}: {e}")
+        return {"undone": not bad, "why": "; ".join(bad)}
+
+    # --------------------------------------------------------------------------------------------------------- load
+    def load(self, kind=None, brief=None, message=None, page=False, added_tool=None, request=None, who=None):
+        """The one plug-in place: your additions of that kind. One that fails is switched off and named ("off": [{name, why}]); with none it answers at once.
+        Takes and gives: kind "connector" or "timed job" -> {"started": [names]}; kind "brief", brief -> {"lines": [text]}; kind "check", message ->
+        {"checks": [{name, answer: "make a card" or None}]}; kind "tool" -> {"tools": [{name, says}]}; page=True -> {"pieces": [{name, html, pass}],
+        "style": css, "list": [{name, kind, says, on, why_off, change}]}; added_tool, request, who -> that tool's own answer."""
+        if added_tool is not None:
+            return self._tool(str(added_tool), request, who or {})
+        key = "page" if page else {"connector": "started", "timed job": "started", "brief": "lines", "check": "checks", "tool": "tools"}.get(kind)
+        out = {"pieces": [], "style": "", "list": []} if page else {key: []} if key else {}
+        if kind == "timed job":                             # the engine's look: a connector that ended by itself is started again
+            self.load(kind="connector")
+        try:
+            found = self._additions()
+            if not found or not key:
+                return out
+            busy, off = self._building(), []
+            if page:
+                out["list"] = [{k: a.get(k) for k in ("name", "kind", "says", "on", "why_off", "change")} for a in found]
+            for a in found:
+                if not a["on"] or a["name"] in busy or a["kind"] not in (("page", "style") if page else (kind,)) or kind == "brief" and a["brief"] != brief:
+                    continue
+                try:
+                    why = self._one(a, out, message)
+                except Exception as e:  # noqa: BLE001 - that one is switched off, the others go on
+                    why = f"{type(e).__name__}: {e}"
+                if why:
+                    off.append(self._off(a, why))
+            if off:
+                out["off"] = off
+        except Exception as e:  # noqa: BLE001 - the page, the sorter and the engine go on without additions
+            self.desk.log.error("additions could not be read: %s: %s", type(e).__name__, e)
+        return out
+
+    def _one(self, a, out, message):
+        """Adds what this one gives to the answer.  Gives: why it must be switched off, or None."""
+        kind = a["kind"]
+        if kind == "style":
+            out["style"] += self._read(a) + "\n"
+        elif kind == "brief":
+            out["lines"].append(self._read(a))
+        elif kind == "page":
+            html = self._read(a)
+            if a["name"] not in self._passes:               # ask only: it can ask the main session, never press
+                self._passes[a["name"]] = self.desk.tools.issue_pass(role="page", tools=["ask"])["pass"]
+            out["pieces"].append({"name": a["name"], "html": html, "pass": self._passes[a["name"]]})
+        elif kind == "tool":
+            out["tools"].append({"name": a["name"], "says": a.get("says") or ""})
+        elif kind != "timed job" or self._due(a):
+            got = self._run(a, start=True, **({"request": {"message": message}} if kind == "check" else {})) or {}
+            if got.get("not_built"):
+                return None
+            if got.get("ok") is False or got.get("running") is False:
+                return got.get("why") or "it could not be started"
+            if kind == "check":
+                yes = str(got.get("answer") or "").strip().strip('."\'').lower() == "make a card"       # it never hides
+                out["checks"].append({"name": a["name"], "answer": "make a card" if yes else None})
+            else:
+                out["started"].append(a["name"])
+                if kind == "timed job":
+                    self._keep(a["name"], {**a, "last": _now()})
+        return None
+
+    @staticmethod
+    def _due(a):
+        now, last = dt.datetime.now(), dt.datetime.fromisoformat(a["last"])
+        if isinstance(a["every"], int):
+            return now - last >= dt.timedelta(minutes=a["every"], seconds=-60)      # the engine's look is never to the second
+        at = now.replace(hour=int(a["every"][:2]), minute=int(a["every"][3:]), second=0, microsecond=0)
+        return last < (at if now >= at else at - dt.timedelta(days=1))
+
+    def _tool(self, name, request, who):
+        a = next((a for a in self._additions() if a["name"] == name and a["kind"] == "tool"), None)
+        if a is None or not a["on"] or name in self._building():
+            return {"ok": False, "why": f"there is no added tool {name}" + (f": it is off, {a['why_off']}" if a and not a["on"] else "")}
+        may = self.desk.gate.allowed(role=who.get("role"), tool="added." + name)
+        if not may.get("allowed"):
+            return {"ok": False, "refused": True, "why": may.get("why")}
+        try:
+            asked = {k: v for k, v in (request or {}).items() if k not in ("who", "name", "card")}        # never the turn's own record
+            got = self._run(a, start=True, request=asked["input"] if isinstance(asked.get("input"), dict) else asked) or {}
+            why = None if got.get("not_built") or got.get("ok") is not False else got.get("why") or "it failed"
+        except Exception as e:  # noqa: BLE001
+            got, why = {}, f"{type(e).__name__}: {e}"
+        if why:
+            self._off(a, why)
+            return {"ok": False, "why": f"the added tool {name} failed and is switched off: {why}"}
+        return got
+
+    # ------------------------------------------------------------------------------------------------------ reapply
+    def reapply(self, version, done=None):
+        """After an update: a copy of all your additions is saved, then a builder run fits them to the new version.  Takes: version. Internal: done.
+        Gives: {"queued": job}; with no additions, or by done: {"fitted": [names], "did_not": [{name, why}]}."""
+        with self._lock:
+            where, all_ = self._set(version), self._additions()
+            if done is None:
+                if self._building():
+                    return {"ok": False, "why": "a change is being made; wait until it is done"}
+                if not os.path.isfile(os.path.join(where, "whole.txt")):        # asked again: the first copy is the one before the update
+                    os.makedirs(where, exist_ok=True)
+                    for a in all_:
+                        self._save_copy(where, a["name"])
+                    with open(os.path.join(where, "whole.txt"), "w", encoding="utf-8") as f:
+                        f.write(_now())
+                if not all_:
+                    return {"fitted": [], "did_not": []}
+                plan = [{k: a.get(k) for k in ("name", "kind", "says", "pass", "brief", "every")} | {"file": FILES[a["kind"]]} for a in all_]
+                return self.desk.runner.once(brief="builder", input=f"The desk is now version {version}. Fit these additions to it. Each is in its own folder, by its name, in "
+                                             f"{self._dir}. Change only what the new version needs.\n{json.dumps(plan, indent=1)}\n\nEnd with one line for each, and nothing after: "
+                                             "FITTED <name> (also when nothing had to change), or NOT <name>: why.",
+                                             asker={"call": "changes.reapply", "args": {"version": version}}, yours=False, folder=self._dir)
+            words = str(done.get("words") or "") if done.get("ok") else ""
+            fitted, did_not = [], []
+            for a in [a for a in all_ if os.path.isfile(os.path.join(where, a["name"] + ".json"))]:
+                n = re.escape(a["name"])
+                no, why = re.search(rf"^\W*NOT {n}\b(?!-)\W*(.*)$", words, re.M), None
+                if no:
+                    why = no.group(1) or "the builder did not say why"
+                elif not re.search(rf"^\W*FITTED {n}(?![\w-])", words, re.M):
+                    why = str(done.get("why") or "the builder did not say it fits")
+                elif a["kind"] in MAX:
+                    try:
+                        self._read(a)
+                    except (OSError, ValueError) as e:
+                        why = str(e)
+                elif not os.path.isfile(os.path.join(self._dir, a["name"], FILES[a["kind"]])):
+                    why = "its file is gone"
+                if why is None:
+                    fitted.append(a["name"])
+                    continue
+                did_not.append({"name": a["name"], "why": why})
+                try:
+                    self._put_back(where, a["name"])        # as it was, never half fitted
+                except OSError as e:
+                    did_not[-1]["why"] += f" (and its copy could not be put back: {e})"
+            if did_not:
+                line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
+                    "kind": "problem", "key": f"additions-{version}", "title": "Some of your additions did not fit the new version",
+                    "text": "\n".join(f"{d['name']}: {d['why']}" for d in did_not) + "\nThey were left as they were."}))
+            return {"fitted": fitted, "did_not": did_not}

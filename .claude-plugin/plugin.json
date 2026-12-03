@@ -1,9 +1,8 @@
 {
-  "name": "assistant",
-  "version": "0.1.22",
-  "description": "A personal assistant that reads your mail, messages and calendar on your own Windows computer and keeps one private page of what needs you, together with live roadmap pages for your projects that it reads and shows.",
+  "name": "desk",
+  "version": "0.1.0",
+  "description": "Your own desk on your Windows computer: mail and texts as cards with rules, on one private page, with nothing sent unless you press Send.",
   "author": {
-    "name": "Assistant plugin"
-  },
-  "repository": "https://github.com/Kgunn1977/assistant"
+    "name": "Desk"
+  }
 }

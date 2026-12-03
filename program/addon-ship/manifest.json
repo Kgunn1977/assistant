@@ -1,0 +1,70 @@
+{
+  "manifest_version": 2,
+  "name": "Desk for Thunderbird",
+  "version": "5.1",
+  "description": "The desk's link to Thunderbird: mail, calendars and contacts for the desk on this computer. Talks only to 127.0.0.1.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "tbtestkit4@local.test",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "accountsRead",
+    "messagesRead",
+    "messagesMove",
+    "messagesDelete",
+    "addressBooks"
+  ],
+  "background": {
+    "scripts": [
+      "helpers.js",
+      "desk-ops.js"
+    ],
+    "persistent": true
+  },
+  "experiment_apis": {
+    "deskcal": {
+      "schema": "deskcal/schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "paths": [
+          [
+            "deskcal"
+          ]
+        ],
+        "script": "deskcal/implementation.js"
+      }
+    },
+    "desklink": {
+      "schema": "link/schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "paths": [
+          [
+            "desklink"
+          ]
+        ],
+        "script": "link/implementation.js"
+      }
+    },
+    "deskops": {
+      "schema": "deskops/schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "paths": [
+          [
+            "deskops"
+          ]
+        ],
+        "script": "deskops/implementation.js"
+      }
+    }
+  }
+}

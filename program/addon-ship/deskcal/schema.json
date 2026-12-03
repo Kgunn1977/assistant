@@ -1,0 +1,29 @@
+[
+ {
+  "namespace": "deskcal",
+  "functions": [
+   {
+    "name": "refreshMail",
+    "type": "function",
+    "async": true,
+    "parameters": [
+     {
+      "name": "accountId",
+      "type": "string"
+     },
+     {
+      "name": "paths",
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "timeoutMs",
+      "type": "number"
+     }
+    ]
+   }
+  ]
+ }
+]

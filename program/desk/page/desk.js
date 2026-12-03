@@ -1,0 +1,288 @@
+// The desk's page: the shell (header, search box, section buttons), the three calls to the desk, and live updates.
+// Plain JavaScript, no framework. Mail is in mail.js, texts in texts.js, search in search.js.
+"use strict";
+
+const desk = {
+  async data(part, args) {
+    let r;
+    try { r = await fetch("/data?part=" + encodeURIComponent(part) + "&args=" + encodeURIComponent(JSON.stringify(args || {}))); }
+    catch (e) { return { ok: false, why: "The desk did not answer." }; }
+    if (r.status === 401) { location.replace("/"); return null; }
+    const text = await r.text();
+    try { return JSON.parse(text); } catch (e) { return r.ok ? text : { ok: false, why: "The desk gave an answer the page cannot read." }; }
+  },
+  async press(kind, args, secondPressId) {
+    let r;
+    try {
+      r = await fetch("/press", { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Page": "1" },
+        body: JSON.stringify({ kind, args: args || {}, press_id: crypto.randomUUID(), second_press_id: secondPressId || null }) });
+    } catch (e) { return { ok: false, why: "The desk did not answer." }; }
+    if (r.status === 401) { location.replace("/"); return null; }
+    try { return await r.json(); } catch (e) { return { ok: false, why: "The desk gave an answer the page cannot read." }; }
+  },
+  listen(onChange) {
+    const es = new EventSource("/refresh");
+    let lost = false;
+    es.onerror = () => { lost = true; };
+    es.onopen = () => { if (lost) { lost = false; onChange({ again: true }); } };       // what came while it was away is read again
+    es.onmessage = (e) => { let c; try { c = JSON.parse(e.data); } catch (err) { return; /* a change the page cannot read */ } onChange(c); };
+    return es;
+  },
+};
+
+// h("div", {class: "row", on: {click: fn}}, child, "text") builds a node; text is always set as text, never as markup.
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k === "on") for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn);
+    else if (k === "style") e.style.cssText = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(3)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+
+const D = {
+  PAGE: 30,                       // messages asked for at once: never dozens in one burst (P21)
+  section: "cards",
+  cards: null,                    // the card page: made once, then only shown or hidden, so an open card stays as it is
+  listeners: [],                  // each gets every change, one by one
+  waiting: [],                    // changes the section shown has not seen yet
+  // theme "auto": match the computer; style: a look's name, as the settings keep it
+  settings: { theme: "dark", style: "glass", card_button: true, mark_read_when_opened: false },
+  sections: {},
+  el: {},
+  timer: null,
+
+  // ---- small helpers
+  bad(r) { return !r || r.ok === false || !!r.not_built; },
+  why(r) {
+    if (!r) return "The desk did not answer.";
+    if (r.not_built) return r.why || (r.not_built + " is not built yet");
+    return r.why || "That did not work.";
+  },
+  parseFrom(s) {
+    s = String(s || "");
+    const m = s.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+    if (m) return { name: m[1].trim() || m[2], addr: m[2] };
+    return { name: s.trim(), addr: s.includes("@") ? s.trim() : "" };
+  },
+  initials(name) {
+    const w = String(name || "?").replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean);
+    return ((w[0] || "?")[0] + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase();
+  },
+  color(name) {
+    const pal = ["#ffc561", "#8fb0ff", "#6ee3a5", "#d7b4ff", "#ff9f8a"];
+    let n = 0;
+    for (const ch of String(name || "")) n = (n * 31 + ch.codePointAt(0)) >>> 0;
+    return pal[n % pal.length];
+  },
+  avatar(name) { return h("span", { class: "av", style: "background:" + D.color(name), "aria-hidden": "true" }, D.initials(name)); },
+  when(ms, long) {
+    if (ms == null || ms === "") return "";
+    const d = new Date(typeof ms === "number" ? ms : (isNaN(Number(ms)) ? ms : Number(ms)));
+    if (isNaN(d)) return "";
+    const now = new Date(), day = 86400000;
+    const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const sameDay = d.toDateString() === now.toDateString();
+    if (long) return d.toLocaleDateString([], { weekday: "short", month: "numeric", day: "numeric" }) + ", " + time;
+    if (sameDay) return time;
+    if (now - d < 6 * day) return d.toLocaleDateString([], { weekday: "short" }) + " " + (d.getMonth() + 1) + "/" + d.getDate();
+    return (d.getMonth() + 1) + "/" + d.getDate() + (d.getFullYear() !== now.getFullYear() ? "/" + String(d.getFullYear()).slice(2) : "");
+  },
+  note(text, bad) {
+    if (!D.el.note) return;
+    D.el.note.textContent = text || "";
+    D.el.note.className = "note" + (bad ? " bad" : "");
+  },
+  empty(text) { return h("p", { class: "empty" }, text); },
+  button(face, fn, cls, title) { return h("button", { type: "button", class: "btn" + (cls ? " " + cls : ""), title, on: { click: fn } }, face); },
+  // the frame every plain section has: its title, then what is in it
+  frame(el, title, ...kids) { el.append(h("section", { class: "sec" }, h("div", { class: "sec-h" }, h("h2", {}, title)), h("div", { class: "sec-b" }, kids))); },
+  // what a Card press answered, with a button to the card
+  cardMade(r) {
+    if (D.bad(r) || r.card == null) { D.note(D.why(r), true); return; }
+    D.note("");
+    D.el.note.append(r.made === false ? "It is on a card already. " : "A card is being written. ", D.button("Show the card", () => D.openCard(r.card), "sm"));
+  },
+  openCard(id) { D.go("cards"); return D.cards && D.cards.open(id); },
+  // why no draft was made, in el; with sending off, the button that turns it on is right there
+  noDraft(el, r) {
+    if (!r || r.offer !== "sending_on") { el.textContent = (r && (r.why || (D.bad(r) && D.why(r)))) || "No draft was made."; return; }
+    const on = h("button", { type: "button", class: "btn", on: { click: async () => {
+      on.disabled = true;
+      const s = await desk.press("setting", { name: "sending_on", value: true });
+      el.textContent = s && s.saved ? "Sending is on. Press the button again to make the draft." : D.why(s);
+    } } }, "Turn sending on");
+    el.replaceChildren("Sending is off, so no draft was made. ", on);
+  },
+
+  // ---- the shell
+  async start() {
+    D.build();
+    const names = ["theme", "style", "card_button", "mark_read_when_opened", "setup_finished"];
+    const got = await Promise.all(names.map((n) => desk.data("setting", { name: n })));
+    const known = {};
+    names.forEach((n, i) => { const v = got[i]; if (v !== null && v !== undefined && typeof v !== "object") D.settings[n] = known[n] = v; });      // "" and false too
+    D.cards = DeskCards.mount(D.el.cardhost, { read: desk.data, press: desk.press, title: "",
+      listen: (fn) => { D.listeners.push(fn); return () => { D.listeners = D.listeners.filter((x) => x !== fn); }; },
+      look: known.style, theme: known.theme === "auto" ? "" : known.theme, onStyle: D.saveStyle });
+    D.paint();
+    if (window.matchMedia) matchMedia("(prefers-color-scheme: light)").addEventListener("change", D.paint);
+    const setup = known.setup_finished === "";               // a desk still being set up opens on its steps
+    if (setup) D.el.nav.prepend(h("button", { type: "button", class: "btn", "data-sec": "setup", on: { click: () => D.go("setup") } }, "Setup"));
+    if (D.chat) D.chat.start(D.el.chat);
+    if (D.additions) D.additions.start();
+    desk.listen((change) => D.changed(change));
+    const [first, card] = (location.hash || "").slice(1).split("/");
+    if (first === "cards" && card) D.openCard(decodeURIComponent(card));      // from a phone alert
+    else D.go(first !== "search" && D.sections[first] ? first : setup ? "setup" : "cards");
+    D.keepTop();
+    addEventListener("hashchange", () => { const c = location.hash.match(/^#cards\/(.+)/); if (c) D.openCard(decodeURIComponent(c[1])); });
+  },
+  async saveStyle(look, theme) {
+    D.paint();
+    const a = await desk.press("setting", { name: "style", value: look }), b = await desk.press("setting", { name: "theme", value: theme || "auto" });
+    if (!(a && a.saved && b && b.saved)) D.note("The look is changed here, but the desk did not save it: " + D.why(a && a.saved ? b : a), true);
+  },
+  // The look's own colors, letters and ground, as the card page has them, put on the whole desk. Glass is desk.css as accepted.
+  paint() {
+    const root = D.el.root, from = document.getElementById("deskcards"); if (!from) return;
+    const cs = getComputedStyle(from), get = (n) => cs.getPropertyValue(n).trim(), set = (n, v) => root.style.setProperty(n, v);
+    const look = from.getAttribute("data-look"), t = from.getAttribute("data-theme");
+    const light = t === "light" || (t !== "dark" && window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches);
+    root.removeAttribute("style");
+    root.className = "desk" + (light ? " light" : "") + (look === "glass" ? "" : " looked");
+    if (look !== "glass") {
+      for (const [to, n] of [["--bg", "--bg"], ["--surface", "--surface"], ["--sunk", "--sunk"], ["--line", "--line"], ["--soft", "--line-soft"], ["--field-line", "--field-line"],
+        ["--fg", "--fg"], ["--fg2", "--fg-2"], ["--fg3", "--fg-3"], ["--accent", "--accent"], ["--accent-fg", "--accent-fg"], ["--accent-soft", "--accent-soft"], ["--accent-line", "--accent"],
+        ["--warn", "--warn"], ["--warn-soft", "--warn-soft"], ["--ok", "--ok"], ["--ok-soft", "--ok-soft"], ["--well", "--sunk"], ["--on", "--accent-soft"], ["--on-fg", "--fg"],
+        ["--rec", "--fg"], ["--rec-fg", "--bg"], ["--r", "--r"], ["--r-sm", "--r-sm"], ["--r-btn", "--r-btn"], ["--f-display", "--f-display"]]) set(to, get(n));
+      const ink = D.rgb(get("--fg")), ground = D.rgb(get("--bg")), panel = D.rgb(get("--surface"));
+      set("--solid", panel[3] < 1 ? "color-mix(in srgb, " + get("--surface") + " 30%, " + get("--bg") + ")" : get("--surface"));
+      set("--edge", "0 0 transparent"); set("--shadow", "none");
+      root.style.fontFamily = cs.fontFamily;
+      if (D.contrast(ink, ground) < 4.5) root.classList.add("boxed");        // words that cannot be read on the ground itself get a panel under them
+      for (const p of ["backgroundColor", "backgroundImage", "backgroundSize", "backgroundPosition", "backgroundRepeat", "backgroundAttachment"]) root.style[p] = cs[p];
+    }
+    document.documentElement.style.background = document.body.style.background = get("--bg");
+  },
+  rgb(c) {
+    const e = h("i", { hidden: true }); e.style.color = c; D.el.root.append(e);
+    const v = getComputedStyle(e).color, n = (v.match(/[\d.]+/g) || [0, 0, 0]).map(Number); e.remove();
+    return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1];
+  },
+  contrast(a, b) {
+    const l = (c) => c.slice(0, 3).map((x) => { x /= 255; return x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4); }).reduce((s, x, i) => s + x * [.2126, .7152, .0722][i], 0);
+    const x = l(a), y = l(b);
+    return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+  },
+  build() {
+    D.el.root = document.getElementById("root");
+    const page = document.getElementById("page");
+    D.el.clock = h("span", { class: "small" });
+    D.el.q = h("input", { type: "search", placeholder: "Search all mail and texts" });
+    D.el.note = h("p", { class: "note", role: "status", "aria-live": "polite" });
+    D.el.main = h("div", { class: "col secmain", style: "gap:20px" });
+    D.el.cardhost = h("div", { class: "cardhost" });
+    D.el.today = h("aside", { class: "glass today" });
+    D.el.cards = h("div", { class: "cardcols", hidden: true }, D.el.cardhost, D.el.today);
+    D.el.chat = h("section", { class: "glass col", "aria-label": "Talk to your assistant" });
+    D.el.nav = h("nav", { class: "row", "aria-label": "Sections" });
+    D.el.ptitle = h("h2", { class: "ptitle", "aria-live": "polite" });          // a phone: only the section's name at the top; swipe for the next one
+    const form = h("form", { class: "find", style: "flex:1 1 260px", on: { submit: (e) => { e.preventDefault(); D.search(D.el.q.value); } } },
+      h("label", {}, h("span", { class: "vh" }, "Search"), D.el.q));
+    D.el.find = form;
+    D.el.out = h("button", { type: "button", class: "btn out", on: { click: D.signOut } }, "Sign out");
+    D.el.head = h("header", { class: "row deskhead", style: "gap:12px" }, h("h1", {}, "Your desk"), D.el.out, D.el.clock);
+    D.el.bar = h("div", { class: "deskbar" }, D.el.nav);            // a wide screen: search and the section buttons, always in view
+    page.append(D.el.ptitle, D.el.head, D.el.chat, D.el.bar, D.el.note, D.el.cards, D.el.main);
+    D.place();
+    if (window.matchMedia) matchMedia("(max-width:600px)").addEventListener("change", D.place);
+    D.swipe();
+    for (const [id, title] of D.order) {
+      D.el.nav.append(h("button", { type: "button", class: "btn", "data-sec": id, on: { click: () => D.go(id) } }, title));
+    }
+    const tick = () => { D.el.clock.textContent = D.when(Date.now(), true); };
+    tick();
+    setInterval(tick, 30000);
+  },
+  order: [["cards", "Cards"], ["mail", "Mail"], ["texts", "Texts"], ["calendar", "Calendar"], ["hidden", "Hidden"], ["contacts", "Contacts"],
+    ["rules", "Rule book"], ["settings", "Settings"]],
+  wide() { return innerWidth > 600; },
+  // the search box: above the section buttons on a wide screen, beside Sign out on a phone
+  place() {
+    if (D.wide()) D.el.bar.prepend(D.el.find); else D.el.head.insertBefore(D.el.find, D.el.out);
+  },
+  // the top of a section: the chat scrolled up out of view, under the search and the buttons (a phone: under the section's name)
+  top() {
+    const under = D.wide() ? 20 : 14 - D.el.ptitle.offsetHeight;
+    window.scrollTo(0, D.el.chat.getBoundingClientRect().bottom + window.scrollY + under);
+  },
+  // until he scrolls or types, the page keeps the chat out of view while it fills in
+  keepTop() {
+    let auto = true;
+    for (const ev of ["wheel", "touchstart", "keydown", "mousedown"]) addEventListener(ev, () => { auto = false; }, { once: true, passive: true });
+    if (window.ResizeObserver) new ResizeObserver(() => { if (auto) D.top(); }).observe(D.el.chat);
+  },
+  // a phone: a sideways swipe goes to the next or the earlier section, in the order of the section buttons
+  swipe() {
+    // (each one lands on the section's top, the chat scrolled up out of view)
+    let x = 0, y = 0, on = false;
+    addEventListener("touchstart", (e) => {
+      const t = e.touches[0];
+      on = e.touches.length === 1 && innerWidth <= 600 && !e.target.closest("input,textarea,select,iframe,.reader");
+      x = t.clientX; y = t.clientY;
+    }, { passive: true });
+    addEventListener("touchend", (e) => {
+      if (!on) return;
+      const t = e.changedTouches[0], dx = t.clientX - x, dy = t.clientY - y;
+      if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+      const ids = [...D.el.nav.children].map((b) => b.getAttribute("data-sec")), i = ids.indexOf(D.section);
+      const next = ids[(i + (dx < 0 ? 1 : -1) + ids.length) % ids.length];
+      D.go(next);
+    }, { passive: true });
+  },
+  async signOut(everywhere) {
+    let ok = false;
+    try { ok = (await fetch("/sign_out", { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Page": "1" }, body: JSON.stringify({ everywhere: everywhere === true }) })).ok; } catch (e) { /* said below */ }
+    if (ok) location.replace("/"); else D.note("Not signed out: the desk did not answer.", true);
+  },
+  signOutAll() { D.signOut(true); },
+  go(id) {
+    D.section = id;
+    try { history.replaceState(null, "", "#" + id); } catch (e) { /* not important */ }
+    for (const b of D.el.nav.children) {
+      b.classList.toggle("on", b.getAttribute("data-sec") === id);
+      if (b.getAttribute("data-sec") === id) D.el.ptitle.textContent = b.textContent;
+    }
+    D.note("");
+    D.el.main.replaceChildren();
+    D.el.cards.hidden = id !== "cards";
+    const s = D.sections[id];
+    if (s) s.show(D.el.main);
+    D.top();
+  },
+
+  // ---- live updates: a change never replaces what is being read; each section updates in place. The card page and the chat get each change at
+  // once; the section shown gets all that came in the last moment, as a list, so it reads the desk once.
+  changed(change) {
+    change = change || {};
+    for (const fn of D.listeners) { try { fn(change); } catch (e) { console.error(e); } }
+    if (Object.keys(change).every((k) => k === "chat" || k === "banner")) return;
+    D.waiting.push(change);
+    if (D.timer) return;
+    D.timer = setTimeout(() => {
+      D.timer = null;
+      const all = D.waiting, s = D.sections[D.section]; D.waiting = [];
+      if (s && s.changed) s.changed(all);
+    }, 700);
+  },
+};
+D.sections.cards = {                         // the card page itself is always there, see D.cards; with it comes the Today panel
+  show() { if (D.today) D.today(D.el.today); },
+  changed(all) { if (D.today && all.some((c) => c.line || c.again)) D.today(D.el.today); },
+};

@@ -1,12 +1,14 @@
 {
-  "name": "assistant",
-  "description": "The assistant plugin.",
-  "owner": { "name": "Assistant plugin" },
+  "name": "desk",
+  "description": "The desk plugin.",
+  "owner": {
+    "name": "Desk"
+  },
   "plugins": [
     {
-      "name": "assistant",
+      "name": "desk",
       "source": "./",
-      "description": "A personal assistant on your own Windows computer, with live roadmap pages for your projects."
+      "description": "Your own desk on your Windows computer: mail and texts as cards with rules, on one private page, with nothing sent unless you press Send."
     }
   ]
 }

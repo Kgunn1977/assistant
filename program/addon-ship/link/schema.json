@@ -1,0 +1,21 @@
+[
+ {
+  "namespace": "desklink",
+  "functions": [
+   {
+    "name": "offline",
+    "type": "function",
+    "async": true,
+    "parameters": [
+     {
+      "name": "ids",
+      "type": "array",
+      "items": {
+       "type": "integer"
+      }
+     }
+    ]
+   }
+  ]
+ }
+]
