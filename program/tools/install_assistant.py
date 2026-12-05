@@ -316,6 +316,29 @@ def keep_copy(to):
     return copy
 
 
+REPLACE_WAIT = 10.0                  # seconds a refused rename in put_program is tried again: a file held a moment (Assistant.ico on the move of 12/5)
+
+
+def _replace(a, b):
+    """os.replace, tried again for up to REPLACE_WAIT seconds while Windows refuses it; still refused, the error names what holds either side."""
+    end = time.monotonic() + REPLACE_WAIT
+    while True:
+        try:
+            os.replace(a, b)
+            return
+        except PermissionError as e:
+            if time.monotonic() < end:
+                time.sleep(0.25)
+                continue
+            held = []
+            for p in (a, b):
+                if os.path.isdir(p):
+                    held += holders(p)
+                elif os.path.exists(p):
+                    held += [{"pid": pid, "name": name, "file": p} for pid, name in _rm_list([p]) if pid != os.getpid()]
+            raise PermissionError(f"{e}; what holds it: {_told(held) or 'nothing found'}") from e
+
+
 def put_program(src, to):
     """Writes the program files of src into the folder: all of them beside the old ones first, then swapped in. The starter and the .ico are
     written when src has them and never removed. Every code folder name found (assistant, desk) is removed first, so only the source's is left."""
@@ -333,10 +356,10 @@ def put_program(src, to):
     _halt("put_program")
     for top in PROGRAM:
         if os.path.isdir(os.path.join(new, top)):
-            os.replace(os.path.join(new, top), os.path.join(to, top))
+            _replace(os.path.join(new, top), os.path.join(to, top))
     for name in BESIDE:                                            # only when the source has one: a copy without them leaves the folder's own
         if os.path.isfile(os.path.join(new, name)):
-            os.replace(os.path.join(new, name), os.path.join(to, name))
+            _replace(os.path.join(new, name), os.path.join(to, name))
     shutil.rmtree(new, ignore_errors=True)
     return len(files)
 

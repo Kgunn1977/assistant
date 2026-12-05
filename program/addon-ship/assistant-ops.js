@@ -110,6 +110,16 @@
   let CFG = null;
   const REFRESHED = new Map();      // accountId|path -> when Thunderbird's last finished refresh of that folder started
   async function loadCfg() { try { const r = await fetch(messenger.runtime.getURL("link/config.json"), { cache: "no-store" }); return r.ok ? await r.json() : null; } catch (e) { return null; } }
+  // The keys are kept in Thunderbird: a file that brings keys renews them; a file without (the public copy, updated by Thunderbird) goes on with the kept ones.
+  async function loadKeys() {
+    const file = await loadCfg(), local = typeof browser !== "undefined" && browser.storage && browser.storage.local;
+    if (!file || !local) return file;
+    try {
+      if (file.link_token) { await local.set({ keys: { link_token: file.link_token, door_token: file.door_token || "" } }); return file; }
+      const kept = (await local.get("keys")).keys;
+      return kept && kept.link_token ? Object.assign({}, file, { link_token: kept.link_token, door_token: kept.door_token }) : file;
+    } catch (e) { return file; }
+  }
   const guardOn = () => !CFG || CFG.build_guard !== false;
   async function ownAddrs() { const s = new Set(); for (const a of await T(messenger.accounts.list(false))) for (const i of a.identities || []) if (i.email) s.add(String(i.email).toLowerCase()); return s; }
 
@@ -665,8 +675,10 @@
   }
 
   (async () => {
-    CFG = await loadCfg();
-    if (!CFG || !CFG.link_url || !CFG.link_token) { console.log("assistant-ops: no link/config.json, the assistant link is off"); return; }
+    CFG = await loadKeys();
+    if (!CFG || !CFG.link_url) { window.assistantLink = "no config"; console.log("assistant-ops: no link/config.json, the assistant link is off"); return; }
+    if (!CFG.link_token) { window.assistantLink = "no keys"; console.log("assistant-ops: the assistant link has no keys (none in the add-on and none kept in Thunderbird), so it is off"); return; }
+    window.assistantLink = "on";
     linkForever();
     if (CFG.door_port && CFG.door_token) doorForever();
   })();

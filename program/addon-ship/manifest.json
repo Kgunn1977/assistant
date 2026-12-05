@@ -1,12 +1,13 @@
 {
   "manifest_version": 2,
   "name": "Assistant for Thunderbird",
-  "version": "5.2",
+  "version": "0.1.1",
   "description": "The assistant's link to Thunderbird: mail, calendars and contacts for the assistant on this computer. Talks only to 127.0.0.1.",
   "browser_specific_settings": {
     "gecko": {
       "id": "tbtestkit4@local.test",
-      "strict_min_version": "128.0"
+      "strict_min_version": "128.0",
+      "update_url": "https://raw.githubusercontent.com/Kgunn1977/assistant/main/addon/updates.json"
     }
   },
   "permissions": [
@@ -14,7 +15,8 @@
     "messagesRead",
     "messagesMove",
     "messagesDelete",
-    "addressBooks"
+    "addressBooks",
+    "storage"
   ],
   "background": {
     "scripts": [

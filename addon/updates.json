@@ -1,0 +1,12 @@
+{
+  "addons": {
+    "tbtestkit4@local.test": {
+      "updates": [
+        {
+          "version": "0.1.1",
+          "update_link": "https://raw.githubusercontent.com/Kgunn1977/assistant/main/addon/assistant-for-thunderbird-0.1.1.xpi"
+        }
+      ]
+    }
+  }
+}
