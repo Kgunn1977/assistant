@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14121f">
+<link rel="manifest" href="/page/manifest.webmanifest">
+<link rel="icon" href="/page/icon.svg" type="image/svg+xml">
+<title>Your assistant: choose a password</title>
+<link rel="stylesheet" href="/page/assistant.css">
+<style>
+  html,body{margin:0;background:#12101c}
+  .desk{min-height:100vh;display:grid;place-items:center}
+  form{width:min(400px,calc(100vw - 32px))}
+  .desk input{width:100%;min-height:44px;border-radius:14px;background:var(--well);border:1px solid var(--field-line);padding:10px 14px}
+  #why{color:var(--warn);min-height:1.4em;font-size:14px}
+</style>
+</head>
+<body>
+<div class="desk">
+<form id="f" class="glass col">
+  <h1>Your assistant</h1>
+  <p>Choose the password for this page. You sign in with it here and on your phone.</p>
+  <label>Password, at least 8 letters<input id="a" type="password" autocomplete="new-password" required autofocus></label>
+  <label>The same again<input id="b" type="password" autocomplete="new-password" required></label>
+  <button type="submit" class="btn main">Keep it</button>
+  <div id="why" role="alert"></div>
+</form>
+</div>
+<script>
+document.getElementById("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const why = document.getElementById("why"), a = document.getElementById("a").value;
+  why.textContent = "";
+  if (a !== document.getElementById("b").value) { why.textContent = "The two are not the same."; return; }
+  try {
+    const r = await fetch("/first_password", { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Page": "1" }, body: JSON.stringify({ password: a }) });
+    const j = await r.json();
+    if (j.ok) location.replace("/"); else why.textContent = j.why || "It was not kept.";
+  } catch (err) { why.textContent = "The assistant did not answer."; }
+});
+</script>
+</body>
+</html>

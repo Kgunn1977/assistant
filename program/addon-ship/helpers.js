@@ -1,4 +1,4 @@
-// The helpers desk-ops.js uses, and what those need; loaded before it. Nothing here runs on its own.
+// The helpers assistant-ops.js uses, and what those need; loaded before it. Nothing here runs on its own.
 const CALL_MS = 30000;          // how long a call to Thunderbird may take unless said otherwise
 const RUN_ID = String(Date.now());
 const DAY = 86400000;

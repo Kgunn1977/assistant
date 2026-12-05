@@ -2,7 +2,7 @@
 import base64
 import re
 
-from _desk import call
+from _assistant import call
 
 NO_TEXT = "(a picture or file)"
 filled = [0]                  # textlink.py's log counts late pictures with these two; the desk's store fills pictures in and swaps in

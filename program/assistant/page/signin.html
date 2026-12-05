@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14121f">
+<link rel="manifest" href="/page/manifest.webmanifest">
+<link rel="icon" href="/page/icon.svg" type="image/svg+xml">
+<title>Your assistant: sign in</title>
+<link rel="stylesheet" href="/page/assistant.css">
+<style>
+  html,body{margin:0;background:#12101c}
+  .desk{min-height:100vh;display:grid;place-items:center}
+  form{width:min(360px,calc(100vw - 32px))}
+  #why{color:var(--warn);min-height:1.4em;font-size:14px}
+</style>
+</head>
+<body>
+<div class="desk">
+<form id="f" class="glass col">
+  <h1>Your assistant</h1>
+  <label><span class="vh">Password</span><input id="pw" type="password" autocomplete="current-password" placeholder="Password" required autofocus></label>
+  <label class="tick small"><input id="all" type="checkbox">Sign out everywhere else</label>
+  <button type="submit" class="btn main">Sign in</button>
+  <div id="why" role="alert"></div>
+</form>
+</div>
+<script>
+document.getElementById("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const why = document.getElementById("why");
+  why.textContent = "";
+  try {
+    const r = await fetch("/sign_in", { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Page": "1" },
+      body: JSON.stringify({ password: document.getElementById("pw").value, everywhere: document.getElementById("all").checked }) });
+    const j = await r.json();
+    if (j.ok) location.replace("/"); else why.textContent = j.why || "Not signed in.";
+  } catch (err) { why.textContent = "The assistant did not answer."; }
+});
+</script>
+</body>
+</html>

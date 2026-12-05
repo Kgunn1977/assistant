@@ -1,5 +1,5 @@
 """Stand-in for the old desk's texts module: what textlink.py asks the desk, answered by the desk's own texts part over loopback HTTP."""
-from _desk import call
+from _assistant import call
 
 
 def next_send(for_link=False):

@@ -1,11 +1,11 @@
 ---
 name: setup
-description: Puts the desk on this computer (or updates it), starts it hidden and opens its first page, where the rest is done. Use when the person types /desk:setup.
+description: Puts the assistant on this computer (or updates it), starts it hidden and opens its first page, where the rest is done. Use when the person types /assistant:setup.
 disable-model-invocation: true
 argument-hint: "[folder]"
 ---
 
-# Set up the desk
+# Set up the assistant
 
 Plain words, one thing at a time. The folder the person named, if any: $ARGUMENTS
 
@@ -13,10 +13,10 @@ Plain words, one thing at a time. The folder the person named, if any: $ARGUMENT
 2. Run this one command, with a timeout of 5 minutes. With no folder named, leave out `--to` and what follows it:
 
 ```
-python "${CLAUDE_PLUGIN_ROOT}/program/tools/install_desk.py" --plugin "${CLAUDE_PLUGIN_ROOT}" --open --to "<the folder>"
+python "${CLAUDE_PLUGIN_ROOT}/program/tools/install_assistant.py" --plugin "${CLAUDE_PLUGIN_ROOT}" --open --to "<the folder>"
 ```
 
-3. It ended with 0: say that the desk is running, that its first page is open in the browser (http://127.0.0.1:8770/ unless the command printed another), that every further step is on that page, and that the Desk icon on the desktop opens it again. If a line says phone alerts are off, say that too, as it is.
+3. It ended with 0: say that the assistant is running, that its first page is open in the browser (http://127.0.0.1:8770/ unless the command printed another), that every further step is on that page, and that the Assistant icon on the desktop opens it again. If a line says phone alerts are off, say that too, as it is.
    Anything else: say what its last line says, in plain words, and stop. Do not try another way, do not change its files, do not start it yourself.
 
 Never ask for a password, a code or a key here: those are typed on the page only.

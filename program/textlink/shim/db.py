@@ -3,7 +3,7 @@ from the link, and the oldest picture placeholder still waiting). A connection h
 Any other question raises: it is not something textlink.py asks."""
 import datetime as dt
 
-from _desk import call
+from _assistant import call
 
 
 class _Result:
@@ -23,7 +23,7 @@ class _Con:
         if "min(m.ts) from messages m" in s and "attachments" in s:
             got = call("bare", {"no_text": (params or [None])[0], "since": (params or [None, None])[1].isoformat()}).get("bare")
             return _Result((dt.datetime.fromisoformat(got) if got else None,))
-        raise NotImplementedError("the new desk answers only the two questions textlink.py asks")
+        raise NotImplementedError("the assistant answers only the two questions textlink.py asks")
 
     def close(self):
         return None

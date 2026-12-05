@@ -1,0 +1,2022 @@
+"""Cards (map part "cards"): every card and its full record. A card's helper can be thrown away; the record cannot.
+
+Shapes: rules\\stage2.md section 1, with stage2-rulings.md. Tables of its own in the desk's one database: cards, cards_msgs (what is on a card), cards_versions
+(every version a helper wrote), cards_history (the whole record; rows with a who are the card's log), cards_turns, cards_done.
+
+Nothing is lost or answered twice: a change of a card and what must follow it (a helper's turn, a check, the steps after a close) are saved in one step, the
+second as a row of cards_turns. The call is made after that, and made again by cards.wake when a stop came in between. A row goes away in the same step that
+saves its answer, so an answer handed on twice finds nothing to do. No other part is ever called while the database is held.
+
+Every helper's turn names this part as the one to ask back: cards.press and cards.say for a press and for typed words, cards.judge for the others, which only
+looks whether the card was really handed in. Until a first version passes its check the card is not on the list, unless you made it with the Card button.
+"""
+import base64
+import datetime as dt
+import email.utils
+import json
+import os
+import re
+import threading
+import uuid
+
+from assistant import dbx
+from assistant.index import line
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS cards (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL, channel TEXT, thread TEXT, note_key TEXT,
+  listed INTEGER NOT NULL DEFAULT 0, until TEXT, made TEXT NOT NULL, find TEXT, data TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS cards_one_thread ON cards(channel, thread) WHERE status<>'closed' AND thread IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS cards_one_note ON cards(note_key) WHERE status<>'closed' AND note_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS cards_msgs (card INTEGER NOT NULL, message INTEGER NOT NULL, channel TEXT, mailbox TEXT, message_id TEXT, date TEXT, who TEXT,
+  subject TEXT, kind TEXT NOT NULL, unsub INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (card, message));
+CREATE INDEX IF NOT EXISTS cards_msgs_mid ON cards_msgs(message_id);
+CREATE TABLE IF NOT EXISTS cards_versions (card INTEGER NOT NULL, n INTEGER NOT NULL, state TEXT NOT NULL, fixes INTEGER NOT NULL, yours INTEGER NOT NULL,
+  covers TEXT NOT NULL, content TEXT NOT NULL, time TEXT NOT NULL, PRIMARY KEY (card, n));
+CREATE TABLE IF NOT EXISTS cards_history (id INTEGER PRIMARY KEY, card INTEGER NOT NULL, time TEXT NOT NULL, kind TEXT NOT NULL, who TEXT, words TEXT, data TEXT);
+CREATE INDEX IF NOT EXISTS cards_history_card ON cards_history(card, id);
+CREATE TABLE IF NOT EXISTS cards_turns (id INTEGER PRIMARY KEY AUTOINCREMENT, card INTEGER NOT NULL, kind TEXT NOT NULL, job INTEGER,
+  quiet INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cards_done (job INTEGER PRIMARY KEY)
+"""
+TAGS = {"need": "Needs your OK", "q": "Question", "fyi": "For you to know"}
+NOTE_TAGS = {"question": ("q", "Question"), "junk": ("q", "Question"), "problem": ("need", "Problem"), "summary": ("fyi", "Summary"), "change": ("need", "Change"),
+             "allow": ("need", "Needs your OK"), "app_send": ("need", "Needs your OK")}
+STD = {"got": ("Got it", "Closes this card. Nothing is sent."),
+       "hide": ("Hide these", "No more cards for mail like this. It still arrives in your mailbox."),
+       "spam": ("Mark as spam", "Hides mail like this from the assistant."),
+       "unsub": ("Unsubscribe", "Asks this sender's list to stop sending to you."),
+       "remind": ("Remind me", "The card comes back at the time you pick."),
+       "wait": ("Wait for reply", "The card comes back when they answer, or after 2 working days."),
+       "draft": ("Draft a reply", "I write a reply. Nothing goes until you press Send."),
+       "cal": ("Add to calendar", "Opens a small form. You check it, then save."),
+       "rule": ("Make a rule", "I propose a rule and show it to you first.")}
+_WRITES, _FORM = "I write the answer. Nothing goes until you press Send.", "Opens a small form. You check it, then save."
+PART = {"got": ("Got it", "Closes this part."), "remind": ("Remind me", "This part comes back at the time you pick."),
+        "wait": ("Wait for reply", "This part waits for an answer, up to 2 working days. The other parts carry on."),
+        "draft": ("Draft a reply", "I write a reply. Nothing goes until you press Send."), "cal": ("Add to calendar", _FORM),
+        "put_cal": ("Put it on my calendar", _FORM), "move_cal": ("Move it to the new time", "Moves that event on your calendar."),
+        "off_cal": ("Take it off my calendar", "Takes that event off your calendar."), "accept": ("Accept", _WRITES), "maybe": ("Maybe", _WRITES),
+        "decline": ("Decline", _WRITES + " Once sent, the Calendar part closes too."), "outlook": ("Open in Outlook", "Opens the invite's own web page.")}
+ABOVE = ("rule", "hide", "spam", "unsub", "got")                  # the only buttons above sub-cards
+NO_PART = "There is no such part on this card."
+ANSWERED = {"accept": "Accepted", "maybe": "Answered maybe", "decline": "Declined"}
+FIXES, PAGE, WORDS = 2, 100, 20_000
+SYSTEM_KEYS = ("claude-signin", "claude-waiting")     # problem cards about the system itself (decision 59); a caller may also say system: True
+PROGRAM = ("sent", "hidden", "answered", "allowed", "press")              # reasons the desk's own parts close a card with; the tool door judges a helper's close
+REPORTS = ("button", "words", "main_question")
+
+
+def _iso(t=None):
+    return (t or dt.datetime.now()).isoformat(timespec="seconds")
+
+
+def _s(v, most=4000):
+    return "" if v is None else dbx.safe(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)).strip()[:most]
+
+
+def _list(v):
+    return list(v) if isinstance(v, (list, tuple)) else [] if v is None else [v]
+
+
+def _bare(mid):
+    return str(mid or "").strip().strip("<>")
+
+
+def _number(v):
+    """A phone number by its last 10 digits, as the sorter reads a text's sender; None for anything else."""
+    s = str(v or "")
+    digits = re.sub(r"\D", "", s)
+    return digits[-10:] if len(digits) >= 10 and not re.search(r"[^\W\d_]", s) else None
+
+
+def _name(key):
+    n, a = email.utils.parseaddr(str(key or ""))
+    return n or a or str(key or "")
+
+
+def _when(v):
+    """A day or a time as its own words say it, for a wait."""
+    try:
+        d = dt.datetime.fromisoformat(str(v).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+
+
+def _day(v):
+    d = _when(v)
+    return f"{d:%a, %b} {d.day}" if d else str(v)
+
+
+def _working_days(n):
+    d = dt.date.today()
+    while n:
+        d += dt.timedelta(days=1)
+        n -= d.weekday() < 5
+    return d.isoformat()
+
+
+_NO_FACE = re.compile(r"\b(trash|archive|delete this email)\b", re.I)
+_MONTHS = {m: k for k, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
+_MON = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_DATE = re.compile(rf"\b(?P<y>\d{{4}})-(?P<m>\d\d)-(?P<d>\d\d)\b|\b{_MON}\s+(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}})?|"
+                   rf"\b(?P<d3>\d{{1,2}})(?:st|nd|rd|th)?\s+{_MON}(?:,?\s+\d{{4}})?|\b(?P<m4>\d{{1,2}})/(?P<d4>\d{{1,2}})(?:/\d{{2,4}})?\b", re.I)
+
+
+def _facts(text):
+    """What an edit may not change in a piece of a card: its numbers, dates (however written), addresses, links and quoted words."""
+    out = set(re.findall(r"https?://\S+|[^\s<>\"'(),;]+@[^\s<>\"'(),;]+[^\s<>\"'(),;.]", text)) | {q.strip(" .,") for q in re.findall(r"[\"“]([^\"”]+)[\"”]", text)}
+
+    def day(m):
+        month = m["m"] or m["m4"] or _MONTHS[(m[4] or m[7]).lower()]
+        out.add(("day", int(month), int(m["d"] or m["d2"] or m["d3"] or m["d4"])))
+        return " "
+    return out | {n.replace(",", "") for n in re.findall(r"\d+(?:[.,:]\d+)*", _DATE.sub(day, text))}
+
+
+def _subject(s):
+    return re.sub(r"^\s*((re|fwd?|aw|wg)\s*(\[\d+\])?\s*:\s*)+", "", str(s or ""), flags=re.I).strip()
+
+
+# --------------------------------------------------------------------------------------------- an invite's calendar text
+def _offset(block, t):
+    """Minutes from UTC at wall time t, by the invite's own VTIMEZONE block."""
+    best = None
+    for part in re.findall(r"^BEGIN:(?:STANDARD|DAYLIGHT)\r?$[\s\S]*?^END:", block, re.M):
+        get = lambda n: (re.search(rf"^{n}[^:\r\n]*:(\S+)", part, re.M) or [None, ""])[1]                # noqa: B023, E731 - used at once
+        sign, start, rule = get("TZOFFSETTO"), get("DTSTART"), get("RRULE")
+        if not re.fullmatch(r"[+-]\d{4,6}", sign):
+            continue
+        minutes = (int(sign[1:3]) * 60 + int(sign[3:5])) * (-1 if sign[0] == "-" else 1)
+        m, d = re.search(r"BYMONTH=(\d+)", rule), re.search(r"BYDAY=(-?\d+)(SU|MO|TU|WE|TH|FR|SA)", rule)
+        onsets = []
+        for year in (t.year - 1, t.year):
+            if m and d:
+                month, n, want = int(m[1]), int(d[1]), ["MO", "TU", "WE", "TH", "FR", "SA", "SU"].index(d[2])
+                days = [x for x in (dt.date(year, month, 1) + dt.timedelta(days=i) for i in range(31)) if x.month == month and x.weekday() == want]
+                onsets.append(dt.datetime.combine(days[n - 1 if n > 0 else n], dt.time(2)))
+            else:
+                onsets.append(dt.datetime(1970, 1, 1))
+        on = max((o for o in onsets if o <= t), default=None)
+        if on and (best is None or on > best[0]):
+            best = (on, minutes)
+    return best[1] if best else None
+
+
+def _time(text, ve, name):
+    """(ms, all day) of DTSTART, DTEND or RECURRENCE-ID."""
+    m = re.search(rf"^{name}((?:;[^:\r\n]*)?):(\d{{8}})(?:T(\d{{6}})(Z?))?", ve, re.M)
+    if not m:
+        return None, False
+    t = dt.datetime.strptime(m[2] + (m[3] or "000000"), "%Y%m%d%H%M%S")
+    if not m[3]:
+        return int(t.timestamp() * 1000), True
+    zone = re.search(r"TZID=\"?([^;:\"]+)", m[1])
+    off = 0 if m[4] else None
+    if zone:
+        block = next((b for b in re.findall(r"^BEGIN:VTIMEZONE\r?$[\s\S]*?^END:VTIMEZONE", text, re.M) if re.search(rf"^TZID:{re.escape(zone[1])}\s*$", b, re.M)), "")
+        off = _offset(block, t)
+    if off is not None:
+        t = (t - dt.timedelta(minutes=off)).replace(tzinfo=dt.timezone.utc)
+    return int(t.timestamp() * 1000), False
+
+
+def _repeats(rule):
+    m = dict(x.split("=", 1) for x in rule.split(";") if "=" in x)
+    unit, n = {"DAILY": "day", "WEEKLY": "week", "MONTHLY": "month", "YEARLY": "year"}.get(m.get("FREQ"), ""), m.get("INTERVAL", "1")
+    said = f"Repeats every {unit}." if n == "1" else f"Repeats every {n} {unit}s."
+    if not unit:
+        said = "It repeats."
+    if m.get("COUNT"):
+        said = said[:-1] + f", {m['COUNT']} times."
+    u = m.get("UNTIL", "")[:8]
+    return said[:-1] + f", until {_day(f'{u[:4]}-{u[4:6]}-{u[6:]}')}." if len(u) == 8 else said
+
+
+def _read_ics(ics):
+    """An invite's text as the card keeps it: {method, uid, sequence, event, ics, repeat_words, occurrence}, or None."""
+    text = re.sub(r"\r?\n[ \t]", "", str(ics or ""))
+    clean = re.sub(r"^BEGIN:VALARM[\s\S]*?^END:VALARM\r?\n?", "", text, flags=re.M)
+    all_ = re.findall(r"^BEGIN:VEVENT\r?$[\s\S]*?^END:VEVENT", clean, re.M)
+    if not all_:
+        return None
+    ve = next((v for v in all_ if not re.search(r"^RECURRENCE-ID", v, re.M)), all_[0])
+
+    def get(name, where=ve):
+        m = re.search(rf"^{name}(?:;(?:\"[^\"]*\"|[^\":\r\n])*)?:(.*?)\r?$", where, re.M)
+        return re.sub(r"\\n", "\n", re.sub(r"\\([,;\\])", r"\1", m[1]), flags=re.I).strip() if m else ""
+    start, all_day = _time(text, ve, "DTSTART")
+    end, _ = _time(text, ve, "DTEND")
+    uid = get("UID")
+    if not uid or start is None:
+        return None
+    if end is None:
+        p = re.fullmatch(r"P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?)?", get("DURATION"))
+        end = start + (sum(int(x or 0) * k for x, k in zip(p.groups(), (10080, 1440, 60, 1))) * 60000 if p else 86400000 if all_day else 3600000)
+    seq = max([int(s) for s in (get("SEQUENCE", v) for v in all_) if s.isdigit()] or [0])
+    rule = get("RRULE")
+    return {"method": (get("METHOD", clean) or "REQUEST").upper(), "uid": uid, "sequence": seq, "ics": ics, "repeat_words": _repeats(rule) if rule else None,
+            "occurrence": _time(text, ve, "RECURRENCE-ID")[0],
+            "event": {"title": get("SUMMARY"), "start": start, "end": end, "all_day": all_day, "place": get("LOCATION"), "repeat": rule or None}}
+
+
+class Cards:
+    def __init__(self, desk):
+        self.desk = desk
+        self._db = dbx.open(desk.data_dir)
+        self._db.ensure(SCHEMA)
+        self._lock = threading.Lock()
+        self._sending, self._mine = set(), set()           # rows being called for now; rows made since this start
+        self._held = {}                                    # rows the runner took while no helper can run (its answer said held)
+
+    # ------------------------------------------------------------------------------------------------------- small helpers
+    def _has(self, part):
+        return getattr(self.desk, part, None) is not None
+
+    def _get(self, con, card):
+        try:
+            r = con.execute("SELECT * FROM cards WHERE id=?", (int(str(card)),)).fetchone()
+        except ValueError:
+            return None
+        return {**json.loads(r["data"]), **{k: r[k] for k in r.keys() if k != "data"}} if r else None
+
+    @staticmethod
+    def _put(con, c):
+        own = ("id", "status", "channel", "thread", "note_key", "listed", "until", "made", "find")
+        con.execute("UPDATE cards SET status=?, listed=?, until=?, find=?, data=? WHERE id=?",
+                    (c["status"], int(c["listed"]), c["until"], c["find"], json.dumps({k: v for k, v in c.items() if k not in own}, default=str), c["id"]))
+
+    def _add(self, con, card, kind, who=None, words=None, **data):
+        """One line of the record. With who (you, card, main) it is also in the card's log, and in the log file as a
+        record card line (note 51)."""
+        n = con.execute("INSERT INTO cards_history(card, time, kind, who, words, data) VALUES(?,?,?,?,?,?)",
+                        (int(card), _iso(), kind, who, dbx.safe(words), json.dumps(data, default=str) if data else None)).lastrowid
+        self.desk.log.info("record %s %s", "card", {"card": str(card), "kind": kind, "who": who, "words": _s(words, 200)})
+        return n
+
+    def _turn(self, con, card, kind, **data):
+        n = con.execute("INSERT INTO cards_turns(card, kind, data) VALUES(?,?,?)", (int(card), kind, dbx.safe(json.dumps(data, default=str)))).lastrowid
+        self._mine.add(n)
+        return n
+
+    @staticmethod
+    def _msgs(con, card):
+        return [dict(r) for r in con.execute("SELECT * FROM cards_msgs WHERE card=? ORDER BY date, message", (int(card),))]
+
+    @staticmethod
+    def _keep_msg(con, card, m, kind=None):
+        con.execute("INSERT OR IGNORE INTO cards_msgs(card, message, channel, mailbox, message_id, date, who, subject, kind, unsub) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (int(card), m["id"], m["channel"], m["mailbox"], m["message_id"], m["date"], m["from_key"], m["subject"],
+                     kind or ("own" if m["direction"] == "out" else "in"), int(bool(m.get("list_unsubscribe")))))
+
+    @staticmethod
+    def _version(con, card, n=None):
+        r = con.execute("SELECT * FROM cards_versions WHERE card=? AND n=?" if n else "SELECT * FROM cards_versions WHERE card=? ORDER BY n DESC LIMIT 1",
+                        (int(card), n) if n else (int(card),)).fetchone()
+        return {**dict(r), "covers": json.loads(r["covers"]), "content": json.loads(r["content"])} if r else None
+
+    def _content(self, con, c):
+        """What is shown: the program's own words (a note, a failed card), else the version that passed."""
+        if c.get("program"):
+            return c["program"]
+        v = self._version(con, c["id"], c["shown"]) if c.get("shown") else None
+        return v["content"] if v else {}
+
+    @staticmethod
+    def _unseen(msgs, c):
+        """Received messages that are not in what you were shown."""
+        return [m for m in msgs if m["kind"] == "in" and m["message"] not in c["covers"]]
+
+    def _show(self, card, show="card"):
+        line(self.desk, "web.refresh", lambda: self.desk.web.refresh(change={"card": str(card), "show": show}))
+
+    @staticmethod
+    def _std(*names):
+        return [{"button": n, "kind": "standard", "name": n, "face": STD[n][0], "hover": STD[n][1], "follows": [], "against": [], "hear_back": False, "yes": None}
+                for n in names]
+
+    # ----------------------------------------------------------------------------------------------- sub-cards, kept on the card
+    @staticmethod
+    def _part_std(*names):
+        return [{"button": n, "kind": "standard", "name": n, "face": PART[n][0], "hover": PART[n][1], "follows": [], "against": [], "hear_back": False, "yes": None}
+                for n in names]
+
+    @staticmethod
+    def _part(c, sub):
+        return next((s for s in c.get("subs") or [] if s["sub_card"] == str(sub)), None)
+
+    @staticmethod
+    def _named(c, name):
+        return next((s for s in c.get("subs") or [] if s["name"] == name), None)
+
+    def _new_part(self, con, c, name, question="", buttons=None, event=None, **more):
+        c["part_no"] = c.get("part_no", 0) + 1
+        s = {"sub_card": f"{c['id']}.{c['part_no']}", "name": name, "question": question, "state": "open", "line": "", "until": None, "whose": None,
+             "buttons": buttons or self._part_std("got"), "draft": None, "answer": None, "event": event, "event_id": None, "base": None, "calendar": None, "saved": False, **more}
+        c.setdefault("subs", []).append(s)
+        self._add(con, c["id"], "part made", None, name, sub=s["sub_card"])
+        return s
+
+    def _open_part(self, con, c, s, why=""):
+        if s["state"] != "open":
+            s.update(state="open", line="", until=None, whose=None)
+            self._add(con, c["id"], "part opened", None, why, sub=s["sub_card"])
+
+    def _settle(self, con, c, his_got=False):
+        """A card with sub-cards takes its state from them.  Takes: his_got (his Got it on the card itself: its waiting rule questions are left out of the
+        close answer only, so cards.close moves them to their note card; a question still keeps it open, never parked; note 27).
+        Gives: True when all are closed and nothing on the card itself is open, so it is to close."""
+        subs = c.get("subs") or []
+        if subs and c["status"] != "closed":
+            waiting = [s for s in subs if s["state"] == "waiting"]
+            if any(s["state"] == "open" for s in subs) or c.get("asked") or c.get("news") or (c["questions"] and (waiting or not his_got)):
+                c.update(status="open", until=None, whose=None)
+            elif waiting:
+                c.update(status="waiting", until=min(s["until"] for s in waiting), whose=next((s["whose"] for s in waiting if s["whose"]), None), due=False)
+            else:
+                self._put(con, c)
+                return True
+        self._put(con, c)
+        return False
+
+    @staticmethod
+    def _mail(m):
+        """A message for a helper or a check: its real ids and its words."""
+        out = {k: m.get(k) for k in ("id", "channel", "mailbox", "message_id", "date", "direction", "subject")}
+        return {**out, "from": m.get("from_key"), "to": m.get("to_keys"), "words": str(m.get("body") or "")[:WORDS],
+                "files": [a.get("name") for a in m.get("attachments") or []], "unsubscribe_header": bool(m.get("list_unsubscribe"))}
+
+    # ------------------------------------------------------------------------------------------- what must follow, and its calls
+    def _send(self, n):
+        """Makes the call a row of cards_turns stands for, once. Gives: the job's number, or None (cards.wake tries it again)."""
+        with self._lock:
+            if n in self._sending:
+                return None
+            self._sending.add(n)
+        try:
+            with self._db.read() as con:
+                r = con.execute("SELECT * FROM cards_turns WHERE id=?", (n,)).fetchone()
+                if r is None:
+                    return None
+                if r["job"] is not None:
+                    return r["job"]
+                c, d = self._get(con, r["card"]), json.loads(r["data"])
+                v = self._version(con, r["card"], d["version"]) if r["kind"] == "check" else None
+            if r["kind"] == "after_close":
+                return self._after_close(n, r["card"], d)
+            if c is None or c["status"] == "closed":
+                with self._db.write() as con:
+                    con.execute("DELETE FROM cards_turns WHERE id=?", (n,))
+                return None
+            if not self._has("runner"):
+                self.desk.log.info("card %s waits: the runner is not there", r["card"])
+                return None
+            card = str(r["card"])
+            if r["kind"] == "check" and d.get("edit"):
+                got = self.desk.runner.once(brief="card_edit", input={k: p["text"] for k, p in self._pieces(c, v["content"]).items()}, card=card, yours=d["yours"],
+                                            messages=v["covers"], asker={"call": "cards.judge", "args": {"card": card, "version": d["version"], "turn": n, "edit": d["edit"]}})
+            elif r["kind"] == "check":
+                got = self.desk.runner.once(brief="card_check", input=self._to_check(c, v), card=card, yours=d["yours"], messages=v["covers"],
+                                            asker={"call": "cards.judge", "args": {"card": card, "version": d["version"], "turn": n}})
+            else:
+                got = self._ask_helper(n, r, c, d)
+            return self._job(n, got)
+        except Exception as e:  # noqa: BLE001 - it stays in line and is tried again at the next look
+            self.desk.log.error("card turn %s could not be asked for: %s: %s", n, type(e).__name__, e)
+            return None
+        finally:
+            with self._lock:
+                self._sending.discard(n)
+
+    def _ask_helper(self, n, r, c, d):
+        """The helper's turn a row of cards_turns stands for (runner.helper). Gives: the runner's answer."""
+        message = d["message"]
+        if n not in self._mine:
+            again = "The assistant stopped while this was being asked, so it may have been asked before. Look first at what is already done."
+            message = f"{again}\n\n{message}" if isinstance(message, str) else {"note": again, "of": message}
+        call = {"button": "cards.press", "words": "cards.say", "main_question": "cards.say"}.get(r["kind"], "cards.judge")
+        return self.desk.runner.helper(card=str(r["card"]), message=message, kind=r["kind"], sub_card=d.get("sub"), messages=d.get("messages") or [],
+                                       yes=d.get("yes"), yours=bool(d.get("yours")), own_sent=bool(c.get("own_sent")), date=d.get("date"),
+                                       asker={"call": call, "args": {"card": str(r["card"]), "turn": n}})
+
+    def _job(self, n, got):
+        """Saves the job the runner gave a turn row; an answer that says held (no helper can run now) is kept for open_note."""
+        job = (got or {}).get("queued")
+        if isinstance(got, dict) and got.get("held"):
+            self._held[n] = got["held"]
+        with self._db.write() as con:
+            con.execute("UPDATE cards_turns SET job=? WHERE id=?", (job, n))
+        return job
+
+    def _note_turn(self, n):
+        """A note card's helper turn, asked for at once; one not taken is asked again by cards.wake. Gives: the job, or None."""
+        with self._lock:
+            if n in self._sending:
+                return None
+            self._sending.add(n)
+        try:
+            with self._db.read() as con:
+                r = con.execute("SELECT * FROM cards_turns WHERE id=?", (n,)).fetchone()
+                c = self._get(con, r["card"]) if r is not None else None
+            if c is None or r["job"] is not None or not self._has("runner"):
+                return None if c is None or r["job"] is None else r["job"]
+            return self._job(n, self._ask_helper(n, r, c, json.loads(r["data"])))
+        except Exception as e:  # noqa: BLE001 - it stays in line and is tried again at the next look
+            self.desk.log.error("card turn %s could not be asked for: %s: %s", n, type(e).__name__, e)
+            return None
+        finally:
+            with self._lock:
+                self._sending.discard(n)
+
+    def _after_close(self, n, card, d):
+        if self._has("runner") and not d.get("reopened"):
+            self.desk.runner.end(card=str(card))
+        if d.get("drop"):
+            for one in (line(self.desk, "gate.drafts", lambda: self.desk.gate.drafts()) or {}).get("drafts") or []:
+                if str(one.get("card")) == str(card) and one.get("state") in ("waiting", "not_sent"):
+                    self.desk.gate.draft(draft={"id": one["id"], "source": "card", "card": str(card), "drop": True})
+        if d["handled"]:
+            self.desk.store.mark(ids=d["handled"], state="handled")
+        if d["back"] or d.get("held"):
+            if not self._has("sort"):
+                return None
+            if d["back"]:
+                self.desk.sort.new_mail(ids=d["back"], old_card=str(card))
+            if d.get("held"):
+                self.desk.sort.new_mail(held=True)
+        if d.get("drop_check") is not None:
+            line(self.desk, "rules.edit", lambda: self.desk.rules.edit(rule=d["drop_check"], change={"drop_check": True}), raises=True)
+        for q in d.get("questions") or []:
+            self.open_note(content={"kind": "question", "key": f"rule-{q['rule']}", "title": "A rule waits for your yes", "text": q["text"], "rule": q["rule"],
+                                    "buttons": q["buttons"]})
+        with self._db.write() as con:
+            con.execute("DELETE FROM cards_turns WHERE id=?", (n,))
+        return None
+
+    def _queued(self, n):
+        job = self._send(n)
+        return {"queued": job if job is not None else f"turn {n}"}          # not taken yet: it is saved, and asked for again at the next look
+
+    def _took(self, con, turn, done):
+        """The answer of a turn, taken once. Gives: its row, or None when it was taken before."""
+        if done.get("job") is not None and not con.execute("INSERT OR IGNORE INTO cards_done(job) VALUES(?)", (done["job"],)).rowcount:
+            return None
+        if turn is None:
+            return {"kind": None, "data": {}}
+        r = con.execute("SELECT * FROM cards_turns WHERE id=?", (turn,)).fetchone()
+        if r is None:
+            return None
+        con.execute("DELETE FROM cards_turns WHERE id=?", (turn,))
+        return {**dict(r), "data": json.loads(r["data"])}
+
+    def _drafts_of(self, card):
+        """The drafts waiting on a card: [(draft, its sub-card or None, its kind)]."""
+        got = line(self.desk, "gate.drafts", lambda: self.desk.gate.drafts())
+        return [(d["id"], d.get("sub_card"), d.get("kind")) for d in (got or {}).get("drafts") or [] if str(d.get("card")) == str(card) and d.get("state") in ("waiting", "not_sent")]
+
+    def _drop_drafts(self, card, sub, kind=None):
+        for d, on, what in self._drafts_of(card):
+            if str(on) == str(sub) and kind in (None, what):
+                line(self.desk, "gate.draft", lambda: self.desk.gate.draft(draft={"id": d, "source": "card", "card": str(card), "drop": True}))      # noqa: B023
+
+    def _reply(self, con, c, words, drafts, sub=None):
+        """A helper's words in the log of the card or the sub-card; each new draft goes on a line of its own, because the page draws it from there."""
+        known = c.setdefault("drafts", [])
+        for d, on, _ in [x for x in drafts if x[0] not in known]:
+            s = self._part(c, on) if on else None
+            mine = (s["sub_card"] if s else None) == sub
+            self._add(con, c["id"], "draft", "card", words if words and mine else "A draft is ready. Nothing goes until you press Send.", draft=d, sub=s["sub_card"] if s else None)
+            if s:
+                s["draft"] = d
+            known.append(d)
+            words = "" if mine else words
+        if words:
+            self._add(con, c["id"], "reply", "card", words, sub=sub)
+
+    # -------------------------------------------------------------------------------------------------------- open
+    def open(self, mailbox=None, message_id=None, date=None, channel=None, thread=None, messages=None, old_card=None, why=None, wait=None, yours=False):
+        """Makes a card for a message and starts its helper; a thread that has an open or waiting card takes the message on that one.
+        Takes: mailbox, message_id, date; for a text or an addition's message channel, message_id, thread. Internal: messages (store numbers: all that is
+        left of one thread, for one card), old_card, why (what you promised or asked in your own sent mail), wait {whose, until} (a question you sent),
+        yours (True: your Card button, so it shows at once as Being written).  Gives: {"card": id, "made": bool} or {"card": None, "why"}."""
+        rows = self._opening(mailbox, message_id, date, channel, thread)
+        if messages:
+            rows += [m for m in self.desk.store.get(ids=messages) or [] if m["id"] not in {r["id"] for r in rows}]
+        if not rows:
+            return {"card": None, "made": False, "ok": False, "why": "That message could not be found."}
+        first, rows = rows[0], sorted(rows, key=lambda m: (m["date"], m["id"]))
+        older = line(self.desk, "index.search", lambda: self.desk.index.search(thread=first["thread"], channel="text" if first["channel"] == "text" else "mail",
+                                                                               page={"n": 20}))
+        mids = {m["message_id"] for m in rows}
+        inv = self._invite(rows)
+        turn, done = None, False
+        with self._db.write() as con:
+            r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND channel=? AND thread=?", (first["channel"], first["thread"])).fetchone() or \
+                (con.execute("SELECT id FROM cards WHERE status<>'closed' AND json_extract(data,'$.invite.uid')=?", (inv["uid"],)).fetchone() if inv and inv.get("uid") else None) or \
+                con.execute("SELECT c.id FROM cards c JOIN cards_msgs m ON m.card=c.id WHERE c.status<>'closed' AND m.message_id=? AND m.channel=?",
+                            (first["message_id"], first["channel"])).fetchone()
+            if r:
+                card, made = r["id"], False
+                turn = self._join(con, self._get(con, card), rows, yours=yours, inv=inv)
+                done = bool(turn and inv)
+                if yours:
+                    con.execute("UPDATE cards SET listed=1 WHERE id=?", (card,))
+            else:
+                made = True
+                last = con.execute("SELECT id FROM cards WHERE channel=? AND thread=? ORDER BY id DESC LIMIT 1", (first["channel"], first["thread"])).fetchone()
+                old = str(old_card) if old_card is not None else str(last["id"]) if last else None
+                who = first["from_key"] if first["direction"] == "in" else "You to " + ", ".join(_name(t) for t in first["to_keys"][:3])
+                own = bool(why or wait)
+                until = _when((wait or {}).get("until")) if wait else None
+                data = {"about": {k: first[k] for k in ("mailbox", "message_id", "date", "channel")}, "sender": _name(who), "date": rows[-1]["date"],
+                        "title": first["subject"] or _s(first["body"], 80), "covers": [first["id"]] if yours else [], "shown": 0, "fails": 0, "own_sent": own,
+                        "why": why, "old_card": old, "whose": (wait or {}).get("whose"), "questions": [], "due": False}
+                card = con.execute("INSERT INTO cards(status, channel, thread, listed, until, made, find, data) VALUES(?,?,?,?,?,?,?,?)", (
+                    "waiting" if wait else "open", first["channel"], dbx.safe(first["thread"]), int(yours),
+                    ((wait or {}).get("until") if until else _working_days(2)) if wait else None, _iso(), "", dbx.safe(json.dumps(data)))).lastrowid
+                for m in rows:
+                    self._keep_msg(con, card, m)
+                self._add(con, card, "made", old_card=old, why=why, wait=wait)
+                if inv:
+                    self._first_invite(con, self._get(con, card), inv)
+                turn = self._turn(con, card, "write", yours=yours, date=rows[-1]["date"], messages=[m["id"] for m in rows], message={
+                    "write_about": [{k: m[k] for k in ("id", "mailbox", "message_id", "date", "channel")} for m in rows], "made_because": why,
+                    "waits_for": wait, "past_card_of_this_conversation": old,
+                    "older_in_this_conversation": [h for h in (older or {}).get("headers") or [] if isinstance(h, dict) and _bare(h.get("message_id")) not in mids]})
+        line(self.desk, "store.mark", lambda: self.desk.store.mark(ids=[m["id"] for m in rows if m["state"] == "new"], state="sorted"))
+        if done:
+            self._old_answers(card)
+        if yours or not made:
+            self._show(card, "list")
+        if turn:
+            self._send(turn)
+        return {"card": str(card), "made": made}
+
+    # ------------------------------------------------------------------------------------------------------ invites
+    def _invite(self, rows):
+        """The newest received email's calendar part, or its link when it came with only that; None when it is no invite."""
+        for m in reversed([m for m in rows if m["channel"] == "email" and m["direction"] == "in"]):
+            ref = {k: m[k] for k in ("mailbox", "message_id", "date")}
+            mail = line(self.desk, "mailsvc.read", lambda: self.desk.mailsvc.read(**ref))                                                # noqa: B023 - called at once
+            if not isinstance(mail, dict):
+                continue
+            ics = (mail.get("calendar") or {}).get("text")
+            part = next((a for a in mail.get("attachments") or [] if str(a.get("name") or "").lower().endswith(".ics") or "calendar" in str(a.get("type"))), None)
+            if not ics and part:
+                f = line(self.desk, "mailsvc.attachment", lambda: self.desk.mailsvc.attachment(**ref, part=part.get("part"), name=part.get("name"))) or {}        # noqa: B023
+                ics = base64.b64decode(f.get("base64") or "").decode("utf-8", "replace")
+            got = _read_ics(ics) if ics else None
+            if got and got["method"] in ("REQUEST", "CANCEL"):
+                return {**got, **ref, "message": m["id"]}
+            if not ics and "outlook." in str(mail.get("html") or "").lower():
+                only = line(self.desk, "cal.outlook_only", lambda: self.desk.cal.outlook_only(**ref)) or {}                           # noqa: B023
+                if only.get("outlook_only"):
+                    return {"method": "LINK", "uid": None, "sequence": 0, "ics": None, "repeat_words": None, "occurrence": None, "link": only["link"], **ref, "message": m["id"],
+                            "event": {"title": _subject(m["subject"]), "start": None, "end": None, "all_day": False, "place": "", "repeat": None}, "time_text": only.get("time_text")}
+        return None
+
+    def _first_invite(self, con, c, inv):
+        """A new card for an invite: its Calendar and Reply parts, made by the program; an event saved from an older card is known here too."""
+        old = con.execute("SELECT id FROM cards WHERE id<>? AND json_extract(data,'$.invite.uid')=? ORDER BY id DESC LIMIT 1", (c["id"], inv["uid"])).fetchone() if inv["uid"] else None
+        was = self._named(self._get(con, old["id"]), "Calendar") if old else None
+        had = {k: was[k] for k in ("event_id", "base", "calendar", "saved")} if was and was["saved"] else {}
+        if old:
+            c["old_card"] = str(old["id"])
+        c["invite"] = inv
+        if inv["method"] == "CANCEL":
+            if had:
+                s = self._new_part(con, c, "Calendar", "It was canceled. The event is on your calendar.", self._part_std("off_cal", "got"), inv["event"])
+                s.update(had)
+        else:
+            link = inv["method"] == "LINK"
+            s = self._new_part(con, c, "Calendar", "It moved. The event on your calendar has the old time." if had else
+                               f"The invite came without its calendar part. It says: {inv.get('time_text') or 'no time'}." if link else "Not put on your calendar from here yet.",
+                               self._part_std("move_cal" if had else "put_cal" if link else "cal", "remind", "got"), inv["event"])
+            s.update(had)
+            self._new_part(con, c, "Reply", "It can be answered only on its own web page." if link else "Your answer is asked for.",
+                           self._part_std(*(("outlook", "got") if link else ("accept", "maybe", "decline", "remind", "got"))))
+        self._put(con, c)
+
+    def _next_invite(self, con, c, inv):
+        """An update or a cancellation of the invite on this card: both parts come back, or only Calendar."""
+        now, cal, reply = c.get("invite"), self._named(c, "Calendar"), self._named(c, "Reply")
+        if not now or not cal or inv["uid"] != now["uid"] or inv["sequence"] < now["sequence"] or (
+                inv["sequence"] == now["sequence"] and inv["method"] == now["method"] and inv["event"] == now["event"]):
+            return False
+        c["invite"], cal["event"] = inv, inv["event"]
+        if inv["method"] == "CANCEL":
+            self._open_part(con, c, cal, "It was canceled.")
+            cal.update(question="It was canceled." + (" The event is on your calendar." if cal["saved"] else ""), buttons=self._part_std(*(["off_cal"] if cal["saved"] else []), "got"))
+            if reply:
+                reply.update(state="closed", line="It was canceled, nothing to answer", until=None, whose=None)
+        else:
+            start = inv["event"]["start"]
+            when = f"New time: {_day(dt.datetime.fromtimestamp(start / 1000).isoformat())}" + ("" if inv["event"]["all_day"] else f" at {dt.datetime.fromtimestamp(start / 1000):%I:%M %p}".replace(" 0", " ")) + "."
+            for s in (cal, reply):
+                if s:
+                    self._open_part(con, c, s, "The invite changed.")
+                    s["question"] = "The invite changed. " + when
+            cal["buttons"] = self._part_std("move_cal" if cal["saved"] else "cal", "remind", "got")
+        c["covers"] = sorted({*c["covers"], inv["message"]})              # the program has shown it already
+        return True
+
+    def _old_answers(self, card):
+        """An answer still waiting for your Send, to the invite as it was before: dropped."""
+        with self._db.read() as con:
+            s = self._named(self._get(con, card), "Reply")
+        if s:
+            self._drop_drafts(card, s["sub_card"], "invite_answer")
+            with self._db.write() as con:
+                self._add(con, card, "note", "card", "The invite changed, so an answer written before is dropped.", sub=s["sub_card"])
+
+    def _opening(self, mailbox, message_id, date, channel, thread):
+        """The message a card is made for, as the store holds it; an older email the desk does not hold is read from Thunderbird and stored."""
+        if channel not in (None, "email"):
+            got = self.desk.store.get(channel=channel, message_id=message_id, **({"thread": thread} if thread else {})) or []
+            return got[:1]
+        got = self.desk.store.get(mailbox=mailbox, message_id=message_id, channel="email") or []
+        if got:
+            return got[:1]
+        m = self.desk.mailsvc.read(mailbox=mailbox, message_id=message_id, date=date) or {}
+        if not m.get("message_id"):
+            return []
+        refs = re.findall(r"<([^<>\s]+)>", str(m.get("references") or ""))
+        mine = [str(a).lower() for b in (line(self.desk, "mailsvc.accounts", lambda: self.desk.mailsvc.accounts()) or {}).get("mailboxes") or []
+                for a in [b.get("mailbox"), *(b.get("identities") or [])]]
+        folders = [f.get("path") if isinstance(f, dict) else f for f in m.get("folders") or []]
+        sender = (_list(m.get("from")) or [""])[0]
+        saved = self.desk.store.save(messages=[{
+            "mailbox": mailbox, "message_id": m["message_id"], "date": m.get("date") or date, "thread": (refs or [_bare(m.get("in_reply_to")) or _bare(m["message_id"])])[0],
+            "folder": folders[0] if folders else None, "direction": "out" if email.utils.parseaddr(str(sender))[1].lower() in mine else "in", "from_key": str(sender),
+            "to_keys": [email.utils.formataddr(p) for p in email.utils.getaddresses([str(t) for t in _list(m.get("to"))]) if p[1]],"subject": m.get("subject"), "body": m.get("text") or m.get("html"), "in_reply_to": m.get("in_reply_to"),
+            "refs": m.get("references"), "list_unsubscribe": m.get("list_unsubscribe"), "list_unsubscribe_post": m.get("list_unsubscribe_post"), "state": "sorted",
+            "attachments": [{k: a.get(k) for k in ("name", "size")} | {"mime": a.get("type")} for a in m.get("attachments") or []]}]) or {}
+        return self.desk.store.get(ids=(saved.get("new") or saved.get("known"))[:1]) or []
+
+    # ------------------------------------------------------------------------------------------------- add_message
+    def _join(self, con, c, rows, yours=False, inv=None):
+        """New messages on an open or waiting card, in one step with what must follow. Gives: the helper's turn, or None when none was new."""
+        have, fresh = self._msgs(con, c["id"]), []
+        for m in rows:
+            same = next((h for h in have if h["message"] == m["id"] or (h["message_id"] == m["message_id"] and h["channel"] == m["channel"])), None)
+            if same:
+                if same["message"] != m["id"]:                       # the same email in another of your mailboxes: only that place
+                    self._add(con, c["id"], "place", mailbox=m["mailbox"], message=m["id"])
+            elif m["message_id"] in c.get("sent", []):
+                self._keep_msg(con, c["id"], m, "desk")              # sent by the desk from this card
+            else:
+                self._keep_msg(con, c["id"], m)
+                fresh.append(m)
+        if not fresh:
+            return None
+        self._add(con, c["id"], "message", messages=[m["id"] for m in fresh])
+        got = [m for m in fresh if m["direction"] == "in"]
+        if c.get("subs"):
+            known = bool(inv) and self._next_invite(con, c, inv)
+            for s in c["subs"] if got else []:
+                if s["state"] == "waiting" and s["whose"] and any(self._is_from(m["from_key"], s["whose"]) for m in got):
+                    self._open_part(con, c, s, f"{s['whose']} answered.")
+                    known = True
+            c["news"] = bool(c.get("news") or (got and not known))            # Got it on the card itself, unless its helper says which part it is about
+            self._settle(con, c)
+        elif c["status"] == "waiting" and got:
+            c.update(status="open", until=None, whose=None, hold=None)
+            self._put(con, c)
+        return self._turn(con, c["id"], "new_message", yours=yours, messages=[m["id"] for m in fresh], message={"new_messages": [self._mail(m) for m in fresh]})
+
+    @staticmethod
+    def _is_from(key, whose):
+        key, name, whose = str(key or "").lower(), _name(key).lower(), str(whose).lower()
+        return bool(key) and (whose in key or name in whose)
+
+    def add_message(self, message, card=None, thread=None):
+        """A new message in the thread of an open or waiting card joins that card; a message already on it counts once.
+        Takes: message (a store number) with thread; or with card: a message matched to a hand-over, whose id is only added (a closed card's record too).
+        Gives: {"added": True, "card": id} or {"added": False}; a closed card takes no other message: it goes to the sorter."""
+        rows = self.desk.store.get(ids=[message]) or []
+        if not rows:
+            return {"added": False}
+        m, turn, inv = rows[0], None, None
+        if card is None:
+            with self._db.read() as con:
+                r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND channel=? AND thread=?", (m["channel"], str(thread if thread is not None else m["thread"]))).fetchone()
+                inv = bool(r and self._get(con, r["id"]).get("invite"))
+            inv = self._invite(rows) if inv else None
+        with self._db.write() as con:
+            if card is not None:
+                c = self._get(con, card)
+                if c is None:
+                    return {"added": False}
+                self._keep_msg(con, c["id"], m, "desk")
+            else:
+                r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND channel=? AND thread=?", (m["channel"], str(thread if thread is not None else m["thread"]))).fetchone()
+                if r is None:
+                    return {"added": False}
+                c = self._get(con, r["id"])
+                turn = self._join(con, c, rows, inv=inv)
+        if turn and inv:
+            self._old_answers(c["id"])
+        line(self.desk, "store.mark", lambda: self.desk.store.mark(ids=[m["id"]], state="sorted"))
+        if turn:
+            self._show(c["id"], "list")
+            self._send(turn)
+        return {"added": True, "card": str(c["id"])}
+
+    # -------------------------------------------------------------------------------------------------------- write
+    def write(self, card, content, rule=None):
+        """Takes the card a helper hands in; the check is its own job, and the card is shown once it passes.
+        Takes: card, content (the card shape). Internal: rule (a rule's question, put on the card by the program and not judged: content {text, buttons
+        [{face, hover, does {call, args}}]}; with no buttons: Yes and No).  Gives: {"received": True, "version": n} or {"received": False, "why"}."""
+        if rule is not None:
+            return self._ask_rule(card, content, rule)
+        with self._db.read() as con:
+            c = self._get(con, card)
+            msgs = self._msgs(con, c["id"]) if c else []
+        if c is None or c["status"] == "closed":
+            return {"received": False, "why": "this card is closed" if c else "no such card"}
+        clean = self._clean(content, c, msgs)
+        if isinstance(clean, str):
+            return {"received": False, "why": clean}
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c["status"] == "closed":
+                return {"received": False, "why": "this card is closed"}
+            msgs, last = self._msgs(con, c["id"]), self._version(con, c["id"])
+            turns = [{**dict(t), "data": json.loads(t["data"])} for t in con.execute(
+                "SELECT * FROM cards_turns WHERE card=? AND quiet=0 AND kind NOT IN ('check','after_close') ORDER BY id", (c["id"],))]
+            n = last["n"] + 1 if last else 1
+            waiting = {i for t in turns[1:] for i in t["data"].get("messages") or []}              # of turns still in line: not read yet
+            named = {str(x) for x in _list(content.get("covers")) if isinstance(x, (str, int))}
+            covers = [m["message"] for m in msgs if m["message"] not in waiting or {str(m["message"]), m["message_id"], f"<{m['message_id']}>"} & named]
+            fix = next((t for t in turns if t["kind"] == "fix"), None)
+            for k, some in enumerate([clean["buttons"], *(s["buttons"] for s in clean["subs"])]):
+                for b in some:                                        # an own button's id is this version's alone, so an old page never presses another one
+                    if b["kind"] == "own":
+                        b["button"] = f"{n}-{k}-{b['button']}"
+            con.execute("UPDATE cards_versions SET state='replaced' WHERE card=? AND state='received'", (c["id"],))
+            con.execute("DELETE FROM cards_turns WHERE card=? AND kind='check'", (c["id"],))
+            yours = any(t["data"].get("yours") for t in turns)
+            con.execute("INSERT INTO cards_versions(card, n, state, fixes, yours, covers, content, time) VALUES(?,?,'received',?,?,?,?,?)", (
+                c["id"], n, fix["data"]["fixes"] if fix else 0, int(yours), json.dumps(covers), dbx.safe(json.dumps(clean, default=str)), _iso()))
+            turn = self._turn(con, c["id"], "check", version=n, yours=yours, edit=1)          # its words are edited first, then it is judged
+        self._send(turn)
+        return {"received": True, "version": n}
+
+    @staticmethod
+    def _pieces(c, x):
+        """The wordings the helper wrote, by id: {id: {"text", "put": sets it, "most": letters}}. Nothing else of a card is ever given to the edit run."""
+        out = {}
+
+        def piece(name, where, key, most=4000):
+            if isinstance(where[key], str) and where[key].strip():
+                out[name] = {"text": where[key], "most": most, "put": lambda text: where.__setitem__(key, text)}
+
+        def buttons(name, some):
+            for k, b in enumerate(some):
+                if b["kind"] == "own":
+                    piece(f"{name}button {k + 1} face", b, "face", 80)
+                    piece(f"{name}button {k + 1} hover", b, "hover", 400)
+        piece("title", x, "title", 300)
+        for k in range(len(x["what"])):
+            piece(f"bullet {k + 1}", x["what"], k)
+        for k, b in enumerate(x["background"]):
+            piece(f"background {k + 1}", b, "words")
+        for k in range(len(x["could_not_confirm"])):
+            piece(f"could not confirm {k + 1}", x["could_not_confirm"], k)
+        buttons("", x["buttons"])
+        for k, s in enumerate(x.get("subs") or []):
+            if not (c.get("invite") and s["name"] in ("Calendar", "Reply")):      # the program's own
+                if s["sub_card"]:
+                    piece(f"sub-card {k + 1} name", s, "name", 80)
+                elif not any(p["name"] == s["name"] for p in c.get("subs") or []):          # a name that finds its sub-card stays
+                    piece(f"sub-card {k + 1} name", s, "name", 80)
+                piece(f"sub-card {k + 1} question", s, "question")
+                buttons(f"sub-card {k + 1} ", s["buttons"])
+        piece("timing", x, "timing", 400)
+        return out
+
+    def _edited(self, card, version, done, turn, edit):
+        """The edit run's answer: the words it reworded are put in, then the check is asked. Unreadable, it is asked once more; after that, or when the run
+        failed, the helper's words stay. A card is never lost by it."""
+        new = None
+        if done.get("ok"):
+            text = str(done.get("words") or "")
+            try:
+                new = json.loads(text[text.index("{"):text.rindex("}") + 1])
+            except ValueError:
+                pass
+        again = done.get("ok") and not isinstance(new, dict) and edit < 2
+        with self._db.write() as con:
+            if self._took(con, turn, done) is None:
+                return {"pass": False, "why": "answered before"}
+            c, v = self._get(con, card), self._version(con, card, version)
+            if c is None or c["status"] == "closed" or v is None or v["state"] != "received":
+                return {"pass": False, "why": "that version was replaced, or its card has closed"}
+            if isinstance(new, dict):
+                pieces, was, kept = self._pieces(c, v["content"]), {}, []
+                for name, text in new.items():
+                    p, text = pieces.get(name), _s(text) if isinstance(text, str) else ""
+                    if not p or not text or text == p["text"]:
+                        continue
+                    if len(text) > p["most"] or _facts(text) != _facts(p["text"]) or (name.endswith("face") and _NO_FACE.search(text)):
+                        kept.append(name)                             # longer than fits, or a number, date, link or quoted words differ
+                        continue
+                    p["put"](text)
+                    was[name] = [p["text"], text]
+                con.execute("UPDATE cards_versions SET content=? WHERE card=? AND n=?", (dbx.safe(json.dumps(v["content"], default=str)), c["id"], version))
+                self._add(con, c["id"], "edit", None, None, version=version, changed=was, kept=kept)
+            elif not again:
+                self.desk.log.warning("card %s version %s keeps its helper's words: the edit %s", card, version, "could not be read" if done.get("ok") else "failed")
+            turn = self._turn(con, c["id"], "check", version=version, yours=bool(v["yours"]), **({"edit": edit + 1} if again else {}))
+        return self._queued(turn)
+
+    def _clean(self, x, c, msgs):
+        """The helper's card in the one shape the page shows, or the words that say what is wrong with it."""
+        if not isinstance(x, dict):
+            return "the card comes as an object"
+        if x.get("tag") not in TAGS:
+            return "tag is need, q or fyi"
+        title, what = _s(x.get("title"), 300), [_s(w) for w in _list(x.get("what")) if _s(w)]
+        if not title or not what:
+            return "a card has a title and What this is"
+        given, offered = _list(x.get("buttons")), c.get("offered") or []
+        picks = {}                                                    # an offered action keeps its saved does; the helper words its face and hover (note 52)
+        for k, b in enumerate(given):
+            if isinstance(b, dict) and b.get("offered") is not None:
+                n = int(b["offered"]) if str(b["offered"]).strip().isdigit() else 0
+                if not 1 <= n <= len(offered) or b.get("name"):
+                    return "an offered action is named by its number in the matter's offered list, on a button of your own"
+                picks[f"own{k + 1}"] = offered[n - 1]["does"]
+        buttons = self._clean_buttons(given, STD, self._std, any(m["unsub"] for m in msgs))
+        if isinstance(buttons, str):
+            return buttons
+        for b in buttons:
+            if b["button"] in picks:
+                b["does"] = picks[b["button"]]
+        subs = []
+        for s in _list(x.get("sub_cards")):
+            old = self._part(c, s.get("sub_card")) if isinstance(s, dict) else None
+            if not isinstance(s, dict) or (s.get("sub_card") and not old) or not (old or _s(s.get("name"))):
+                return "a sub-card comes as an object with a name, or with the id of one that is on the card"
+            some = self._clean_buttons(s.get("buttons"), {n: PART[n] for n in ("got", "remind", "wait", "draft", "cal")}, self._part_std)
+            if isinstance(some, str):
+                return some
+            again = s.get("open_again") if isinstance(s.get("open_again"), dict) else None
+            subs.append({"sub_card": old["sub_card"] if old else None, "name": _s(s.get("name"), 80) or old["name"], "question": _s(s.get("question")), "buttons": some,
+                         "event": s.get("event") if isinstance(s.get("event"), dict) else None, "open_again": again})
+        if not c.get("subs") and len(subs) == 1:
+            return "sub-cards are for two or more things; one thing is the card itself"
+        back = [{"date": _s(b.get("date"), 40), "words": _s(b.get("words")), "source": b.get("source") if isinstance(b.get("source"), (dict, list)) else None}
+                for b in _list(x.get("background")) if isinstance(b, dict)]
+        ev = x.get("event") if isinstance(x.get("event"), dict) else None
+        return {"tag": x["tag"], "tag_words": TAGS[x["tag"]], "area": _s(x.get("area"), 40), "sender": _s(x.get("sender"), 200), "title": title, "what": what,
+                "background": back, "could_not_confirm": [_s(w) for w in _list(x.get("could_not_confirm")) if _s(w)], "buttons": buttons, "subs": subs,
+                "timing": _s(x.get("timing"), 400), "alert": x.get("alert") is True, "event": ev,
+                "about": x.get("about") if isinstance(x.get("about"), dict) and not c.get("about") else None,
+                "kind_of_mail": _s(x.get("kind_of_mail"), 60)}                # the kind words This kind prefills, given by record as hide_kind (note 50)
+
+    @staticmethod
+    def _clean_buttons(given, names, std, unsub=False):
+        """The buttons in the shape the page shows, or the words that say what is wrong."""
+        buttons, seen = [], set()
+        for k, b in enumerate(_list(given)):
+            if not isinstance(b, dict):
+                return "each button comes as an object"
+            rules = {w: [str(r) for r in _list(b.get(w)) if isinstance(r, (str, int))] for w in ("follows", "against")}
+            name = str(b.get("name") or "").strip()
+            if b.get("kind") == "standard" or name in STD or name in PART:
+                if name in names and name not in seen and (name != "unsub" or unsub):         # else: not for here, twice, or nothing to unsubscribe from
+                    seen.add(name)
+                    buttons.append({**std(name)[0], **rules})
+                continue
+            face = _s(b.get("face"), 80)
+            if not face or re.search(r"\b(trash|archive|delete this email)\b", face, re.I):
+                return "a button has a short face, and none offers Trash or Archive"
+            yes = b.get("yes") if isinstance(b.get("yes"), dict) and b["yes"].get("type") and b["yes"].get("items") else None
+            buttons.append({"button": f"own{k + 1}", "kind": "own", "name": None, "face": face, "hover": _s(b.get("hover"), 400), **rules,
+                            "hear_back": b.get("hear_back") is True, "yes": {k2: yes[k2] for k2 in ("type", "items")} if yes else None})
+        return buttons if "got" in seen else buttons + std("got")
+
+    def _take_parts(self, con, c, v):
+        """The sub-cards of a version that passed. One left out stays as it is; one you closed or set waiting opens only for a message you had not been shown."""
+        about = False
+        for x in v["content"].get("subs") or []:
+            s = self._part(c, x["sub_card"]) if x["sub_card"] else self._named(c, x["name"])
+            if s is None:
+                s = self._new_part(con, c, x["name"], x["question"], x["buttons"], x["event"])
+                if c["status"] == "waiting":                          # made from a question you sent: each part waits as the card did
+                    s.update(state="waiting", until=c["until"], whose=c.get("whose"))
+                about = True
+                continue
+            if not (c.get("invite") and s["name"] in ("Calendar", "Reply")):          # those two are the program's
+                s.update(name=x["name"], question=x["question"], buttons=x["buttons"], event=x["event"] or s["event"])
+            again = x["open_again"]
+            if again:
+                names = {str(again.get("message")), _bare(again.get("message"))}
+                if any(m["message"] not in c["covers"] and {str(m["message"]), m["message_id"]} & names for m in self._msgs(con, c["id"])):
+                    self._open_part(con, c, s, _s(again.get("why")))
+                    about = True
+        if about:
+            c["news"] = False
+
+    def _ask_rule(self, card, content, rule):
+        x = content if isinstance(content, dict) else {"text": content}
+        text = _s(x.get("text") or x.get("question") or " ".join(_s(w) for w in _list(x.get("what"))) or x.get("title"))
+        if not text:
+            return {"received": False, "why": "the question has no words"}
+        ask = _list(x.get("buttons")) or [{"face": f, "hover": h, "does": {"call": "rules.confirm", "args": {"rule": rule, "answer": a}}} for f, h, a in (
+            ("Yes, make this rule", "The rule is in use from now on.", "yes"), ("No rule", "The rule is not used. It stays in the Rule book as refused.", "no"))]
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c is None or c["status"] == "closed":
+                return {"received": False, "why": "this card is closed"}
+            c["questions"] = [q for q in c["questions"] if str(q["rule"]) != str(rule)] + [{"rule": rule, "text": text, "buttons": self._own(ask, f"rule{rule}")}]
+            if c["status"] == "waiting":
+                c["status"] = "open"
+                c["hold"] = None
+            c["listed"] = 1
+            self._put(con, c)
+            self._add(con, c["id"], "rule question", None, text, rule=rule)
+            n = (self._version(con, c["id"]) or {"n": 0})["n"]
+        self._show(card)
+        return {"received": True, "version": n}
+
+    @staticmethod
+    def _own(buttons, first="own"):
+        """The program's own buttons: what a press on one does is saved with it, never taken from the page."""
+        return [{"button": b.get("button") or f"{first}-{k + 1}", "kind": "own", "name": None, "face": _s(b.get("face"), 80), "hover": _s(b.get("hover"), 400), "follows": [],
+                 "against": [], "hear_back": True, "yes": None, "does": b.get("does")} for k, b in enumerate(buttons) if isinstance(b, dict) and b.get("face")]
+
+    # -------------------------------------------------------------------------------------------------------- judge
+    def judge(self, card, version=None, done=None, turn=None, edit=None):
+        """The check of a version: plain words, enough to decide, real links, and the other tests of its brief; failing, it goes back to its helper, twice
+        at most. Its words are edited by the writing guide first, as a run of its own.
+        Takes: card, version. Internal: done, turn (the runner's answer; with no version: a helper's turn has ended), edit (the edit run, and which try).
+        Gives: {"queued": job}, or by done {"pass": bool, "why"}."""
+        if done is None:
+            with self._db.write() as con:
+                c, v = self._get(con, card), self._version(con, card)
+                if c is None or c["status"] == "closed" or v is None or v["state"] != "received" or (version is not None and v["n"] != version):
+                    return {"pass": False, "why": "that version was replaced, or its card has closed"}
+                con.execute("DELETE FROM cards_turns WHERE card=? AND kind='check'", (c["id"],))
+                turn = self._turn(con, c["id"], "check", version=v["n"], yours=bool(v["yours"]), **({"edit": edit} if edit else {}))
+            return self._queued(turn)
+        if edit:
+            return self._edited(card, version, done, turn, edit)
+        if version is None:
+            return self._turn_ended(card, done, turn)
+        words, next_turn, failed = str(done.get("words") or "").strip(), None, None
+        lines = [x.strip() for x in words.splitlines() if x.strip()]
+        good = bool(done.get("ok")) and not any(re.match(r"not pass", x, re.I) for x in lines) and \
+            any(re.fullmatch(r"\W*pass\W*", x, re.I) for x in lines[:1] + lines[-1:])
+        with self._db.write() as con:
+            if self._took(con, turn, done) is None:
+                return {"pass": False, "why": "answered before"}
+            c, v = self._get(con, card), self._version(con, card, version)
+            if c is None or c["status"] == "closed" or v is None or v["state"] != "received" or version <= c["shown"]:
+                return {"pass": False, "why": "that version was replaced, or its card has closed"}
+            if not done.get("ok"):                                    # the runner has called cards.failed
+                con.execute("UPDATE cards_versions SET state='not checked' WHERE card=? AND n=?", (c["id"], version))
+                return {"pass": False, "why": done.get("why")}
+            if good:
+                con.execute("UPDATE cards_versions SET state='shown' WHERE card=? AND n=?", (c["id"], version))
+                self._take_parts(con, c, v)
+                c.update(shown=version, program=None, failed=None, fails=0, listed=1, covers=sorted(set(c["covers"]) | set(v["covers"])))
+                c["about"] = c.get("about") or v["content"].get("about")
+                msgs = self._msgs(con, c["id"])
+                c["date"] = max([m["date"] for m in msgs if m["message"] in c["covers"]] or [c["date"]])
+                if c.get("hold") and not self._unseen(msgs, c):      # a wait kept until this version was shown
+                    c.update(status="waiting", until=c["hold"]["until"], whose=c["hold"]["whose"], hold=None)
+                c["find"] = " ".join([*(str(m["who"]) for m in msgs), v["content"]["title"], *v["content"]["what"]]).lower()
+                self._settle(con, c)
+                self._add(con, c["id"], "version shown", version=version)
+            elif v["fixes"] < FIXES:
+                con.execute("UPDATE cards_versions SET state='sent back' WHERE card=? AND n=?", (c["id"], version))
+                self._add(con, c["id"], "check", None, words, version=version)
+                next_turn = self._turn(con, c["id"], "fix", yours=bool(v["yours"]), fixes=v["fixes"] + 1, message=f"Version {version} did not pass. Put every fault right and hand the card in again. Its words had been edited by the writing guide first, so a fault may quote the edited ones.\n\n{words}")
+            else:
+                con.execute("UPDATE cards_versions SET state='not passed' WHERE card=? AND n=?", (c["id"], version))
+                self._add(con, c["id"], "check", None, words, version=version)
+                failed = "It did not pass its check, after two tries to put it right."
+        if good:
+            self._show(card)
+            line(self.desk, "notify.consider", lambda: self.desk.notify.consider(card=self._shape_of(card)))
+        elif failed:
+            self.failed(card=card, why=failed)
+        elif next_turn:
+            self._send(next_turn)
+        return {"pass": good, "why": "" if good else words}
+
+    def _turn_ended(self, card, done, turn):
+        """A turn that had to hand in the card has ended. One that did not is a failed one, so no message waits without a card."""
+        drafts, missed = self._drafts_of(card), False
+        with self._db.write() as con:
+            t, c = self._took(con, turn, done), self._get(con, card)
+            if t is None or c is None or c["status"] == "closed":
+                return {"pass": True, "why": ""}
+            self._reply(con, c, "", drafts)
+            self._put(con, c)
+            v = self._version(con, c["id"])
+            need = set(t["data"].get("messages") or []) - set(c["covers"])
+            missed = bool(done.get("ok")) and (v is None or bool(need - set(v["covers"])) or (t["kind"] == "fix" and v["state"] == "sent back"))
+        if missed:
+            self.failed(card=card, why="Its helper ended without handing in the card.")
+        else:
+            self._show(card)
+        return {"pass": not missed, "why": ""}
+
+    def _to_check(self, c, v):
+        links = []
+        for b in v["content"]["background"]:
+            for s in _list(b["source"]):
+                got = line(self.desk, "index.search", lambda: self.desk.index.search(message_id=s.get("message_id"))) if isinstance(s, dict) and s.get("message_id") else None  # noqa: B023
+                links.append({"words": b["words"], "found": bool((got or {}).get("headers"))})
+            if not b["source"]:
+                links.append({"words": b["words"], "found": False, "why": "it names no source"})
+        with self._db.read() as con:
+            said = [r["words"] for r in con.execute("SELECT words FROM cards_history WHERE card=? AND who='you' ORDER BY id", (c["id"],))]
+            if c.get("old_card"):
+                said += ["On the card before this one: " + r["words"] for r in con.execute("SELECT words FROM cards_history WHERE card=? AND who='you' ORDER BY id", (int(c["old_card"]),))]
+        rows = self.desk.store.get(ids=v["covers"]) if v["covers"] else []
+        card = {**{k: x for k, x in v["content"].items() if k != "subs"}, "sub_cards": v["content"].get("subs") or [],
+                "parts already on the card": [{k: s[k] for k in ("sub_card", "name", "question", "state")} for s in c.get("subs") or []]}
+        return {"card": card, "messages": [self._mail(m) for m in rows or []], "links": links, "already settled": said}
+
+    # ------------------------------------------------------------------------------------------------------- presses
+    def _pressed(self, con, c, saved, press, how="", sub=None):
+        """Your press in the record and the log, in the page's own words."""
+        all_ = self._buttons(con, c, sub)
+        n = next((k for k, b in enumerate(all_, 1) if b["button"] == saved["button"]), 0)
+        words = f"{saved['face']}." if sub else f"Do option {n}: {saved['face']}" + (f", {how}." if how else f". {saved['hover']}")
+        self._add(con, c["id"], "press", "you", words, button=saved, press=(press or {}).get("id"), sub=sub)
+
+    def _buttons(self, con, c, sub=None):
+        if sub is not None:
+            return list((self._part(c, sub) or {}).get("buttons") or [])
+        x = self._content(con, c)
+        own = list((x.get("buttons") if x else self._std("got", "hide", "spam", "remind")) or [])             # Being written: you can still put it away
+        if c.get("subs"):                                             # above them only what is about the whole card, and Got it when it has something to do
+            done = c.get("asked") or c.get("news") or all(s["state"] == "closed" for s in c["subs"])
+            own = [b for b in own if b.get("name") in ABOVE and b["name"] != "got"] + (self._std("got") if done else [])
+        return own                                                    # a waiting rule's Yes and No are in its rule_asks sub-card only (note 31)
+
+    def _rule_vote(self, card, saved, press):
+        if self._has("rules") and (saved.get("kind") == "standard" or saved.get("follows") or saved.get("against")):
+            line(self.desk, "rules.answered", lambda: self.desk.rules.answered(card=str(card), button=saved, press=press))
+
+    def standard(self, card, button, press=None, sub_card=None, choice=None):
+        """A standard button: the program does it, the same way every time.
+        Takes: card, button (got, hide, spam, unsub, remind, wait, draft, cal, rule; on a sub-card also put_cal, move_cal, off_cal, accept, maybe, decline,
+        outlook), sub_card, choice (hide and spam {by: "address"} or {by: "subject", words}; remind {until}; wait {until, whose}; cal and put_cal {event,
+        calendar}), press.  Gives: {"done": True, "undo"} / {"done": False, "why"} / {"choose": {words, sender}} / {"queued": job} / {"drafted": id} /
+        {"form": {event, calendars, calendar, repeat_words, only_this_date}}."""
+        if sub_card is not None:
+            return self._part_button(card, str(sub_card), button, press, choice if isinstance(choice, dict) else {})
+        if button not in STD:
+            return {"done": False, "why": "That button is on a part of a card only."}
+        choice = choice if isinstance(choice, dict) else {}
+        with self._db.read() as con:
+            c = self._get(con, card)
+            if c is None:
+                return {"done": False, "why": "There is no such card."}
+            saved = next((b for b in self._buttons(con, c) if b.get("name") == button), self._std(button)[0])
+            msgs = self._msgs(con, c["id"])
+        if c["status"] == "closed":
+            return {"done": True, "undo": None} if button == "got" else {"done": False, "why": "This card is closed."}
+        if c.get("subs") and button not in ABOVE:
+            return {"done": False, "why": "That button is on the parts of this card."}
+        if button == "cal":
+            return self._calendar(c, None, saved, press, choice)
+        if button == "got":
+            with self._db.write() as con:
+                self._pressed(con, c, saved, press)
+                c = self._get(con, card)
+                stays = False
+                if c.get("subs"):                                     # you have seen the new message or the answer
+                    c.update(asked=False, news=False)
+                    stays = not self._settle(con, c, his_got=True)
+            self._rule_vote(card, saved, press)
+            if stays:
+                self._show(card)
+                return {"done": True, "undo": None}
+            got = self.close(card=card, reason="Got it", evidence="your press", press=press or {"id": None})
+            return {"done": bool(got["closed"]), "undo": None, "why": got.get("why")}
+        if button in ("draft", "rule"):
+            return self._ask(c, saved, press, {"pressed": STD[button][0], "do": "Write the reply as a draft." if button == "draft" else "Propose the rule. The owner's own Make a rule press asked for it."})
+        if button in ("remind", "wait"):
+            until = choice.get("until") or (_working_days(2) if button == "wait" else (dt.date.today() + dt.timedelta(days=1)).isoformat())
+            whose = None
+            if button == "wait":
+                whose = _s(choice.get("whose"), 200) or c.get("whose") or _name(next((m["who"] for m in reversed(msgs) if m["kind"] == "in"), "")) or c["sender"].removeprefix("You to ")
+            got = self.wait(card=card, until=until, whose=whose)
+            if not (got.get("waiting") or got.get("kept")):
+                return {"done": False, "why": got.get("why")}
+            with self._db.write() as con:
+                self._pressed(con, c, saved, press)
+            self._rule_vote(card, saved, press)
+            return {"done": True, "undo": None, "until": got.get("until"), "whose": got.get("whose")}
+        if button == "unsub":
+            return self._unsubscribe(c, saved, press, msgs)
+        return self._hide(c, saved, press, msgs, choice)
+
+    def _part_button(self, card, sub, button, press, choice):
+        """A standard button on a sub-card: it is about that one only."""
+        with self._db.read() as con:
+            c = self._get(con, card)
+            s = self._part(c, sub) if c else None
+        if s is None or c["status"] == "closed":
+            return {"done": False, "why": "This card is closed." if c and s else NO_PART}
+        saved = next((b for b in s["buttons"] if b.get("name") == button), None)
+        if saved is None:
+            return {"done": False, "why": "The card has changed since, and that button is not on it any more. Look again."}
+        if button == "got":
+            with self._db.write() as con:
+                self._pressed(con, c, saved, press, sub=sub)
+            got = self.sub_close(card=card, sub_card=sub, reason="Got it", evidence="your press", press=press or {"id": None})
+            return {"done": bool(got["closed"]), "undo": None, "why": got.get("why")}
+        if button in ("remind", "wait"):
+            until = choice.get("until") or (_working_days(2) if button == "wait" else (dt.date.today() + dt.timedelta(days=1)).isoformat())
+            whose = (_s(choice.get("whose"), 200) or s.get("whose") or c["sender"].removeprefix("You to ")) if button == "wait" else None
+            got = self.wait(card=card, sub_card=sub, until=until, whose=whose)
+            if not got.get("waiting"):
+                return {"done": False, "why": got.get("why")}
+            with self._db.write() as con:
+                self._pressed(con, c, saved, press, sub=sub)
+            return {"done": True, "undo": None, "until": until, "whose": whose}
+        if button == "draft":
+            return self._ask(c, saved, press, {"pressed": "Draft a reply", "do": "Write the reply as a draft."}, sub=sub)
+        if button == "outlook":
+            link = (c.get("invite") or {}).get("link")
+            line(self.desk, "web.refresh", lambda: self.desk.web.refresh(change={"open_link": link, "card": str(card)}))
+            return {"done": True, "undo": None, "link": link}
+        if button in ANSWERED:
+            return self._answer_invite(c, s, saved, press)
+        return self._calendar(c, s, saved, press, choice)
+
+    def _answer_invite(self, c, s, saved, press):
+        """Accept, Maybe, Decline: the answer is a draft, and your Send sends it."""
+        inv = c.get("invite") or {}
+        self._drop_drafts(c["id"], s["sub_card"], "invite_answer")
+        got = self.desk.gate.draft(draft={"kind": "invite_answer", "mailbox": inv.get("mailbox"), "answer": saved["name"], "card": str(c["id"]), "sub_card": s["sub_card"],
+                                          "then": "close", "answers": {k: inv.get(k) for k in ("mailbox", "message_id", "date")}, "source": "card"}) or {}
+        if not got.get("drafted"):
+            return {"done": False, "why": got.get("why") or "The answer could not be written."}
+        with self._db.write() as con:
+            c = self._get(con, c["id"])
+            self._pressed(con, c, saved, press, sub=s["sub_card"])
+            self._reply(con, c, "Here is the answer. Nothing goes until you press Send. Editing changes its words only, not the answer itself.",
+                        [(got["drafted"], s["sub_card"], "invite_answer")], s["sub_card"])
+            self._put(con, c)
+        self._show(c["id"])
+        return {"drafted": got["drafted"]}
+
+    def _calendar(self, c, s, saved, press, choice):
+        """Add to calendar and the like: the form, then your confirm saves it through the gate; Move and Take off act on the event saved from here."""
+        what, name, card, sub = s or c, saved["name"], str(c["id"]), s["sub_card"] if s else None
+        inv = c.get("invite") if s and s["name"] == "Calendar" else None
+        with self._db.read() as con:
+            ev = dict((s or {}).get("event") or ({} if s else c.get("event") or self._content(con, c).get("event")) or {})
+        fields = {"title": ev.get("title") or c["title"], "start": ev.get("start"), "end": ev.get("end"), "all_day": bool(ev.get("all_day")), "place": ev.get("place") or "",
+                  "repeat": ev.get("repeat")}
+
+        def act(kind, item, **more):
+            return self.desk.gate.act(action={"type": kind, "items": [item], "card": card, **more},
+                                      authority={"by": "press", "press": {"id": (press or {}).get("id"), "type": kind, "items": [item]}, "card": card}) or {}
+        if name in ("move_cal", "off_cal"):
+            if not what.get("event_id"):
+                return {"done": False, "why": "The assistant has not saved this event."}
+            more = {"calendar": what["calendar"], "event_id": what["event_id"], "base": what["base"], **({"occurrence": inv["occurrence"]} if inv and inv["occurrence"] else {})}
+            if name == "move_cal":
+                got = act("event_change", what["event_id"], event={"title": fields["title"], "start": fields["start"], "end": fields["end"], "all_day": fields["all_day"],
+                                                                   "location": fields["place"]}, **more)
+            else:
+                got = act("event_remove", what["event_id"], **more)
+            why = got.get("why") or "It did not work."
+            return self._on_calendar(c, s, saved, press, got, "Moved to the new time" if name == "move_cal" else "Taken off your calendar", name == "move_cal") \
+                if got.get("done") else {"done": False, "why": why}
+        cals = [k for k in (line(self.desk, "cal.calendars", lambda: self.desk.cal.calendars()) or {}).get("calendars") or [] if k.get("writable")]
+        mine = line(self.desk, "settings.get", lambda: self.desk.settings.get("new_event_calendar"))
+        seq = inv["sequence"] if inv else 0
+        form = {"form": {"event": {**fields, "sequence": seq}, "calendars": cals, "calendar": mine if any(k["id"] == mine for k in cals) else None,
+                         "repeat_words": inv["repeat_words"] if inv else None, "only_this_date": bool(inv and inv["method"] == "LINK") or bool(not inv and fields["repeat"])}}
+        new = choice.get("event") if isinstance(choice.get("event"), dict) else None
+        if new is None:
+            return form
+        if new.get("sequence", seq) != seq:
+            return {"done": False, "why": "The invite changed meanwhile. Press the button again for the new one.", **form}
+        if not any(k["id"] == choice.get("calendar") for k in cals):
+            return {"done": False, "why": "Pick a calendar you can write to."}
+        same = inv and inv["ics"] and all((new.get(k) or None) == (fields[k] or None) for k in ("title", "start", "end", "all_day", "place"))
+        if inv and inv["repeat_words"] and not same:
+            return {"done": False, "why": "A repeating invite is saved as it came. Save it unchanged, then change it on your calendar."}
+        with self._db.write() as con:                                 # its id is kept before the save, so a repeat after a stop never makes a second event
+            now = self._get(con, c["id"])
+            keep = self._part(now, sub) if sub else now
+            eid = inv["uid"] if same else keep.get("new_id") or str(uuid.uuid4())
+            if not same:
+                keep["new_id"] = eid
+            self._put(con, now)
+        got = act("event_add", eid, calendar=choice["calendar"], event={"id": eid, "title": _s(new.get("title"), 300), "start": new.get("start"), "end": new.get("end"),
+                                                                        "all_day": bool(new.get("all_day")), "location": _s(new.get("place"))}, **({"ics": inv["ics"]} if same else {}))
+        if not got.get("done"):
+            return {"done": False, "why": got.get("why") or got.get("ask") or "It was not saved."}
+        got.setdefault("event_id", eid)
+        cal = next(k for k in cals if k["id"] == choice["calendar"])
+        day = _day(dt.datetime.fromtimestamp(new["start"] / 1000).isoformat()) if isinstance(new.get("start"), (int, float)) else ""
+        return self._on_calendar(c, s, saved, press, got, f"On your {cal.get('name') or cal['id']} calendar" + (f", {day}" if day else ""), True, cal["id"])
+
+    def _on_calendar(self, c, s, saved, press, got, said, there, calendar=None):
+        sub = s["sub_card"] if s else None
+        with self._db.write() as con:
+            now = self._get(con, c["id"])
+            keep = self._part(now, sub) if sub else now
+            keep.update(saved=there, event_id=got.get("event_id") or keep.get("event_id"), base=got.get("base"), new_id=None, **({"calendar": calendar} if calendar else {}))
+            self._put(con, now)
+            self._pressed(con, now, saved, press, sub=sub)
+            self._add(con, c["id"], "calendar", "card", got.get("line") or said, undo=got.get("undo"), sub=sub)
+        if s:
+            self.sub_close(card=c["id"], sub_card=sub, reason=said, evidence="your press", press=press or {"id": None})
+        else:
+            self._rule_vote(c["id"], saved, press)
+            self.close(card=c["id"], reason=said, evidence="your press", press=press or {"id": None})
+        return {"done": True, "undo": got.get("undo")}
+
+    @staticmethod
+    def _hide_by(msgs):
+        """The card's last received message and the sender Hide these hides by (an address, or a number for a text): (message, sender) or (None, "")."""
+        m = next((x for x in reversed(msgs) if x["kind"] == "in"), None)
+        if m is None:
+            return None, ""
+        return m, email.utils.parseaddr(str(m["who"]))[1] if m["channel"] == "email" else str(m["who"])
+
+    def _hide(self, c, saved, press, msgs, choice):
+        m, sender = self._hide_by(msgs)
+        if m is None:
+            return {"done": False, "why": "There is no received message on this card to hide by."}
+        by = choice.get("by")
+        if by == "kind":
+            return self._hide_kind(c, saved, press, m, sender, choice)
+        if by not in ("address", "subject"):
+            kind = ""
+            if m["channel"] == "email" and saved.get("name") == "hide":       # This kind is only under Hide these, and only for email
+                with self._db.read() as con:
+                    kind = _s(self._content(con, c).get("kind_of_mail"), 60)
+            return {"choose": {"words": _subject(m["subject"]), "sender": sender, "kind": kind}}
+        if not self._has("sort"):
+            return {"done": False, "why": "The hide list is not built yet."}
+        got = self.desk.sort.add_hide(sender=sender, by=by, words=choice.get("words") if by == "subject" else None, why=saved["name"], message=m["message"],
+                                      card=str(c["id"]), by_press=True) or {}
+        if got.get("saved") in (None, False):
+            return {"done": False, "why": got.get("why") or "It was not saved."}
+        with self._db.write() as con:
+            self._pressed(con, c, saved, press, "Email address" if by == "address" else "Subject")
+        self._rule_vote(c["id"], saved, press)
+        self.close(card=c["id"], reason=saved["face"], evidence="your press", press=press or {"id": None})
+        return {"done": True, "undo": got["saved"], "sender": sender, "words": got.get("words")}
+
+    def _hide_kind(self, c, saved, press, m, sender, choice):
+        """Hide these, This kind (note 27): his Save proposes a rule, no wider than this sender, marked kind_press; once it is received the card closes as
+        Hide these closes it. Anything the rule needs from him comes on a new card at the top."""
+        if saved.get("name") != "hide":
+            return {"done": False, "why": "This kind is only under Hide these."}
+        if m["channel"] != "email":
+            return {"done": False, "why": "A text has no kind to hide by. Use the sender."}
+        kind = _s(choice.get("words"), 60).strip()
+        if not kind:
+            return {"done": False, "why": "Say what kind of mail it is."}
+        if not self._has("rules"):
+            return {"done": False, "why": "Rules are not built yet."}
+        got = self.desk.rules.propose(text={"when": f"mail from {sender} is {kind}", "do": "hide it", "because": "you pressed Hide these, This kind",
+                                            "unless": "", "does": {"type": "hide"}},
+                                      categories={"channel": "email", "senders": [sender]}, card=str(c["id"]), kind_press=True) or {}
+        if not got.get("received"):
+            return {"done": False, "why": got.get("why") or "It was not saved."}
+        with self._db.write() as con:
+            self._pressed(con, c, saved, press, "This kind")
+        self.close(card=c["id"], reason=saved["face"], evidence="your press", press=press or {"id": None})
+        return {"done": True, "rule": got["rule"]}
+
+    def _unsubscribe(self, c, saved, press, msgs):
+        m = next((x for x in reversed(msgs) if x["unsub"]), None)
+        rows = self.desk.store.get(ids=[m["message"]]) if m else None
+        if not rows:
+            return {"done": False, "why": "The message has no unsubscribe line."}
+        if not (press or {}).get("id"):
+            return {"done": False, "why": "It needs your press."}
+        item = {"mailbox": rows[0]["mailbox"], "message_id": rows[0]["message_id"]}
+        with self._db.write() as con:
+            self._pressed(con, c, saved, press)
+        got = self.desk.gate.unsubscribe(message={**item, "list_unsubscribe": rows[0]["list_unsubscribe"], "list_unsubscribe_post": rows[0]["list_unsubscribe_post"],
+                                                  "card": str(c["id"])}, press={"id": press["id"], "type": "unsubscribe", "items": [item]}) or {}
+        if got.get("done") is not True:
+            why = got.get("why") or "It did not work."
+            with self._db.write() as con:
+                self._add(con, c["id"], "unsubscribe", "card", "Not unsubscribed: " + why + (f" {got['link']}" if got.get("link") else ""))
+            self._show(c["id"])
+            return {"done": False, "why": why, **({"link": got["link"]} if got.get("link") else {})}
+        self._rule_vote(c["id"], saved, press)
+        if not c.get("subs"):                                         # with sub-cards it does its work and leaves them
+            self.close(card=c["id"], reason="Unsubscribe", evidence="your press", press=press)
+        return {"done": True, "undo": None}
+
+    def _asked(self, con, c, sub):
+        """Your press or words: a closed or waiting sub-card opens; on the card itself it stays until you press Got it."""
+        if sub:
+            self._open_part(con, c, self._part(c, sub), "You pressed or typed there.")
+        elif c.get("subs"):
+            c["asked"] = True
+        self._settle(con, c)
+
+    def _ask(self, c, saved, press, message, yes=None, sub=None):
+        """A press that its helper does: the card shows it is working."""
+        with self._db.write() as con:
+            for t in con.execute("SELECT * FROM cards_turns WHERE card=? AND kind='button' AND quiet=0", (c["id"],)).fetchall():
+                d = json.loads(t["data"])
+                if d.get("button") == saved["button"] and d.get("sub") == sub:
+                    return {"queued": t["job"] if t["job"] is not None else f"turn {t['id']}"}                  # being worked on already
+            c = self._get(con, c["id"])
+            if c["status"] == "closed":
+                return {"ok": False, "why": "This card is closed."}
+            self._pressed(con, c, saved, press, sub=sub)
+            self._asked(con, c, sub)
+            turn = self._turn(con, c["id"], "button", yours=True, button=saved["button"], hear=bool(saved.get("hear_back")), yes=yes, message=message, sub=sub)
+        self._show(c["id"], "working")
+        self._rule_vote(c["id"], saved, press)
+        return self._queued(turn)
+
+    def press(self, card, button=None, press=None, sub_card=None, done=None, turn=None):
+        """You pressed one of the card's own buttons.  Takes: card, button (its id), press. Internal: done, turn (the runner's answer).
+        Gives: {"queued": job} or {"ok": False, "why"}; for a button of the desk's own question cards, what it did."""
+        if done is not None:
+            return self._answered(card, done, turn)
+        if str(button or "").startswith("allow-"):
+            return self._allow(card, str(button)[len("allow-"):], press)
+        sub = None if sub_card is None else str(sub_card)
+        with self._db.read() as con:
+            c = self._get(con, card)
+            saved = next((b for b in self._buttons(con, c, sub) if b["button"] == str(button) and b["kind"] == "own"), None) if c else None
+        if c is None or c["status"] == "closed":
+            return {"ok": False, "why": "This card is closed." if c else "There is no such card."}
+        if saved is None:
+            return {"ok": False, "why": "The card has changed since, and that button is not on it any more. Look again."}
+        if saved.get("does"):
+            return self._does(c, saved, press)
+        if saved["yes"] and not (press or {}).get("id"):
+            return {"ok": False, "why": "It needs your press."}
+        # the one-use yes: from the button saved on the card and the server's own press id, never from the request
+        yes = {"id": press["id"], "type": saved["yes"]["type"], "items": saved["yes"]["items"]} if saved["yes"] else None
+        return self._ask(c, saved, press, {"pressed": saved["face"], "it_says": saved["hover"], "hears_back": saved["hear_back"]}, yes, sub)
+
+    def _allow(self, card, n, press):
+        """His Allow on an action his Claude app's tool waits for (note 49): only on an open card, only for an action the gate lists as waiting
+        there; writes his press and hands it to the runner. The card is never closed by it."""
+        if not (press or {}).get("id"):
+            return {"ok": False, "why": "It needs your press."}
+        with self._db.read() as con:
+            c = self._get(con, card)
+        if c is None or c["status"] == "closed":
+            return {"ok": False, "why": "This card is closed." if c else "There is no such card."}
+        if not any(str(a["id"]) == n and a["state"] == "waiting" for a in self._app_actions(c["id"])):
+            return {"ok": False, "why": "That action is not waiting for your Allow any more. Look again."}
+        if not self._has("runner"):
+            return {"ok": False, "why": "Allow is not built yet."}
+        with self._db.write() as con:
+            self._add(con, c["id"], "button", "you", "Allow", press=press.get("id"))
+        return self.desk.runner.apprun(action=int(n), press=press)
+
+    def _app_actions(self, card=None):
+        """The gate's waiting and allowed actions of a card (or every one): the only gate call made inside a cards write."""
+        if not self._has("gate"):
+            return []
+        try:
+            got = self.desk.gate.app_waiting(card=None if card is None else str(card))
+        except Exception:  # noqa: BLE001 - not built: no Allow shows
+            return []
+        return [a for a in (got or {}).get("actions") or [] if isinstance(a, dict)]
+
+    def _does(self, c, saved, press):
+        """A button the program made: it calls the one function saved with it, from this list."""
+        d, a = self.desk, dict(saved["does"].get("args") or {})
+        if saved["does"].get("call") == "rules.confirm":
+            a["card"] = str(c["id"])
+        calls = {"rules.confirm": lambda: d.rules.confirm(**a), "rules.check": lambda: d.rules.check(**a), "rules.set_level": lambda: d.rules.set_level(**a),
+                 "rules.wrong": lambda: d.rules.wrong(**a), "main.reserved": lambda: d.main.reserved(allow=True, press=press, **a),
+                 "changes.apply": lambda: d.changes.apply(**a), "changes.undo": lambda: d.changes.undo(**a), "setup.style": lambda: d.setup.style(**a),
+                 "setup.retest": lambda: d.setup.retest(press=press, **a),"setup.update": lambda: d.setup.update(**a), "settings.set": lambda: d.settings.set(**a),
+                 "gate.undo": lambda: d.gate.undo(**a), "runner.app_signin": lambda: d.runner.app_signin()}
+        call = str(saved["does"].get("call"))
+        if call not in calls or not self._has(call.split(".")[0]):
+            return {"ok": False, "why": f"{saved['face']} is not built yet."}
+        try:
+            got = calls[call]()
+        except Exception as e:  # noqa: BLE001 - the card stays, with its button
+            return {"ok": False, "why": str(e) or type(e).__name__}
+        got = got if isinstance(got, dict) else {}
+        bad = got.get("ok") is False or got.get("not_built") or any(got.get(k) is False for k in ("saved", "allowed", "undone"))
+        with self._db.write() as con:
+            now = self._get(con, c["id"])
+            if now["status"] != "closed":
+                self._pressed(con, now, saved, press)
+                if bad:
+                    self._add(con, c["id"], "button", "card", got.get("why") or "That did not work.")
+                elif call == "rules.confirm":
+                    now["questions"] = [q for q in now["questions"] if str(q["rule"]) != str(a.get("rule"))]
+                    self._put(con, now)
+        if bad:
+            return {"ok": False, "why": got.get("why") or "That did not work."}
+        if call == "rules.confirm":
+            self._close_asking(a.get("rule"))
+        if c.get("note") and call != "changes.apply":                 # the question is answered, so its own card is done; a change's card is closed by changes
+            self.close(card=c["id"], reason="answered", evidence=f"your press on {saved['face']}")
+        self._show(c["id"])
+        return {"ok": True, "done": True, "undo": None}
+
+    def say(self, card, words=None, sub_card=None, from_main=False, done=None, turn=None):
+        """You typed on the card.  Takes: card, words. Internal: from_main (the main session's question), done, turn.
+        Gives: {"queued": job} or {"ok": False, "why"}; the reply goes in the card's log."""
+        if done is not None:
+            return self._answered(card, done, turn)
+        sub, words = None if sub_card is None else str(sub_card), _s(words, 50_000)
+        if not words:
+            return {"ok": False, "why": "There are no words."}
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c is None or c["status"] == "closed":
+                return {"ok": False, "why": "This card is closed." if c else "There is no such card."}
+            if sub and not self._part(c, sub):
+                return {"ok": False, "why": NO_PART}
+            self._add(con, c["id"], "words", "main" if from_main else "you", words, sub=sub)
+            if not from_main:
+                self._asked(con, c, sub)
+            turn = self._turn(con, c["id"], "main_question" if from_main else "words", yours=not from_main, message=words, sub=sub)
+        self._show(card, "working")
+        return self._queued(turn)
+
+    def _answered(self, card, done, turn):
+        """What came of a press or of typed words, once."""
+        drafts = self._drafts_of(card)
+        on = line(self.desk, "settings.get", lambda: self.desk.settings.get("report_back"), default=False) is True
+        with self._db.write() as con:
+            t, c = self._took(con, turn, done), self._get(con, card)
+            if t is None or c is None:
+                return {"ok": True}
+            words = _s(done.get("words"), 50_000) if done.get("ok") else ""
+            if c["status"] != "closed":
+                sub = t["data"].get("sub")
+                self._reply(con, c, words if t["kind"] != "button" or on or t["data"].get("hear") else "", drafts, sub)
+                if not done.get("ok"):
+                    self._add(con, c["id"], "failed", "card", "That was not done: " + _s(done.get("why") or "its helper failed"), sub=sub)
+                self._put(con, c)
+        if t["kind"] == "main_question":
+            line(self.desk, "main.card_replied", lambda: self.desk.main.card_replied(card=str(card), answer=words or "No answer: " + _s(done.get("why"))))
+        self._show(card, "reply")
+        return {"ok": bool(done.get("ok")), "words": words}
+
+    # -------------------------------------------------------------------------------------------------------- close
+    def close(self, card, reason, evidence, press=None):
+        """Closes only with a reason and evidence, then its session is deleted. A helper never closes a card with something you have not been shown.
+        Takes: card, reason, evidence. Internal: press (your press closed it, which also drops the drafts waiting on it).
+        Gives: {"closed": True} or {"closed": False, "why"}."""
+        if not str(reason or "").strip() or not str(evidence or "").strip():
+            return {"closed": False, "why": "a card closes only with a reason and evidence"}
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c is None:
+                return {"closed": False, "why": "no such card"}
+            if c["status"] == "closed":
+                return {"closed": True}
+            if c.get("subs") and not (reason == "hidden" or reason in (STD["hide"][0], STD["spam"][0]) and press is not None) and (
+                    any(s["state"] != "closed" for s in c["subs"]) or c.get("asked") or c.get("news")):
+                return {"closed": False, "why": "a card with parts closes when all of them are closed and nothing on the card itself waits for Got it"}
+            for s in c.get("subs") or []:
+                if s["state"] != "closed":
+                    s.update(state="closed", line=str(reason), until=None, whose=None)
+            msgs = self._msgs(con, c["id"])
+            unseen = self._unseen(msgs, c)
+            helper = press is None and reason not in PROGRAM and not c.get("note")
+            if helper and (not c["listed"] or not (c.get("shown") or c.get("program")) or unseen):
+                return {"closed": False, "why": "the owner has not been shown all of it; with nothing to do it is For you to know, with Got it"}
+            handled = [m["message"] for m in msgs if m["kind"] == "desk" or m["message"] in c["covers"] or helper]
+            back = [m["message"] for m in msgs if m["message"] not in handled]
+            con.executemany("DELETE FROM cards_msgs WHERE card=? AND message=?", [(c["id"], i) for i in back])
+            con.execute("DELETE FROM cards_turns WHERE card=? AND kind<>'after_close'", (c["id"],))
+            con.execute("UPDATE cards_versions SET state='dropped' WHERE card=? AND state='received'", (c["id"],))
+            ask = [] if c.get("note") else c["questions"]
+            turn = self._turn(con, c["id"], "after_close", handled=handled, back=back, drop=press is not None, questions=ask,
+                              held=c.get("note") == "junk" and press is not None,
+                              drop_check=c.get("rule") if press is not None and str(c["note_key"]).startswith("rule-check-") else None)
+            c.update(status="closed", until=None, whose=None, hold=None, due=False, questions=[], closed={"reason": str(reason), "evidence": str(evidence), "time": _iso()})
+            self._put(con, c)
+            self._add(con, c["id"], "closed", None, f"{reason}. {evidence}", handed_back=back)
+        self._show(card, "list")
+        self._send(turn)
+        if self._has("gate"):                                         # its Allow actions go to cards of their own (decision 56), outside the write
+            line(self.desk, "gate.app_move", lambda: self.desk.gate.app_move(card=str(c["id"])))
+        return {"closed": True}
+
+    def sub_open(self, card=None, sub_card=None, draft=None, **more):
+        """Opens a waiting or closed sub-card again. From the gate: draft=True (a draft that names no sub-card: the one its turn is about, or a new one;
+        None on a card with no sub-cards); sub_card "Calendar" (an event was taken back).  Gives: {"sub_card": id} or {"sub_card": None, "why"}."""
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c is None or not c.get("subs"):
+                return {"sub_card": None, "why": "this card has no parts"}
+            if draft:
+                about = [json.loads(t["data"]).get("sub") for t in con.execute("SELECT data FROM cards_turns WHERE card=? AND quiet=0 ORDER BY id", (c["id"],))]
+                s = next((self._part(c, i) for i in about if i), None) or self._new_part(con, c, "Draft", "A draft waits for your Send.")
+            else:
+                s = self._part(c, sub_card) or (self._named(c, "Calendar") if sub_card == "Calendar" else None)
+                if s is None:
+                    return {"sub_card": None, "why": NO_PART}
+            if sub_card == "Calendar" and s["event_id"]:              # the event was added and is taken back, or was taken off and is back
+                s["saved"] = not s["saved"]
+                s["buttons"] = self._part_std("off_cal", "got") if s["saved"] else self._part_std("cal", "remind", "got")
+                s["question"] = "It is on your calendar." if s["saved"] else "It is not on your calendar."
+                if not s["saved"]:
+                    s["event_id"] = None
+            self._open_part(con, c, s, "Opened again.")
+            if c["status"] == "closed":
+                if con.execute("SELECT 1 FROM cards WHERE status<>'closed' AND thread=? AND channel=?", (c["thread"], c["channel"])).fetchone():
+                    return {"sub_card": None, "why": "its conversation has a newer card"}
+                c["status"] = "open"
+            self._settle(con, c)
+        self._show(card)
+        return {"sub_card": s["sub_card"]}
+
+    def sub_close(self, card=None, sub_card=None, reason=None, evidence=None, answer=None, press=None):
+        """Closes one sub-card, with its reason and evidence; when the last one closes, so does the card, unless something on the card itself waits for
+        Got it.  Takes: card, sub_card, reason, evidence, answer (accept, maybe or decline, once sent). Internal: press (yours: drops the draft on it).
+        Gives: {"closed": True, "card_status"} or {"closed": False, "why"}."""
+        if not str(reason or "").strip() or not str(evidence or "").strip():
+            return {"closed": False, "why": "a part closes only with a reason and evidence"}
+        with self._db.write() as con:
+            c = self._get(con, card)
+            s = self._part(c, sub_card) if c else None
+            if s is None:
+                return {"closed": False, "why": NO_PART}
+            if press is None and not answer and reason != "sent" and (not c["listed"] or self._unseen(self._msgs(con, c["id"]), c)):
+                return {"closed": False, "why": "the owner has not been shown all of it"}
+            said = f"{ANSWERED[answer]}, sent" if answer in ANSWERED else "Sent" if reason == "sent" else _s(reason, 300)
+            s.update(state="closed", line=said + ("" if said.startswith("On your") else f", {_day(dt.date.today().isoformat())}"), until=None, whose=None, answer=answer or s["answer"])
+            self._add(con, c["id"], "part closed", None, f"{reason}. {evidence}", sub=s["sub_card"])
+            cal = self._named(c, "Calendar") if answer == "decline" else None
+            if cal and cal["saved"]:
+                self._open_part(con, c, cal, "You declined.")
+                cal.update(question="You declined, but it is on your calendar.", buttons=self._part_std("off_cal", "got"))
+            elif cal and cal["state"] != "closed":
+                cal.update(state="closed", line="You declined", until=None, whose=None)
+            last, status = self._settle(con, c), c["status"]
+        if press is not None:
+            self._drop_drafts(card, s["sub_card"])
+        if last:
+            got = self.close(card=card, reason=str(reason) if press is None else "Every part is closed", evidence=evidence, press=press)
+            status = "closed" if got["closed"] else "open"
+        self._show(card)
+        return {"closed": True, "card_status": status}
+
+    # --------------------------------------------------------------------------------------------------------- wait
+    def wait(self, card, sub_card=None, until=None, whose=None):
+        """Parks a card until a date, or until someone's reply (then always with a date too: 2 working days unless told otherwise).
+        Takes: card, until (a day or a time), whose.  Gives: {"waiting": True, "until", "whose"}; {"waiting": False, "why"}, with "kept": True when the
+        date is kept but the card stays on the list until a message you have not seen is shown."""
+        whose = _s(whose, 200) or None
+        until = str(until).strip() if until else _working_days(2) if whose else ""
+        when = _when(until)
+        if when is None or (when.date() if len(until) <= 10 else when) <= (dt.date.today() if len(until) <= 10 else dt.datetime.now()):
+            return {"waiting": False, "why": "a wait needs a day to come, or someone whose reply it waits for"}
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c is None or c["status"] == "closed":
+                return {"waiting": False, "why": "this card is closed" if c else "no such card"}
+            unseen = self._unseen(self._msgs(con, c["id"]), c)
+            if whose and any(self._is_from(m["who"], whose) for m in unseen):
+                return {"waiting": False, "why": f"{whose} has answered already; the card will show it"}
+            said = (f"Waiting for {whose} until " if whose else "Back ") + _day(until)
+            s = self._part(c, sub_card) if sub_card is not None else None
+            if (s is None) != (not c.get("subs")):
+                return {"waiting": False, "why": "each part of this card waits by itself; name one" if c.get("subs") else NO_PART}
+            if s:
+                s.update(state="waiting", until=until, whose=whose, line=said)
+                self._add(con, c["id"], "wait", None, said, until=until, whose=whose, sub=s["sub_card"])
+                self._settle(con, c)
+        if s:
+            self._show(card)
+            return {"waiting": True, "until": until, "whose": whose}
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if unseen:
+                c["hold"] = {"until": until, "whose": whose}
+            else:
+                c.update(status="waiting", until=until, whose=whose, due=False, hold=None)
+            self._put(con, c)
+            self._add(con, c["id"], "wait", None, said, until=until, whose=whose)
+        self._show(card, "list")
+        if unseen:
+            return {"waiting": False, "kept": True, "until": until, "whose": whose, "why": "a new message is on it; it waits once you have been shown that"}
+        return {"waiting": True, "until": until, "whose": whose}
+
+    def wake(self):
+        """Brings back the cards that are due; also asks again for what a stop or a fault left unasked.  Takes: nothing.  Gives: {"woken": [card ids]}."""
+        woken, turns, now = [], [], dt.datetime.now()
+        with self._db.write() as con:
+            for r in con.execute("SELECT id FROM cards WHERE status<>'closed' AND json_array_length(data,'$.subs')>0").fetchall():
+                c = self._get(con, r["id"])
+                due = [s for s in c["subs"] if s["state"] == "waiting" and (_when(s["until"]) or now) <= now]
+                for s in due:
+                    said = f"You waited for {s['whose']}, and no answer has come." if s["whose"] else "Its day has come."
+                    self._open_part(con, c, s, said)
+                    turns.append(self._turn(con, c["id"], "due", message=f"{s['name']}: {said}", sub=s["sub_card"]))
+                if due:
+                    c["due"] = True
+                    self._settle(con, c)
+                    woken.append(str(c["id"]))
+            for r in con.execute("SELECT id, until FROM cards WHERE status='waiting' AND until IS NOT NULL AND coalesce(json_array_length(data,'$.subs'),0)=0").fetchall():
+                when = _when(r["until"])
+                if when is None or when > now:
+                    continue
+                c = self._get(con, r["id"])
+                said = f"You waited for {c['whose']}, and no answer has come." if c.get("whose") else "Its day has come."
+                c.update(status="open", until=None, whose=None, due=True)
+                self._put(con, c)
+                self._add(con, c["id"], "due", None, said)
+                if not c.get("note"):
+                    turns.append(self._turn(con, c["id"], "due", message=said))
+                woken.append(str(c["id"]))
+            turns += [r["id"] for r in con.execute("SELECT id FROM cards_turns WHERE job IS NULL ORDER BY id") if r["id"] not in turns]
+            con.execute("DELETE FROM cards_done WHERE job < (SELECT MAX(job) FROM cards_done) - 5000")
+        for card in woken:
+            self._show(card, "list")
+            line(self.desk, "notify.consider", lambda: self.desk.notify.consider(card=self._shape_of(card)))              # noqa: B023 - called at once
+        for t in turns:
+            self._send(t)
+        return {"woken": woken}
+
+    # ------------------------------------------------------------------------------------------------------- reopen
+    def reopen(self, card, words=None, only_if_closed=False):
+        """A closed card opened again: a new helper reads the record. When its thread has an open or waiting card, that one opens instead.
+        Takes: card, words (what you typed). Internal: only_if_closed.  Gives: {"card": id, "reopened": bool}."""
+        with self._db.read() as con:
+            left = [r["id"] for r in con.execute("SELECT id FROM cards_turns WHERE card=? AND kind='after_close'", (int(str(card)),))]
+        for t in left:
+            self._send(t)                                             # the close is finished first
+        turn, words = None, _s(words, 50_000)
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c is None:
+                return {"card": None, "reopened": False, "ok": False, "why": "There is no such card."}
+            if c["status"] != "closed":
+                other = c["id"]
+                if only_if_closed:
+                    return {"card": str(c["id"]), "reopened": False}
+            else:
+                r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND ((thread=? AND channel=?) OR note_key=?)", (c["thread"], c["channel"], c["note_key"])).fetchone()
+                other = r["id"] if r else None
+                if r:
+                    self._add(con, r["id"], "linked", None, f"You opened card {c['id']} of this conversation.", old_card=str(c["id"]))
+            if other is None:
+                for t in con.execute("SELECT * FROM cards_turns WHERE card=? AND kind='after_close'", (c["id"],)).fetchall():
+                    con.execute("UPDATE cards_turns SET data=? WHERE id=?", (json.dumps({**json.loads(t["data"]), "reopened": True, "drop": False}), t["id"]))
+                c.update(status="open", listed=1, due=False)
+                self._put(con, c)
+                self._add(con, c["id"], "reopened")
+                if words:
+                    self._add(con, c["id"], "words", "you", words)
+                    turn = self._turn(con, c["id"], "words", yours=True, message=words)
+                elif not c.get("note"):
+                    turn = self._turn(con, c["id"], "reopen", yours=True, message="Carry on from the record.")
+        if other is not None:
+            if words:
+                self.say(card=other, words=words)
+            self._show(other, "open")
+            return {"card": str(other), "reopened": False}
+        self._show(card, "list")
+        if turn:
+            self._send(turn)
+        return {"card": str(card), "reopened": True}
+
+    # ------------------------------------------------------------------------------------------------ failed, retry
+    def failed(self, card, why):
+        """A card whose helper failed: it shows the messages themselves, says what failed and offers Try again; after the second time only its own chat.
+        Takes: card, why.  Gives: {"card": id, "try_again": bool}."""
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c is None or c["status"] == "closed":
+                return {"card": str(card), "try_again": False}
+            msgs = self._msgs(con, c["id"])
+            new = [m for m in msgs if m["message"] not in c["covers"] or not self._content(con, c)]
+            x = self._content(con, c) or {"tag": "", "tag_words": "Not written", "area": "", "title": c["title"], "what": [], "background": [], "could_not_confirm": [],
+                                          "buttons": self._std(*(["got", "remind"] if c.get("own_sent") else ["got", "hide", "spam", "remind"])), "timing": "", "alert": False, "event": None}
+            x = {**x, "background": list(x["background"]) + [{"date": m["date"], "words": f"{_name(m['who'])}: {m['subject'] or 'a message'}", "source": {
+                k: m[k] for k in ("mailbox", "message_id", "date", "channel")}} for m in new]}
+            c["fails"] = c.get("fails", 0) + 1
+            c.update(program=x, covers=[m["message"] for m in msgs], listed=1, failed={"why": _s(why, 1000) or "the helper failed", "try_again": c["fails"] < 2}, hold=None)
+            con.execute("UPDATE cards_turns SET quiet=1 WHERE card=? AND kind NOT IN ('check','after_close')", (c["id"],))          # not shown as working any more
+            self._put(con, c)
+            self._add(con, c["id"], "failed", None, _s(why, 1000))
+        self._show(card, "list")
+        return {"card": str(card), "try_again": c["failed"]["try_again"]}
+
+    def retry(self, card):
+        """Your Try again press on a failed card: its helper writes it again.  Takes: card.  Gives: {"queued": job} or {"ok": False, "why"}."""
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c is None or c["status"] == "closed" or not (c.get("failed") or {}).get("try_again"):
+                return {"ok": False, "why": "There is nothing to try again on this card."}
+            c["failed"]["try_again"] = False
+            self._put(con, c)
+            self._add(con, c["id"], "try again")
+            turn = self._turn(con, c["id"], "again", yours=True, messages=[m["message"] for m in self._msgs(con, c["id"])],
+                              message="What failed: " + c["failed"]["why"] + "\nAlso see to anything typed or pressed on this card that has no answer yet.")
+        self._show(card, "working")
+        return self._queued(turn)
+
+    # ---------------------------------------------------------------------------------------------- note, open_note
+    def note(self, card, line=None, sub_card=None, draft=None, message_id=None, undo=None, answer=None, rule=None):  # noqa: A002 - the callers' name
+        """Adds to a card's history.  Takes: card, line; draft, message_id (what was sent from it), undo (an action log id), answer (an invite's); rule: that
+        rule's question is taken off the card.  Gives: {"saved": True}."""
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c is None:
+                return {"saved": False, "why": "no such card"}
+            mid = _bare(message_id)
+            if mid and mid in c.get("sent", []):
+                return {"saved": True}                                # this send is noted already
+            if mid:
+                c["sent"] = c.get("sent", []) + [mid]
+            if rule is not None:
+                c["questions"] = [q for q in c["questions"] if str(q["rule"]) != str(rule)]
+            self._put(con, c)
+            if line:
+                self._add(con, c["id"], "note", "card", line, sub=str(sub_card) if sub_card else None, undo=undo, about_draft=draft, message_id=mid or None, answer=answer, rule=rule)
+        self._show(card)
+        if rule is not None:
+            self._close_asking(rule)
+        return {"saved": True}
+
+    def _close_asking(self, rule):
+        """A rule is answered: the question cards of their own that ask the same are closed."""
+        with self._db.read() as con:
+            ids = [r["id"] for r in con.execute("SELECT id FROM cards WHERE status<>'closed' AND note_key=?", (f"rule-{rule}",))]
+        for i in ids:
+            self.close(card=i, reason="answered", evidence="your answer on this rule")
+
+    def close_note(self, key, reason, evidence):
+        """Closes every open card whose note key equals key, or, when key ends with ':', begins with it (so "addon" never closes "addon-version"),
+        as the assistant's own close.  Takes: key, reason, evidence.  Gives: {"closed": how many}."""
+        key = str(key or "")
+        if not key:
+            return {"closed": 0}
+        with self._db.read() as con:
+            rows = con.execute("SELECT id, note_key FROM cards WHERE status<>'closed' AND note_key IS NOT NULL").fetchall()
+        ids = [r["id"] for r in rows if (r["note_key"].startswith(key) if key.endswith(":") else r["note_key"] == key)]
+        return {"closed": sum(1 for i in ids if self.close(card=i, reason=reason, evidence=evidence).get("closed"))}
+
+    def open_note(self, content):
+        """A card with no message behind it: what the caller gives is the card's matter, and its helper writes the card (note 52). Takes: content {kind
+        (problem, question, junk, summary, change, allow, app_send, addition), key (one card per key while it is open; the same key gives its helper a new
+        turn), title, text, draft, buttons [{face, hover, does {call, args}}] (offered actions), lines, ticks, rule, system (a problem with the system
+        itself)}.  Gives: {"card": id}."""
+        x = content or {}
+        kind, key = str(x.get("kind") or "question"), _s(x.get("key"), 300) or None
+        tag = NOTE_TAGS.get(kind, ("fyi", "For you to know"))
+        lines = [one if isinstance(one, dict) else {"line": one} for one in _list(x.get("lines"))]
+        offered = [{"face": _s(b.get("face"), 80), "hover": _s(b.get("hover"), 400), "does": b["does"]}
+                   for b in _list(x.get("buttons")) if isinstance(b, dict) and b.get("face") and isinstance(b.get("does"), dict)]
+        if x.get("rule") is not None and not offered and kind == "question":
+            offered = [{"face": f, "hover": h, "does": {"call": "rules.confirm", "args": {"rule": x["rule"], "answer": a}}} for f, h, a in (
+                ("Yes", "The rule is in use from now on.", "yes"), ("No", "The rule is not used. It stays in the Rule book as refused.", "no"))]
+        title = _s(x.get("title"), 300) or tag[1]
+        what = [w for w in _s(x.get("text"), 20_000).splitlines() if w.strip()] + [_s(one.get("line")) for one in lines]
+        # the matter the helper writes the card from (note 52); offered actions are the only press calls, each named by its number
+        matter = {"kind": kind, "key": key, "title": title, "text": _s(x.get("text"), 20_000), "lines": lines, "ticks": x.get("ticks"), "draft": x.get("draft"),
+                  "rule": x.get("rule"), "offered": [{"offered": k + 1, **b} for k, b in enumerate(offered)]}
+        # the program's own words: shown only on a card about the system itself, and only while no helper can run (decision 59)
+        words = {"tag": tag[0], "tag_words": tag[1], "area": "Assistant", "title": title, "what": what or [title], "background": [],
+                 "could_not_confirm": [], "buttons": self._own(offered) + self._std("got", "remind"), "timing": "", "alert": kind == "problem", "event": None}
+        extra = {"ticks": x.get("ticks"), "lines": lines, "rule": x.get("rule"), "addition": x.get("addition"), "matter": matter, "offered": offered, "words": words,
+                 "top": bool(x.get("top"))}
+        with self._db.write() as con:
+            r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND note_key=?", (key,)).fetchone() if key else None
+            if r:                                                     # an update from the program: one new turn with the new matter
+                c = self._get(con, r["id"])
+                c.update(**extra)
+                self._put(con, c)
+                turn = self._turn(con, c["id"], "new_message", message={"matter": matter, "note": "The program has new matter for this card."}, messages=[])
+            else:
+                data = {"about": None, "sender": "Your assistant", "date": _iso(), "title": title, "covers": [], "shown": 0, "fails": 0, "own_sent": False, "questions": [],
+                        "due": False, "note": kind, "program": None, **extra}
+                n = con.execute("INSERT INTO cards(status, note_key, listed, made, find, data) VALUES('open',?,?,?,?,?)",   # a problem is listed at once, Being written
+                                (key, int(kind == "problem"), _iso(), f"your assistant {title}".lower(), dbx.safe(json.dumps(data, default=str)))).lastrowid
+                c = self._get(con, n)
+                self._add(con, n, "made", None, title)
+                turn = self._turn(con, n, "write", message={"matter": matter}, messages=[])
+            if x.get("draft") is not None:
+                self._reply(con, c, "", [(x["draft"], None, None)])
+                self._put(con, c)
+        job = self._note_turn(turn)
+        if (job is None or self._held.pop(turn, None)) and kind == "problem" and (key in SYSTEM_KEYS or x.get("system") is True):
+            with self._db.write() as con:                             # no helper can run: the system's own problem shows in the program's words
+                c = self._get(con, c["id"])
+                if not c.get("shown"):
+                    c.update(program=words, listed=1)
+                    self._put(con, c)
+            if not r:
+                line(self.desk, "notify.consider", lambda: self.desk.notify.consider(card=self._shape_of(c["id"])))
+        self._show(c["id"], "list")
+        return {"card": str(c["id"])}
+
+    # ----------------------------------------------------------------------------------------------------- add_file
+    def add_file(self, card, source="email", mailbox=None, message_id=None, date=None, part=None, name=None, file=None):
+        """Puts a file from an email or a text in the card's own files, where its helper may read it; documents also as text.
+        Takes: card, source ("email": mailbox, message_id, date, part, name; "text": file, its id or name).
+        Gives: {"file": path, "text": path or None, "name"} or {"ok": False, "why"}."""
+        with self._db.read() as con:
+            c = self._get(con, card)
+        if c is None or c["status"] == "closed":
+            return {"ok": False, "why": "this card is closed" if c else "no such card"}
+        if source == "text":
+            got = None
+            for m in reversed(self.desk.store.get(channel="text", thread=c["thread"]) or []) if c["thread"] else []:
+                a = next((a for a in m["attachments"] if str(file) in (str(a["id"]), str(a["name"]))), None)
+                if a:
+                    got = self.desk.texts.file(text=m["id"], file=a["id"])
+                    break
+            if not (got or {}).get("ok"):
+                return {"ok": False, "why": (got or {}).get("why") or "that file is not in this card's texts"}
+            f = {"name": got["name"], "type": got.get("mime"), "base64": got["data_b64"]}
+        else:
+            f = self.desk.mailsvc.attachment(mailbox=mailbox, message_id=message_id, date=date, part=part, name=name) or {}
+            if not f.get("base64"):
+                return {"ok": False, "why": f.get("why") or "that file could not be read"}
+        data = base64.b64decode(f["base64"])
+        real = str(f.get("name") or name or "file")
+        safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", dbx.safe(real)).strip(" .")[-120:] or "file"
+        if re.match(r"(con|prn|aux|nul|com\d|lpt\d)(\.|$)", safe, re.I):
+            safe = "_" + safe
+        folder = os.path.join(self.desk.data_dir, "cards", str(c["id"]))
+        os.makedirs(folder, exist_ok=True)
+        stem, ext = os.path.splitext(safe)
+        path, k = os.path.join(folder, safe), 1
+        while os.path.exists(path):
+            with open(path, "rb") as fh:
+                if fh.read() == data:
+                    break
+            k += 1
+            path = os.path.join(folder, f"{stem} ({k}){ext}")
+        else:
+            with open(path, "wb") as fh:
+                fh.write(data)
+        from assistant.tools import _as_text                               # the one place documents are turned to text
+        words, text = _as_text({"name": real, "type": f.get("type"), "size": len(data), "base64": f["base64"]}).get("text"), None
+        if words:
+            text = path + ".txt"
+            with open(text, "w", encoding="utf-8", errors="replace") as fh:
+                fh.write(words)
+        with self._db.write() as con:
+            self._add(con, c["id"], "file", None, real, file=path)
+        return {"file": path, "text": text, "name": real}
+
+    # ------------------------------------------------------------------------------------------------------- record
+    def record(self, card=None, query=None, for_card=None, role=None, page=None):
+        """A card with its whole history, or a list of cards.  Takes: card; or query ({senders, domains, words, channel}, or plain words); or nothing: every
+        open and waiting card and the newest 100 closed ones (page {"before": card id}: the 100 before that one). for_card, role: who asks.
+        Gives: {"card", "history", "opened_days"}; {"cards": [card], "next"}."""
+        if card is None and query in (None, "", {}):
+            if role is None and page is None:
+                with self._db.write() as con:                         # you have the page open today, which the junk card counts
+                    for r in con.execute("SELECT id FROM cards WHERE status<>'closed' AND note_key='junk-offer'").fetchall():
+                        c, today = self._get(con, r["id"]), dt.date.today().isoformat()
+                        if today not in c.get("opened_days", []):
+                            c["opened_days"] = c.get("opened_days", []) + [today]
+                            self._put(con, c)
+            acts, book = self._app_actions(), self._book()            # each read once per call (notes 49, 31)
+            with self._db.read() as con:
+                before = int((page or {}).get("before") or 1 << 60)
+                closed = [r["id"] for r in con.execute("SELECT id FROM cards WHERE status='closed' AND listed=1 AND id<? ORDER BY id DESC LIMIT ?", (before, PAGE))]
+                ids = [] if page else [r["id"] for r in con.execute("SELECT id FROM cards WHERE status<>'closed' AND listed=1")]
+                cards = [self._record_shape(con, self._get(con, i), acts, book) for i in sorted(ids + ([] if role else closed), reverse=True)]
+            return {"cards": cards, "next": str(closed[-1]) if len(closed) == PAGE else None}
+        if card is None:
+            return {"cards": self._past(query)}
+        mine = role == "card" and str(for_card) == str(card)
+        with self._db.read() as con:
+            c = self._get(con, card)
+            if c is None:
+                return {"ok": False, "why": "There is no such card."}
+            msgs = self._msgs(con, c["id"])
+            hist = [{"time": r["time"], "kind": r["kind"], "who": r["who"], "words": r["words"], **json.loads(r["data"] or "{}")}
+                    for r in con.execute("SELECT * FROM cards_history WHERE card=? ORDER BY id", (c["id"],))]
+            vers = [{"version": r["n"], "state": r["state"], "time": r["time"], "card": json.loads(r["content"])}
+                    for r in con.execute("SELECT * FROM cards_versions WHERE card=? ORDER BY n DESC LIMIT 3", (c["id"],))]
+            shape = self._record_shape(con, c, self._app_actions(c["id"]), self._book())
+        if role is None and c.get("due"):                             # the page asks because you opened it
+            with self._db.write() as con:
+                c = self._get(con, card)
+                c["due"] = False
+                self._put(con, c)
+            shape["due"] = False
+        out = {"card": shape, "history": hist, "opened_days": c.get("opened_days", []), "old_card": c.get("old_card")}
+        if mine:
+            rows = self.desk.store.get(ids=[m["message"] for m in msgs]) if msgs else []
+            seen = bool(c["listed"] and (c.get("shown") or c.get("program"))) and not self._unseen(msgs, c)
+            out.update(messages=[self._mail(m) for m in rows or []], last_versions=vers,
+                       seen={"shown": seen, "not_shown": [] if seen else [s["sub_card"] for s in c.get("subs") or []]})
+        return out
+
+    def _past(self, query):
+        q = query if isinstance(query, dict) else {"words": query}
+        senders = [str(s).lower() for s in _list(q.get("senders") or q.get("sender"))]
+        senders += ["@" + str(d).lower().lstrip("@") for d in _list(q.get("domains") or q.get("domain"))]
+        words = " ".join(str(w) for w in _list(q.get("words"))).lower().split()
+        out = []
+        with self._db.read() as con:
+            for r in con.execute("SELECT id, channel, find FROM cards ORDER BY id DESC").fetchall():
+                if q.get("channel") and r["channel"] != q["channel"]:
+                    continue
+                who = " ".join(str(m["who"]).lower() for m in self._msgs(con, r["id"])) if senders or words else ""
+                if (senders and not any(s in who for s in senders)) or not all(w in f"{r['find']} {who}" for w in words):
+                    continue
+                out.append(self._shape(con, self._get(con, r["id"])))
+                if len(out) >= PAGE:
+                    break
+        return out
+
+    def _priority(self, msgs):
+        """Is an email or a text on this card from one of his priority people (the priority senders setting, an address
+        or a phone number kept by its last 10 digits)? Their cards come first in the list."""
+        try:
+            people = {str(a).lower() for a in self.desk.settings.get("priority_senders") or []}
+        except Exception:  # noqa: BLE001 - no settings: no priority
+            return False
+        numbers = {n for n in map(_number, people) if n}
+
+        def theirs(m):
+            if m.get("kind") != "in":
+                return False
+            if m.get("channel") == "text":
+                return _number(m.get("who")) in numbers
+            return m.get("channel") in (None, "email") and email.utils.parseaddr(str(m.get("who") or ""))[1].lower() in people
+        return bool(people) and any(theirs(m) for m in msgs)
+
+    def _book(self):
+        """The Rule book, read once per record call (note 31)."""
+        if not self._has("rules"):
+            return []
+        got = line(self.desk, "rules.find", lambda: self.desk.rules.find(book=True), default={}) or {}
+        return [r for r in got.get("rules") or [] if isinstance(r, dict)]
+
+    def _rule_asks(self, con, c, book):
+        """The rules this card proposed that still wait for his answer, each as the Rule book gives it, on a card not closed; never one whose own card
+        rule-<n> is open, whose check failed, or a kind_press rule (notes 27, 31)."""
+        if c["status"] == "closed":
+            return []
+        out = []
+        for r in book:
+            if r.get("state") != "proposed" or str(r.get("card")) != str(c["id"]) or r.get("kind_press") or (r.get("check") or {}).get("state") == "failed":
+                continue
+            if con.execute("SELECT 1 FROM cards WHERE status<>'closed' AND note_key=?", (f"rule-{r['rule']}",)).fetchone():
+                continue
+            out.append(r)
+        return out
+
+    def _record_shape(self, con, c, acts=(), book=()):
+        """The card shape as record gives it, the list and one card alike, reached only from record: the shape plus hide_from, hide_subject and hide_kind,
+        what each Hide these choice hides on this card (note 50), each empty with no received message; hide_kind always empty on a text card; top (an
+        open_note card that comes first, decision 55); and each action of his Claude app's tools on this card (acts, from gate.app_waiting): a waiting one as
+        a line in what with its Allow button, an allowed one as a line only (note 49)."""
+        m, sender = self._hide_by(self._msgs(con, c["id"]))
+        kind = _s(self._content(con, c).get("kind_of_mail"), 60) if m is not None and m["channel"] == "email" else ""
+        shape = {**self._shape(con, c), "hide_from": sender, "hide_subject": _subject(m["subject"]) if m is not None else "", "hide_kind": kind,
+                 "top": bool(c.get("top")), "rule_asks": self._rule_asks(con, c, book)}
+        for a in acts:
+            if str(a.get("card")) != str(c["id"]):
+                continue
+            if a.get("state") == "waiting":
+                shape["what"].append("An action waits for your Allow: " + str(a.get("text") or ""))
+                shape["buttons"].append({"button": f"allow-{a['id']}", "face": "Allow", "kind": "own", "hover": "Runs it once, exactly as shown."})
+            elif a.get("state") == "allowed":
+                shape["what"].append("Allowed; it runs now")
+        return shape
+
+    def _shape_of(self, card):
+        with self._db.read() as con:
+            return self._shape(con, self._get(con, card))
+
+    def _shape(self, con, c):
+        """The one shape for the page, the helper and the record (stage2.md section 1)."""
+        x = self._content(con, c)
+        logs = {}
+        for r in con.execute("SELECT * FROM cards_history WHERE card=? AND who IS NOT NULL ORDER BY id", (c["id"],)):
+            d = json.loads(r["data"] or "{}")
+            logs.setdefault(d.get("sub"), []).append({"who": r["who"], "words": r["words"], "time": r["time"], "draft": d.get("draft"), "undo": d.get("undo")})
+        parts = [{**{k: s.get(k) for k in ("sub_card", "name", "question", "state", "line", "until", "whose", "buttons", "draft", "answer", "event", "event_id")},
+                  "log": logs.get(s["sub_card"], [])} for s in c.get("subs") or []]
+        log = logs.get(None, [])
+        working = con.execute("SELECT 1 FROM cards_turns WHERE card=? AND quiet=0 AND kind IN ('button','words','again','reopen','main_question')", (c["id"],)).fetchone()
+        sender = c["sender"] if c.get("channel") in (None, "email") else x.get("sender") or c["sender"]
+        msgs = self._msgs(con, c["id"])
+        return {"priority": self._priority(msgs), "card": str(c["id"]), "status": c["status"], "tag": x.get("tag") or "", "tag_words": x.get("tag_words") or "", "area": x.get("area") or "", "sender": sender, "date": c["date"],
+                "title": x.get("title") or c["title"], "what": list(x.get("what") or []), "about": c.get("about"), "background": x.get("background") or [],
+                "could_not_confirm": x.get("could_not_confirm") or [], "buttons": self._buttons(con, c), "sub_cards": parts, "timing": x.get("timing") or "", "alert": bool(x.get("alert")),
+                "due": bool(c.get("due")), "failed": c.get("failed"), "working": bool(working), "until": c["until"], "whose": c.get("whose"), "event": x.get("event"),
+                "messages": [m["message"] for m in msgs], "covers": c["covers"], "log": log, "kind": c.get("note"), "ticks": c.get("ticks"), "lines": c.get("lines")}

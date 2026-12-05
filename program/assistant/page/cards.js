@@ -1,0 +1,1071 @@
+// The card page: the list of cards and the open card, copied from the approved page (New desk cards.html, 12/2).
+// Hook-up: DeskCards.mount(element, {read, press, listen})
+//   read(part, args)   gives a promise of data, the same parts and answers as desk.data
+//   press(kind, args)  gives a promise of the answer, the same kinds and answers as desk.press
+//   listen(fn)         calls fn(change) for every live change; a change only makes the page read again
+// Also: title (the top line's words, "" for none), look and theme (to start with), onStyle(look, theme) when he picks another.
+// Gives {open(card id), refresh(), stop()}. Every word from mail, people or a card is put in as text, never as markup.
+"use strict";
+var DeskCards = (function () {
+  const LOOKS = ["glass", "workshop", "broadsheet", "dense", "expressive", "tiles", "paper", "retro", "soft", "frost", "grid", "haze", "monolith", "panel", "starship", "terminal", "greenscreen"];
+  const THEMES = [["dark", "Dark"], ["light", "Light"], ["", "Match the computer"]];
+  const DAY = 86400000;
+  const SHOWABLE = /^(image\/(png|jpe?g|gif|webp)|application\/pdf|text\/plain)$/i;
+  const EDITABLE = ["email", "reply", "reply_all", "forward", "invite_answer", "text"];
+  const LATE = 3000;         // after an answer that never came, only a reading begun this long after it says what happened
+  const FILTERS = [["all", "All"], ["needs", "Needs you"], ["others", "Waiting on others"], ["waiting", "Waiting"], ["someday", "Someday"], ["done", "Done"]];
+  const SORTS = [["date", "Date"], ["importance", "Importance"], ["due", "Due date"], ["longest", "Waiting longest"], ["source", "Source"]];
+
+  // standard buttons: the same words on every card. [the answer, what the card becomes]
+  const STD = {
+    got: ["This card is closed. The email stays where it is, and nothing is sent.", "Done."],
+    unsub: ["You are unsubscribed from this sender's list: the request has gone out.", "Done."],
+    remind: ["This card leaves the list and comes back tomorrow, or on a day you pick.", "Waiting on the reminder."],
+    wait: ["This card waits, and comes back when a reply arrives, or after 2 working days if none has.", "Waiting on a reply."],
+    draft: ["Here is a draft reply. Nothing goes until you press Send.", "To do until you send it."],
+    cal: ["This puts an event on your calendar after you check its details.", "Done."],
+    rule: ["This makes a rule for mail like this and shows it to you before saving.", "Waiting for you to save the rule."],
+  };
+
+  // ------------------------------------------------------------------------------------------------ small helpers
+  function el(tag, attrs) {
+    const e = document.createElement(tag), kids = Array.prototype.slice.call(arguments, 2);
+    Object.keys(attrs || {}).forEach((k) => {
+      const v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === "class") e.className = v;
+      else if (k === "on") Object.keys(v).forEach((n) => e.addEventListener(n, v[n]));
+      else e.setAttribute(k, v === true ? "" : v);
+    });
+    kids.flat(3).forEach((c) => { if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c))); });
+    return e;
+  }
+  const list = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
+  const str = (x) => (x == null ? "" : String(x));
+  const bad = (r) => !r || r.ok === false || !!r.not_built;
+  const why = (r) => (r && r.why) || (r && r.not_built ? r.not_built + " is not built yet." : "") || (r ? "That did not work." : "The assistant did not answer.");
+  // the answer to a press never came: the desk may have done it. assistant.js gives these two sentences for it; the desk itself never does.
+  const isLost = (r) => r == null || (r.ok === false && /^The (?:desk|assistant) (did not answer|gave an answer the page cannot read)\.$/.test(str(r.why)));
+  const unsure = (r, done, not) => (isLost(r) ? "Not known whether " + done + ". The assistant did not answer." : (not || "") + why(r));
+  const BACK = "The assistant answers again. The card shows what it did.";
+  const no = (r) => el("span", { class: "bad" }, typeof r === "string" ? r : unsure(r, "that was done"));
+  function toDate(v) {
+    if (v == null || v === "") return null;
+    if (/^\d{4}-\d\d-\d\d$/.test(v)) v += "T12:00";
+    const d = new Date(typeof v === "string" && /^\d+$/.test(v) ? Number(v) : v);
+    return isNaN(d) ? null : d;
+  }
+  const two = (n) => (n < 10 ? "0" : "") + n;
+  const dayOf = (d) => d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate());
+  function age(w) {
+    const t = toDate(w); if (!t) return ""; t.setHours(12, 0, 0, 0); const n = new Date(); n.setHours(12, 0, 0, 0);
+    const d = Math.round((n - t) / DAY);
+    return d < 1 ? "today" : d === 1 ? "1 day ago" : d < 60 ? d + " days ago" : Math.floor(d / 30) + " months ago";
+  }
+  const say = (v, how) => { const d = toDate(v); return d ? d.toLocaleDateString("en-US", how) : str(v); };
+  const shortDay = (v) => say(v, { month: "short", day: "numeric" });
+  const weekDay = (v) => say(v, { weekday: "short", month: "short", day: "numeric" });
+  const longDay = (v) => say(v, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  const clock = (d) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/ /g, " ");
+  const fullTime = (v) => { const d = toDate(v); return d ? longDay(v) + ", " + clock(d) : str(v); };
+  const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); return dayOf(d); };
+  const https = (u) => { try { const x = new URL(str(u)); return x.protocol === "https:" ? x.href : ""; } catch (e) { return ""; } };
+  const people = (v) => list(v).map((p) => (p && typeof p === "object" ? p.email || p.address || p.name || "" : str(p))).filter(Boolean).join(", ");
+  const kv = (k, v) => el("div", { class: "kv" }, el("b", {}, k + ":"), " " + str(v));
+  const none = (t) => el("div", { class: "rd-none" }, t);
+  function keep(k, v) {
+    try {
+      if (v !== undefined) { localStorage.setItem("deskcards-" + k, v); return v; }
+      return localStorage.getItem("deskcards-" + k);
+    } catch (e) { return null; }
+  }
+  // the words of an email that has only a web-page body; the parsed copy is never put on the page, so nothing in it runs
+  function plain(h) {
+    const d = new DOMParser().parseFromString(str(h).replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)\b[^>]*>/gi, "$&\n"), "text/html");
+    d.querySelectorAll("script,style,head").forEach((n) => n.remove());
+    return (d.body.textContent || "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  function readDay(t) {
+    t = t.trim(); if (!t) return null;
+    const iso = t.match(/^(\d{4})-(\d\d?)-(\d\d?)$/);
+    const d = iso ? new Date(+iso[1], iso[2] - 1, +iso[3]) : new Date(/\d{4}|\/\d\d$/.test(t) ? t : t + " " + new Date().getFullYear());
+    return isNaN(d) ? null : d;
+  }
+  function readTime(t) {
+    const m = t.trim().match(/^(\d{1,2})(?::(\d\d))?\s*(?:([ap])\.?m?\.?)?$/i); if (!m) return null;
+    let h = +m[1]; const n = +(m[2] || 0);
+    if (h > 23 || n > 59 || (m[3] && (h < 1 || h > 12))) return null;
+    if (m[3]) h = (h % 12) + (/p/i.test(m[3]) ? 12 : 0);
+    return [h, n];
+  }
+
+  function mount(host, opts) {
+    const read = (p, a) => Promise.resolve().then(() => opts.read(p, a || {})).catch(() => null);
+    const press = (k, a) => Promise.resolve().then(() => opts.press(k, a || {})).catch(() => null);
+    const views = new Map();               // card id -> its view; a card's node is made once and then only changed
+    const lost = new Map(), told = new Map();      // draft id -> its press with no answer {what, at, print}; and what the desk said of it since
+    let filter = "needs", sort = "date", byKind = false, byArea = false, drafts = new Map(), loadedOnce = false, stopped = false, pointer = false;
+
+    // ---------------------------------------------------------------------------------------------- the frame
+    const look = el("select", { id: "look", "aria-label": "Style" }, LOOKS.map((l) => el("option", { value: l }, l.charAt(0).toUpperCase() + l.slice(1))));
+    const theme = el("select", { id: "theme", "aria-label": "Theme" }, THEMES.map((t) => el("option", { value: t[0] }, t[1])));
+    const pinbar = el("div", { id: "pinbar" },                // the two menus are shown in Settings only, which copies them from here
+      el("header", { class: "mast" }, opts.title === "" ? null : el("h1", { id: "title" }, opts.title || "Your assistant"), el("span", { class: "mast-r", style: "display:none" }, look, theme)));
+    const count = el("span", { class: "n", id: "n-feed" }), line = el("p", { class: "cline", role: "status" }, "Reading the cards."), banner = el("p", { class: "cline", role: "status" });
+    const filters = el("div", { class: "cfil", role: "group", "aria-label": "Which cards" }, FILTERS.map((f) =>
+      el("button", { type: "button", class: "btn", "data-filter": f[0], "aria-pressed": String(f[0] === filter), on: { click: () => setFilter(f[0]) } }, f[1])));
+    const filterPick = el("select", {}, FILTERS.map((f) => el("option", { value: f[0] }, f[1])));     // the same choices as a list, on a phone
+    filterPick.value = filter; filterPick.onchange = () => setFilter(filterPick.value);
+    const sortBy = el("select", {}, SORTS.map((s) => el("option", { value: s[0] }, s[1]))), kinds = el("input", { type: "checkbox" }), areas = el("input", { type: "checkbox" });
+    const feed = el("div", { class: "feed", id: "feed" });
+    let pages = 0, hasOlder = false;
+    const olderBtn = el("button", { type: "button", class: "btn", hidden: true, on: { click: () => { olderBtn.disabled = true; pages++; refresh(); } } }, "Older cards");
+    const rdBack = el("button", { class: "btn", id: "rd-back", type: "button" }, "Back to the card"), rdH = el("span", { class: "rd-h", id: "rd-h" }), rdBody = el("div", { id: "rd-body" });
+    const reader = el("div", { class: "reader", id: "reader", hidden: true, role: "dialog", "aria-labelledby": "rd-h" }, el("div", { class: "rd-in" }, el("div", { class: "rd-bar" }, rdBack, rdH), rdBody));
+    const root = el("div", { id: "deskcards", class: "deskroot" },
+      el("div", { class: "wrap" }, pinbar, el("section", { "aria-labelledby": "fd-h", id: "sec-feed", style: "margin-top:14px" },
+        el("div", { class: "sec-h" }, el("h2", { id: "fd-h" }, "Cards"), count), filters,
+        el("div", { class: "csort" }, el("label", { class: "cfil-pick" }, "Show", filterPick), el("label", {}, "Sort by", sortBy), el("label", {}, kinds, "Group by kind"), el("label", {}, areas, "Group by area")), banner, line, feed, olderBtn)), reader);
+    const pick = (sel, choices) => { const v = choices.find((c) => c != null && [...sel.options].some((o) => o.value === c)); sel.value = v; };
+    function applyStyle() {
+      root.setAttribute("data-look", look.value);
+      if (theme.value) root.setAttribute("data-theme", theme.value); else root.removeAttribute("data-theme");
+    }
+    pick(look, [opts.look, keep("look"), "glass"]); pick(theme, [opts.theme, keep("theme"), "dark"]); applyStyle();       // what the desk has saved, then what this browser remembers
+    look.onchange = theme.onchange = () => { applyStyle(); keep("look", look.value); keep("theme", theme.value); placeFan(); if (opts.onStyle) opts.onStyle(look.value, theme.value); };
+    sortBy.onchange = () => { sort = sortBy.value; arrange(true); };
+    kinds.onchange = () => { byKind = kinds.checked; if (byKind) areas.checked = byArea = false; arrange(true); };
+    areas.onchange = () => { byArea = areas.checked; if (byArea) kinds.checked = byKind = false; arrange(true); };      // one grouping at a time
+    host.append(root);
+
+    // ------------------------------------------------------------------------------- which cards, in what order
+    // Someday, importance and a due date have no field of their own in the card's shape; only these four functions read them.
+    function belongs(c) {
+      if (c.status === "closed") return filter === "done";
+      if (filter === "all") return true;
+      if (c.status === "open") return filter === "needs";
+      const parts = [c].concat(list(c.sub_cards).filter((s) => s.state === "waiting")), whose = parts.some((p) => p.whose), until = parts.some((p) => p.until);
+      return filter === "others" ? whose : filter === "waiting" ? !whose && until : filter === "someday" && !whose && !until;
+    }
+    const when = (v) => { const d = toDate(v); return d ? d.getTime() : 0; };
+    const weight = (c) => (c.alert ? 8 : 0) + (c.due ? 4 : 0) + (c.tag === "need" ? 2 : c.tag === "q" ? 1 : 0);
+    function dueAt(c) {
+      const all = [c].concat(list(c.sub_cards)).filter((p) => p.state !== "closed").flatMap((p) => [p.until, p.event && p.event.start]).map(when).filter(Boolean);
+      return c.due ? 0 : all.length ? Math.min.apply(null, all) : Infinity;
+    }
+    // where a card came from: email, then texts (and other channels), then the assistant's own cards (a kind, or no message behind it)
+    const source = (c) => (c.kind || !c.about ? 2 : (c.about.channel || "email") === "email" ? 0 : 1);
+    function order(a, b) {                                     // a top card first (note 27), then a priority person's; otherwise the chosen order
+      const top = (b.top ? 1 : 0) - (a.top ? 1 : 0);
+      if (top) return top;
+      const first = (b.priority ? 1 : 0) - (a.priority ? 1 : 0);
+      if (first) return first;
+      const newer = when(b.date) - when(a.date), x = dueAt(a), y = dueAt(b);
+      if (sort === "importance") return weight(b) - weight(a) || newer;
+      if (sort === "due") return (x === y ? 0 : x < y ? -1 : 1) || newer;
+      if (sort === "source") return source(a) - source(b) || newer;
+      return sort === "longest" ? -newer : newer;
+    }
+    function setFilter(f) {
+      filter = f; olderBtn.hidden = !hasOlder || f !== "done";
+      [...filters.children].forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-filter") === f)));
+      filterPick.value = f;
+      arrange(true);
+    }
+    // anew: he asked for another list. Otherwise a card already shown keeps its place, also when it has left the list.
+    function arrange(anew) {
+      if (anew) {
+        closeFan();
+        views.forEach((v, k) => {
+          if (v.absent) { v.el.remove(); views.delete(k); return; }
+          if (belongs(v.card)) v.unfade(); else if (v.el.parentNode) { v.shut(); v.el.remove(); }
+        });
+      }
+      const shown = [...views.values()].filter((v) => belongs(v.card) || v.el.parentNode), sorted = shown.slice().sort((a, b) => order(a.card, b.card));
+      let want = sorted;
+      if (!anew) {
+        want = shown.filter((v) => v.el.parentNode).sort((a, b) => (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1));
+        sorted.forEach((v, i) => {                             // a new card goes in before the first one it sorts above
+          if (v.el.parentNode) return;
+          if (v.card.top) { const k = want.findIndex((n) => !n.card.top); want.splice(k < 0 ? want.length : k, 0, v); return; }      // a new top card: before the first shown card that is not top
+          const next = sorted.slice(i + 1).find((n) => want.includes(n));
+          want.splice(next ? want.indexOf(next) : want.length, 0, v);
+        });
+      }
+      let nodes = want.map((v) => v.el);
+      if (byKind || byArea) {
+        const groups = new Map();
+        want.forEach((v) => { const k = byArea ? str(v.card.area) || "No area" : str(v.card.tag_words) || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(v.el); });
+        nodes = [...groups].flatMap(([k, els]) => [[...feed.children].find((n) => n.className === "ckind" && n.textContent === k) || el("h3", { class: "ckind" }, k)].concat(els));
+      }
+      [...feed.children].forEach((n) => { if (!nodes.includes(n)) n.remove(); });
+      // only nodes out of place are moved, and never the one he is typing in or reading
+      let at = nodes.findIndex((n) => n.contains(document.activeElement) && feed.contains(n));
+      if (at < 0) at = Math.max(0, nodes.findIndex((n) => n.classList.contains("big") && feed.contains(n)));
+      if (nodes.length) {
+        if (!feed.contains(nodes[at])) feed.prepend(nodes[at]);
+        for (let i = at - 1; i >= 0; i--) if (nodes[i].nextSibling !== nodes[i + 1]) feed.insertBefore(nodes[i], nodes[i + 1]);
+        for (let i = at + 1; i < nodes.length; i++) if (nodes[i - 1].nextSibling !== nodes[i]) feed.insertBefore(nodes[i], nodes[i - 1].nextSibling);
+      }
+      count.textContent = String(want.filter((v) => belongs(v.card)).length);
+      if (loadedOnce) line.textContent = want.length ? "" : "No cards here.";
+    }
+
+    // ------------------------------------------------------------------------------------ reading, and live changes
+    let reading = null, again = false, timer = 0;
+    function soon() { clearTimeout(timer); timer = setTimeout(refresh, 250); }
+    function refresh() {
+      if (reading) { again = true; return reading; }
+      reading = (async () => {
+        do { again = false; await readCards(); } while (again && !stopped);
+      })().finally(() => { reading = null; });
+      return reading;
+    }
+    // while a press has no answer, the page keeps asking the desk what happened
+    let watching = 0;
+    function watch() {
+      if (watching || stopped) return;
+      watching = setTimeout(async () => {
+        await refresh(); watching = 0;
+        if (lost.size || [...views.values()].some((v) => v.owed())) watch();
+      }, LATE + 100);
+    }
+    async function readCards() {
+      const began = Date.now(), r = await read("cards", {});
+      if (stopped) return;
+      if (bad(r) || !Array.isArray(r.cards)) { line.textContent = "The cards could not be read. " + why(r); return; }
+      let next = r.next;                                       // closed cards come 100 at a time; the ones he asked for are read again too
+      for (let i = 0; i < pages && next != null && !stopped; i++) {
+        const p = await read("cards", { page: { before: next } });
+        if (bad(p) || !Array.isArray(p.cards)) { line.textContent = "The older cards could not be read. " + why(p); return; }
+        r.cards = r.cards.concat(p.cards); next = p.next;
+      }
+      if (stopped) return;
+      hasOlder = next != null; olderBtn.disabled = false; olderBtn.hidden = !hasOlder || filter !== "done";
+      const logs = r.cards.flatMap((c) => list(c && c.log).concat(list(c && c.sub_cards).flatMap((s) => list(s.log).concat({ draft: s.draft }))));
+      if (drafts.size || lost.size || logs.some((l) => l && l.draft)) await readDrafts();
+      while (pointer && !stopped) await new Promise((ok) => setTimeout(ok, 60));       // never change a button between press and release
+      if (stopped) return;
+      still(() => {
+        const seen = new Set();
+        r.cards.forEach((c) => {
+          if (!c || c.card == null) return;
+          const k = str(c.card); seen.add(k);
+          if (views.has(k)) views.get(k).update(c, began); else views.set(k, cardView(c));
+        });
+        feed.querySelectorAll("[data-draft]").forEach((n) => n.sync());
+        views.forEach((v, k) => { v.absent = !seen.has(k); if (v.absent && !v.el.parentNode) views.delete(k); });
+        loadedOnce = true;
+        arrange(false);
+      });
+    }
+    async function readDrafts() {
+      const began = Date.now(), r = await read("drafts", {});
+      if (bad(r) || !Array.isArray(r.drafts)) return false;
+      const next = new Map(r.drafts.map((d) => [str(d.id), d]));
+      list(r.handovers).forEach((h) => { if (!next.has(str(h.id))) next.set(str(h.id), { id: h.id, state: h.state || "sent", gone: true }); });
+      drafts = next;
+      lost.forEach((l, k) => {
+        const d = next.get(k), waits = d && !d.gone && (d.state === "waiting" || d.state === "not_sent"), same = waits && d.fingerprint === l.print;
+        if ((same && began < l.at + LATE) || (d && d.state === "sending")) return;      // the press may still be on its way: not an answer yet
+        lost.delete(k);
+        const t = l.what === "save" ? (same ? "The assistant does not have the change." : waits ? "The assistant has the change. Nothing is sent yet." : "This draft is no longer waiting.")
+          : l.what === "drop" ? (d ? (waits ? "Not dropped." : "") : "Dropped. Nothing was sent.") : waits ? "The assistant says this was not sent. Send is back." : "";
+        if (t) told.set(k, t);
+      });
+      return true;
+    }
+    // makes a change without moving what he is looking at: what he types in, else a piece of the open card, else the first card in view
+    function still(work) {
+      const a = document.activeElement, open = [...views.values()].find((v) => v.big()), top = 0;
+      const inView = (n) => { const b = n.getBoundingClientRect(); return b.height > 0 && b.bottom > top && b.top < innerHeight; };
+      let mark = a && feed.contains(a) && inView(a) ? a : null;
+      if (!mark && open && inView(open.el)) mark = [...open.el.querySelectorAll(".chead,.cwhat,.cbg,.copts,.scard,.ctim,.hlog,.hform")].find((n) => n.getBoundingClientRect().top >= top && inView(n)) || open.el;
+      if (!mark) mark = [...feed.children].find(inView);
+      const was = mark && mark.getBoundingClientRect().top;
+      work();
+      const now = mark && mark.isConnected ? mark.getBoundingClientRect() : null;
+      if (now && now.height && Math.abs(now.top - was) > 0.5) window.scrollBy(0, now.top - was);
+      placeFan();
+    }
+    function changed(ch) {
+      if (stopped) return;
+      ch = ch || {};
+      if ("banner" in ch) banner.textContent = str(ch.banner);
+      const v = ch.card != null && views.get(str(ch.card));
+      if (v && ch.open_link) v.link(ch.open_link);
+      if (ch.card != null && ch.show === "open") refresh().then(() => open(ch.card)); else soon();
+    }
+    // while a press is on its way, an older reading may not undo what he sees
+    async function hold(view, go) { view.pending++; try { return await go(); } finally { view.pending--; if (!view.pending) soon(); } }
+
+    // -------------------------------------------------------------------------------------------------- the reader
+    let from = null, readNo = 0, urls = [];
+    async function showSource(s) {
+      const box = el("article", { class: "mail-msg" });
+      if (!s || !s.message_id) { box.append(none("This line has no email behind it.")); return box; }
+      if (s.part || s.name) return showFile(s, box);
+      if (s.channel && s.channel !== "email") {
+        const r = await read("addition_message", { channel: s.channel, message_id: s.message_id }), m = Array.isArray(r) ? r[0] : null;
+        if (!m) { box.append(none(Array.isArray(r) ? "This message is not in the assistant." : "This message could not be opened. " + why(r))); return box; }
+        box.append(kv("From", m.from_key), kv("To", people(m.to_keys) || "(blank)"), kv("Date", fullTime(m.date)), kv("Attachments", list(m.attachments).map((a) => a.name || "a file").join(", ") || "none"),
+          m.body ? el("pre", { class: "src-text" }, m.body) : none("This message has no words."));
+        return box;
+      }
+      // the picture setting is read fresh, beside the email, as the Mail tab does (note 30)
+      const [m, pictures] = await Promise.all([read("open_email", { mailbox: s.mailbox, message_id: s.message_id, date: s.date }), read("setting", { name: "load_email_pictures" })]);
+      if (bad(m)) { box.append(none("This email could not be opened. " + why(m))); return box; }
+      const body = m.text || plain(m.html), shown = (m.html || m.text) && opts.mailBody ? opts.mailBody(m, pictures === true) : null;     // the Mail tab's own body: its frame and picture rule
+      box.append(el("div", { class: "ms" }, m.subject || "(no subject)"), kv("From", people(m.from)), kv("To", people(m.to) || "(blank)"));
+      if (people(m.cc)) box.append(kv("Cc", people(m.cc)));
+      box.append(kv("Date", fullTime(m.date || s.date) + " (received at " + str(s.mailbox) + ")"), kv("Subject", m.subject),
+        kv("Attachments", m.attachments == null ? "not known" : list(m.attachments).map((a) => a.name || "a file with no name").join(", ") || "none"),
+        shown || (body ? el("pre", { class: "src-text" }, body) : none(m.encrypted ? "This email is encrypted, so its text cannot be shown here." : "This email has no text.")));
+      if (m.cut) box.append(none("This email's text was cut off here; the rest was not kept."));
+      return box;
+    }
+    async function showFile(s, box) {
+      const r = await read("attachment", { mailbox: s.mailbox, message_id: s.message_id, date: s.date, part: s.part, name: s.name });
+      const name = (r && r.name) || s.name || "Attached file", type = str(r && r.type).split(";")[0].trim();
+      box.append(el("div", { class: "ms" }, name));
+      if (bad(r) || !r.base64) { box.append(none("This file could not be opened. " + why(r))); return box; }
+      if (!SHOWABLE.test(type)) { box.append(none("This kind of file cannot be shown here. It is attached to the email.")); return box; }
+      const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
+      if (/^text/i.test(type)) { box.append(el("pre", { class: "src-text" }, new TextDecoder().decode(bytes))); return box; }
+      const url = URL.createObjectURL(new Blob([bytes], { type })); urls.push(url);
+      box.append(/^image/i.test(type) ? el("img", { class: "rd-file", src: url, alt: name }) : el("iframe", { class: "rd-file", src: url, title: name }));
+      return box;
+    }
+    async function openReader(a, view, sources) {
+      const ss = list(sources).filter(Boolean); if (!ss.length) return;
+      const mine = ++readNo, wait = el("div", { class: "rd-many" }, "Opening it.");
+      from = { a, view }; rdH.textContent = str(view.card.title);
+      rdBody.replaceChildren(...(ss.length > 1 ? [el("div", { class: "rd-many" }, "This line covers " + ss.length + " emails.")] : []), wait);
+      reader.hidden = false; reader.scrollTop = 0; document.body.style.overflow = "hidden"; rdBack.focus();
+      for (const s of ss) {                                   // one at a time, never a burst
+        const box = await showSource(s);
+        if (mine !== readNo) return;
+        rdBody.insertBefore(box, wait);
+      }
+      wait.remove();
+    }
+    function closeReader() {
+      reader.hidden = true; document.body.style.overflow = ""; readNo++; rdBody.replaceChildren();
+      urls.forEach((u) => URL.revokeObjectURL(u)); urls = [];
+      if (!from) return;
+      const f = from; from = null;
+      f.view.el.scrollIntoView({ block: "start" });
+      (f.a.isConnected ? f.a : f.view.head).focus({ preventScroll: true });
+    }
+    rdBack.onclick = closeReader;
+    const sourceLink = (view, words, sources) => el("a", { href: "#", class: "bgk", on: { click: (e) => { e.preventDefault(); openReader(e.currentTarget, view, sources); } } }, words);
+
+    // ------------------------------------------------------------------- Hide these and Mark as spam: the two choices
+    let openFan = null;
+    function closeFan() {
+      if (!openFan) return;
+      const w = openFan; openFan = null; w.classList.remove("open");
+      w.querySelector(".fan").remove(); w.querySelector(".fanl").remove(); if (w.fant) { w.fant.remove(); w.fant = null; }
+      w.querySelector("button.opt").setAttribute("aria-expanded", "false");
+    }
+    // Hide these (note 50): what each choice hides on this card, with the card's own values; a title never shows on a touch screen,
+    // so the line under the fan shows the same words
+    function hideTitles(c) {
+      const from = str(c.hide_from), subj = str(c.hide_subject), kind = str(c.hide_kind), text = (c.about || {}).channel === "text";
+      const none = "There is no received message to hide by.";
+      const t = {
+        addr: from ? "Hide every " + (text ? "text" : "email") + " from " + from + ". It stays in your mailbox; it just makes no cards." : none,
+        subj: !from ? none : subj ? "Hide emails from " + from + ' whose subject contains "' + subj + '" (you can change the words before Save). Their other email still makes cards.' : "There is no subject to hide by.",
+      };
+      if (!text) t.kind = !from ? none : kind ? "Hide " + kind + " from " + from + "; their other email still makes cards." : "Hide this kind of mail from " + from + "; you write the kind before Save.";
+      return t;
+    }
+    function placeFan() {
+      if (!openFan) return;
+      const w = openFan, fan = w.querySelector(".fan"), btn = w.querySelector("button.opt");
+      const box = w.parentNode.getBoundingClientRect(), at = w.getBoundingClientRect();
+      let x = (w.offsetWidth - fan.offsetWidth) / 2;
+      x = Math.max(box.left - at.left, Math.min(x, box.right - at.left - fan.offsetWidth));
+      fan.style.left = x + "px";
+      w.querySelector(".fanl").replaceChildren(...[...fan.children].map((b) => {
+        const l = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        l.setAttribute("x1", btn.offsetLeft + btn.offsetWidth / 2); l.setAttribute("y1", btn.offsetTop);
+        l.setAttribute("x2", x + b.offsetLeft + b.offsetWidth / 2); l.setAttribute("y2", b.offsetTop + b.offsetHeight);
+        return l;
+      }));
+    }
+    function showFan(w) {
+      const same = openFan === w; closeFan(); if (same) return;
+      openFan = w; w.classList.add("open");
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("class", "fanl"); svg.setAttribute("aria-hidden", "true");
+      const opt = w.querySelector("button.opt"), v = views.get(str((w.closest(".ecard") || { id: "" }).id).slice(5)), t = opt.spec && opt.spec.name === "hide" && v ? hideTitles(v.card) : null;
+      const names = [["addr", "Email address"], ["subj", "Subject"]].concat(t && t.kind ? [["kind", "This kind"]] : []);
+      const fan = el("span", { class: "fan" }, names.map((x) => el("button", { type: "button", class: "fanb", "data-fan": x[0], title: t ? t[x[0]] : null }, x[1])));
+      w.append(svg, fan);
+      if (t) {
+        const tip = w.fant = el("span", { class: "fant small", role: "status", style: "display:block;flex-basis:100%;width:100%;font-size:12px;margin-top:4px" }, t.addr);
+        const follow = (e) => { const b = e.target.closest && e.target.closest("button.fanb"); if (b) tip.textContent = b.title; };
+        fan.addEventListener("mouseover", follow); fan.addEventListener("focusin", follow); fan.addEventListener("touchstart", follow, { passive: true });
+        w.after(tip);
+      }
+      opt.setAttribute("aria-expanded", "true");
+      placeFan(); clearOfTop(w);
+    }
+    function clearOfTop(e) {
+      const gap = e.getBoundingClientRect().top;
+      if (gap < 0) window.scrollBy(0, gap - 8);
+    }
+    function onKey(e) {
+      if (e.key !== "Escape") return;
+      if (!reader.hidden) closeReader();
+      else if (openFan) { const b = openFan.querySelector("button.opt"); closeFan(); b.focus(); }
+    }
+
+    // ------------------------------------------------------------- a log: the card's record, and what he just did here
+    // A line he adds here is matched to the record's own when the record has it, so it never shows twice.
+    // place: where its drafts are drawn, each in its own email window (notes 32, 38); with none, in the log after their line
+    function makeLog(box, view, scrolls, place) {
+      let server = [], at = 0, rows = [], work = null;
+      const both = place ? [box, place] : [box], drafted = (d) => both.flatMap((b) => [...b.querySelectorAll("[data-draft]")]).filter((n) => d == null || n.getAttribute("data-draft") === str(d));
+      const down = () => { if (work) box.append(work); if (scrolls) box.scrollTop = box.scrollHeight; };
+      const key = (l) => JSON.stringify([l.who, l.words, l.time, l.draft]);
+      const row = (who, content) => el("div", { class: "m " + (who === "you" ? "you" : "assistant") }, content);
+      const api = {
+        // words: what the record may say for the same line; face: the button's name, if the record only names the button
+        add(who, content, words, face) { const n = row(who, content); box.append(n); rows.push({ n, local: true, who, words, face }); down(); return n; },
+        // the draft a line n brought (n: that line, if any): drawn once, in its own window, never inside the line
+        draft(did, n) { const r = n && rows.find((x) => x.n === n); if (r) r.draft = did; if (!api.has(did)) { (place || box).append(draftBox(did, view)); down(); } },
+        clear() { at = server.length; rows = []; work = null; box.replaceChildren(); if (place) place.replaceChildren(); },
+        // has the desk's record shown the line he added here? null when the line is gone from this log
+        recorded: (n) => { const r = rows.find((x) => x.n === n); return r ? !r.local : null; },
+        busy(on) {
+          if (on && !work) { work = row("card", "Working on it."); work.classList.add("cwork"); down(); } else if (!on && work) { work.remove(); work = null; }
+        },
+        dirty: () => both.some((b) => !!b.querySelector(".cform,.dedit,.pickday,.fld:not([disabled])") || (b.contains(document.activeElement) && document.activeElement.matches("input,textarea,select"))),
+        has: (d) => drafted(d).length > 0,
+        update(log) {
+          const next = list(log);
+          if (!server.every((l, i) => next[i] && key(next[i]) === key(l))) {      // the record was rewritten: show it again, once nothing is open in it
+            if (api.dirty()) return;
+            rows = rows.filter((r) => { if (!r.local) { r.n.remove(); if (r.draft != null) drafted(r.draft).forEach((n) => n.remove()); } return r.local; }); at = Math.min(at, next.length); server = next.slice(0, at);
+          }
+          const fresh = next.slice(server.length); server = next;
+          fresh.forEach((l) => {
+            const words = str(l.words), draft = l.draft != null && l.draft !== "" ? l.draft : null, you = l.who === "you";
+            const mine = rows.find((r) => r.local && (r.who === "you") === you && r.words && (r.words === words || (you && r.face && words.includes(r.face))));
+            if (mine) mine.local = false;
+            if (draft != null && api.has(draft)) return;
+            const n = mine ? mine.n : row(l.who, words);
+            const asked = [...rows].reverse().find((r) => r.who === "you");
+            if (!mine) { box.append(n); rows.push({ n, local: false, who: l.who, words }); }
+            if (draft != null) {
+              api.draft(draft, n);
+              const t = scrolls ? ownBecomes(drafts.get(str(draft)), view, asked && str(asked.words)) : ""; if (t) n.append(becomes(t));
+            }
+            if (l.undo != null) n.append(undoRow("Undo", () => press("undo", { entry: l.undo }), (r) => r && r.undone === true, "Undone.", view));
+          });
+          if (fresh.length) down();
+          drafted().forEach((n) => n.sync());
+        },
+      };
+      return api;
+    }
+    // what the main card becomes by a draft that one of its own buttons brought; asked: his last line before it, if the log has one
+    function ownBecomes(d, view, asked) {
+      if (!d || d.gone || (asked && !list(view.card.buttons).some((b) => b.kind !== "standard" && asked.startsWith("Do option ") && asked.includes(": " + str(b.face) + ".")))) return "";
+      if (d.then !== "wait") return "Closed once the " + (d.kind === "text" ? "text" : "email") + " goes.";
+      const name = (str(d.wait_for) || people(d.to)).replace(/<.*/, "").trim().split(/[\s,]/)[0];
+      return "Waiting for " + (name ? name + "'s" : "an") + " answer.";
+    }
+    function undoRow(word, go, good, said, view) {
+      const note = el("span", { class: "nl", role: "status" }), b = el("button", { type: "button", class: "altbtn", on: { click: async () => {
+        b.disabled = true; note.textContent = "";
+        const r = await hold(view, go);
+        if (good(r)) { b.remove(); note.textContent = said; } else offUntil(r, view, b, note, "that was done");
+      } } }, word);
+      return el("div", { class: "sendrow" }, b, note);
+    }
+
+    // a press in a log that did not work: its button is back at once, but with no answer only when the desk has been read again
+    function offUntil(r, view, b, note, done, back) {
+      note.textContent = unsure(r, done);
+      if (!isLost(r)) { b.disabled = false; return; }
+      view.late(() => { b.disabled = view.card.status === "closed"; const t = view.now(); if (b.isConnected) note.textContent = t; if (back) back(); });
+    }
+
+    // ------------------------------------------------------------------------------------------------------- a draft
+    function draftBox(did, view) {
+      const box = el("div", { class: "pv", "data-draft": str(did) }), key = str(did);
+      const bar = (...k) => el("div", { class: "sendrow" }, k);
+      const print = () => { const d = drafts.get(key); return (d ? JSON.stringify([d.fingerprint, d.state, d.send_on, d.why]) : "none") + lost.has(key); };
+      let shown = "", editing = null, working = false;
+      // the answer never came: Send stays off until a reading of the drafts says what happened
+      const noAnswer = (what, d) => { told.delete(key); lost.set(key, { what, at: Date.now(), print: d.fingerprint }); watch(); };
+      function paint(note) {
+        const d = drafts.get(key), text = d && d.kind === "text", gap = lost.get(key);
+        note = note || told.get(key);
+        editing = null; shown = print(); box.replaceChildren();
+        if (!d || d.gone) { box.append(el("span", { class: "pvh" }, note || (d && d.state === "sent" ? "Sent." : "This draft is no longer waiting."))); return; }
+        const t = text ? "To: " + (people(d.to) || str(d.conversation)) + "\n\n" + str(d.body)
+          : "From: " + str(d.mailbox) + "\nTo: " + people(d.to) + "\n" + (people(d.cc) ? "Cc: " + people(d.cc) + "\n" : "") + (people(d.bcc) ? "Bcc: " + people(d.bcc) + "\n" : "") + "Subject: " + str(d.subject) + "\n" +
+            (list(d.files).length ? "Attach: " + d.files.map((f) => f.name).join(", ") + "\n" : "") + "\n" + str(d.body);
+        // the window's heading names whom it goes to now, from the draft itself (note 33)
+        const to = people(d.to) || str(d.conversation) || "no one yet";
+        const top = el("span", { class: "pvh" }, (text ? "Text to " : d.kind === "reply" ? "Reply to " : "Email to ") + to + ". Ready, not sent. Send would send exactly this:"), said = el("span", { class: "nl", role: "status" }, note || "");
+        box.append(top, el("div", { class: "pvt" }, t));
+        if (working || d.state === "sending") { top.textContent = text ? "Text being sent:" : "Email being sent:"; box.append(bar(el("span", { class: "nl", role: "status" }, "Sending"))); return; }
+        if (gap) {
+          top.textContent = "Not known whether this " + { send: "went", save: "change was saved", drop: "was dropped" }[gap.what] + ". Send is off until the assistant says what happened.";
+          said.textContent = "The assistant did not answer.";
+          box.append(bar(el("button", { type: "button", class: "sendbtn", disabled: true }, "Send"), said)); return;
+        }
+        if (d.state === "not_known") {
+          top.textContent = "Not known whether this went. Send is off until the assistant finds it in Sent, or you check.";
+          const b = el("button", { type: "button", class: "altbtn", on: { click: async () => {
+            b.disabled = true; const r = await hold(view, () => press("checked_not_sent", { draft: d.id })); await readDrafts(); paint(r && r.send_again ? "Noted. Send is back." : unsure(r, "the assistant noted that"));
+          } } }, "I checked: it was not sent");
+          box.append(bar(b, said)); return;
+        }
+        if (d.state === "not_sent" && !note) said.textContent = "Not sent" + (d.why ? ": " + d.why : "") + ". Send is back.";
+        const send = el("button", { type: "button", class: "sendbtn", on: { click: async () => {
+          if (working) return; working = true; told.delete(key); paint();
+          const part = () => { if (box.closest(".scard")) view.part(); };
+          part();
+          const r = await press("send", { draft: { id: d.id, fingerprint: d.fingerprint } });
+          if (isLost(r)) { noAnswer("send", d); working = false; await readDrafts(); paint(); refresh(); return; }
+          const fresh = await readDrafts();
+          working = false;
+          if (r && r.sent === true) { if (!fresh || (drafts.get(key) && !drafts.get(key).gone)) drafts.set(key, { id: d.id, state: "sent", gone: true }); paint("Sent."); part(); }
+          else if (r && r.sent === null) { if (!fresh) drafts.set(key, Object.assign({}, d, { state: "not_known", send_on: false })); paint(); }
+          else if (!fresh && r.sent !== false && !r.refused) { noAnswer("send", d); paint(); }       // a fault on the way, and the draft cannot be read
+          else { const now = drafts.get(key); paint(now && ["waiting", "not_sent"].includes(now.state) ? "Not sent: " + why(r) : ""); }
+          refresh();
+        } } }, "Send");
+        if (d.send_on === false) send.disabled = true;
+        const edit = EDITABLE.includes(d.kind) ? el("button", { type: "button", class: "sendbtn", on: { click: () => change(d) } }, "Edit") : null;
+        const drop = el("button", { type: "button", class: "sendbtn", on: { click: async () => {
+          drop.disabled = true; told.delete(key);
+          const r = await hold(view, () => press("draft", { draft: { id: d.id, drop: true } }));
+          if (isLost(r)) { noAnswer("drop", d); await readDrafts(); paint(); return; }
+          if (bad(r)|| r.drafted === false) { drop.disabled = false; said.textContent = "Not dropped: " + why(r); return; }
+          drafts.delete(key); paint("Dropped. Nothing was sent.");
+        } } }, "Drop");
+        box.append(bar(send, edit, drop, said));
+      }
+      function change(d) {
+        told.delete(key);
+        const f = {}, text = d.kind === "text", field = (k, l, v) => { f[k] = el("input", { class: "fld", type: "text" }); f[k].value = v; return el("label", {}, l, f[k]); };
+        const body = el("textarea", { class: "fld", "aria-label": "Words" }), note = el("span", { class: "nl", role: "status" }); body.value = str(d.body);
+        const save = el("button", { type: "button", class: "sendbtn", on: { click: async () => {
+          save.disabled = true; told.delete(key); note.textContent = "";
+          const split =(s) => s.split(/[,;](?=(?:[^"]*"[^"]*")*[^"]*$)/).map((x) => x.trim()).filter(Boolean);
+          const draft = text ? { id: d.id, body: body.value } : { id: d.id, to: split(f.to.value), cc: split(f.cc.value), bcc: split(f.bcc.value), subject: f.subject.value, body: body.value };
+          const r = await hold(view, () => press("draft", { draft }));
+          if (isLost(r)) { noAnswer("save", drafts.get(key) || d); note.textContent = unsure(r, "this was saved"); return; }      // his words stay here
+          if (bad(r)|| r.drafted === false) { save.disabled = false; note.textContent = "Not saved: " + why(r); return; }
+          await readDrafts(); paint("Changed. Nothing is sent yet.");
+        } } }, "Save");
+        box.replaceChildren(el("span", { class: "pvh" }, "Change the draft. Nothing is sent."),
+          el("div", { class: "dedit" }, text ? null : [field("to", "To", people(d.to)), field("cc", "Cc", people(d.cc)), field("bcc", "Bcc", people(d.bcc)), field("subject", "Subject", str(d.subject))], body),
+          bar(save, el("button", { type: "button", class: "sendbtn", on: { click: () => paint() } }, "Cancel"), note));
+        editing = () => { if (save.disabled && told.has(key) && !lost.has(key)) { save.disabled = false; note.textContent = told.get(key); } };
+        body.focus();
+      }
+      box.sync = () => {
+        if (editing) { editing(); return; }
+        if (working || print() === shown) return;
+        if (!/true$/.test(shown)) told.delete(key);            // what the desk said of an earlier press is old by now
+        paint();
+      };
+      paint();
+      return box;
+    }
+
+    // ------------------------------------------------------------------------------ the calendar form and the day picker
+    function calForm(log, f, save, view) {
+      const ev = Object.assign({}, f.event), s = toDate(ev.start), e = toDate(ev.end) || s, cals = list(f.calendars).filter((c) => c && c.writable !== false);
+      if (!cals.length) { log.add("card", "There is no calendar you can write to, so nothing can be saved."); return; }
+      const inp = (v) => { const i = el("input"); i.value = v; return i; };
+      const title = inp(str(ev.title)), date = inp(s ? longDay(s) : ""), a = inp(s && !ev.all_day ? clock(s) : ""), b = inp(e && !ev.all_day ? clock(e) : ""), place = inp(str(ev.place));
+      const set = cals.find((c) => str(c.id) === str(f.calendar));
+      const cal = el("select", {}, set ? null : el("option", { value: "" }, "Pick one"), cals.map((c) => el("option", { value: str(c.id), selected: c === set }, c.name || c.id)));
+      const all = ev.all_day ? el("input", { type: "checkbox", checked: true }) : null, note = el("span", { class: "bad", role: "status" });
+      const la = el("label", { hidden: !!all }, "From ", a), lb = el("label", { hidden: !!all }, "To ", b);
+      if (all) all.onchange = () => { la.hidden = lb.hidden = all.checked; };
+      const mid = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()), days = s && e ? Math.round((mid(e) - mid(s)) / DAY) : 0;
+      const go = el("button", { class: "savebtn", type: "button", on: { click: async () => {
+        const allDay = !!(all && all.checked), d = readDay(date.value), t1 = allDay ? [0, 0] : readTime(a.value), t2 = allDay ? [0, 0] : readTime(b.value);
+        note.textContent = !title.value.trim() ? "It needs a title." : !d ? "I cannot read that date. Write it like Thu, Dec 10, 2026." : !t1 || !t2 ? "I cannot read that time. Write it like 10:00 AM." : !cal.value ? "Pick a calendar." : "";
+        if (note.textContent) return;
+        const on = (n, t) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, t[0], t[1]);
+        const start = on(0, t1), end = allDay ? on(Math.max(days, 1), t2) : on(all ? 0 : days, t2);      // an all-day event ends on the day after its last
+        if (end <= start) { note.textContent = "The end is not after the start."; return; }
+        go.disabled = true;
+        const r = await save({ event: Object.assign({}, ev, { title: title.value.trim(), start: start.getTime(), end: end.getTime(), all_day: allDay, place: place.value.trim() }), calendar: cal.value });
+        if (r && r.done) { row.replaceChildren("On your " + cal.selectedOptions[0].textContent + " calendar, " + weekDay(start) + (allDay ? ", all day" : ", " + clock(start)) + "."); refresh(); }
+        else offUntil(r, view, go, note, "this was saved");
+      } } }, "Save to calendar");
+      const row = log.add("card", el("div", { class: "cform" }, el("label", {}, "Title ", title), el("label", {}, "Date ", date), all ? el("label", {}, "All day ", all) : null, la, lb, el("label", {}, "Place ", place),
+        el("label", {}, "Calendar ", cal), all && days > 1 ? el("div", {}, "It runs " + days + " days.") : null, f.repeat_words ? el("div", {}, f.repeat_words) : null,
+        f.only_this_date ? el("div", {}, "Only this date is added.") : null, go, note));
+    }
+    // a day, one press to confirm; the day starts as the one given. state: what the card becomes; with it the words stay after the press
+    // ready: Remind me's ready waits as buttons above the day (note 43)
+    function dayPicker(log, words, start, face, save, view, state, ready) {
+      const day = el("input", { type: "date", class: "fld pickday", min: tomorrow(), "aria-label": "Day" }), note = el("span", { class: "nl", role: "status" }); day.value = start;
+      const put = async (v, b) => {
+        b.disabled = true; const r = await save(v);
+        if (r && r.done) { const t = "Comes back " + weekDay(v) + (/T/.test(v) ? ", " + clock(toDate(v)) : "") + "."; if (waits) waits.remove(); if (state) bar.replaceChildren(t); else row.replaceChildren(t); refresh(); } else offUntil(r, view, b, note, "this was saved");
+      };
+      const go = el("button", { type: "button", class: "sendbtn", on: { click: () => { if (!day.value) { note.textContent = "Pick a day."; return; } put(day.value, go); } } }, face);
+      const waits = ready ? el("div", { class: "sendrow" }, readyWaits().map(([f, title, v]) => { const b = el("button", { type: "button", class: "altbtn rdy", title, on: { click: () => put(v, b) } }, f); return b; })) : null;
+      const bar = el("div", { class: "sendrow" }, day, go, note), row = log.add("card", [words, waits, bar, state ? becomes(state) : null]);
+      return row;
+    }
+    // [face, hover, until]: This afternoon at 1 PM (before noon only), Tomorrow at 8 AM on the next working day, Next week at 8 AM the next Monday
+    function readyWaits() {
+      const n = new Date(), at = (d, hr) => dayOf(d) + "T" + two(hr) + ":00", next = (k) => { const d = new Date(n); d.setDate(d.getDate() + k); return d; }, out = [];
+      if (n.getHours() < 12) out.push(["This afternoon", "Back at 1:00 PM today.", at(n, 13)]);
+      let k = 1; while (next(k).getDay() % 6 === 0) k++;
+      out.push(["Tomorrow", "Back at 8 AM the next working day, " + weekDay(next(k)) + ".", at(next(k), 8)]);
+      const m = next((8 - n.getDay()) % 7 || 7);
+      out.push(["Next week", "Back at 8 AM next Monday, " + weekDay(m) + ".", at(m, 8)]);
+      return out;
+    }
+    const becomes = (t) => el("div", { class: "stl" }, el("b", {}, "Card becomes:"), " " + t);
+
+    function button(b, name) {
+      const std = b.kind === "standard", n = el("button", { class: "btn opt " + (std ? "std" : "own"), type: "button", title: b.hover || null, "data-button": str(b.button) }, b.face);
+      if (std) n.setAttribute(name, str(b.name));
+      n.spec = b;
+      return n;
+    }
+    // what the desk answered, put in the log of the card or of the sub-card; gives true when the desk did it or took it on
+    async function answer(r, view, log, words, state) {
+      if (bad(r) || r.done === false || r.drafted === false) { log.add("card", no(r)); return false; }
+      if (r.drafted != null) {
+        await readDrafts();
+        if (!log.has(r.drafted)) log.draft(r.drafted, log.add("card", [words, state ? becomes(state) : null]));
+      } else if (r.queued != null) { if (words) log.add("card", [words, state ? becomes(state) : null]); view.where = log; log.busy(true); }
+      else if (words || state) log.add("card", [words, state ? becomes(state) : null]);
+      if (r.link) view.link(r.link, log);
+      return true;
+    }
+
+    // ------------------------------------------------------------------------------------------------------- a card
+    function cardView(first) {
+      const view = { card: first, pending: 0, absent: false, where: null };
+      const st = el("span"), ar = el("span", { class: "tag ar" }), who = el("span", { class: "who" }), due = el("span", { class: "tag due" }, "Due");
+      const title = el("div", { class: "ctitle" }), note = el("div", { class: "cnote", hidden: true });
+      const head = view.head = el("div", { class: "chead", role: "button", tabindex: "0", "aria-expanded": "false" }, el("div", { class: "top" }, st, ar, who, due), title, note);
+      const fail = el("div", { class: "cfail", hidden: true });
+      const cwl = el("ul", { class: "cwl" }), cown = el("div", { class: "cown" }), what = el("div", { class: "cwhat sec" }, cwl, cown);
+      const bgt = el("button", { class: "btn bgt", type: "button" }), bgl = el("ul", { class: "bgl", hidden: true }), cbg = el("div", { class: "cbg" }, bgt, bgl);
+      const cncl = el("ul"), cnc = el("div", { class: "ccnc", hidden: true }, el("b", {}, "Could not confirm"), cncl);
+      const copts = el("div", { class: "copts" }), subs = el("div", { class: "subs" }), timing = el("span"), ctim = el("div", { class: "ctim" }, el("b", {}, "Timing"), " ", timing);
+      const dwin = el("div", { class: "dwin" }), hlog = el("div", { class: "hlog", "aria-live": "polite" }), log = makeLog(hlog, view, true, dwin);      // dwin: the card's drafts, each its own email window
+      const inp = el("input", { type: "text", autocomplete: "off", placeholder: "Talk to this card", "aria-label": "Talk to this card" });
+      const form = el("form", { class: "hform" }, inp, el("button", { class: "btn", type: "submit" }, "Send"));
+      const extra = el("div", { class: "cextra", hidden: true });
+      const rasks = el("div", { class: "rasks", hidden: true });          // each rule this card proposed that waits, drawn as the Rule book draws it
+      const body = el("div", { class: "cbody", hidden: true }, fail, what, extra, cbg, cnc, copts, subs, rasks, ctim, hlog, dwin, form);
+      const card = view.el = el("article", { class: "hcard ecard", id: "card-" + str(first.card) }, head, body);
+      const parts = new Map(), was = {}, inside = (n) => n.contains(document.activeElement);
+      let ticked = null;                       // what Hide the ticked ones did: its words and a Take back for each sender, shown once the card is closed
+      let hasCnc = false, dueSeen = false, leaving = "", partAt = 0, keepRow = false, remindRow = null, waitRow = null;
+
+      // ---- a button being worked on cannot start again: from its press until a reading of the card, begun after the desk took it on,
+      // says the work is over. With no answer, until a reading begun LATE after. {at: which reading frees it, then: what to do then}
+      const locks = new Map();
+      const lock = (k) => { if (locks.has(k)) return false; locks.set(k, { at: Infinity }); markLocks(); return true; };
+      function unlock(k, r, then) {
+        if (isLost(r)) { locks.set(k, { at: Date.now() + LATE, then, owed: true }); watch(); } else if (r.queued != null && r.ok !== false) locks.set(k, { at: Date.now() }); else locks.delete(k);
+        markLocks();
+      }
+      function markLocks() { card.querySelectorAll("button[data-lock]").forEach((b) => { if (locks.has(b.getAttribute("data-lock"))) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled"); }); }
+      view.late = (then) => unlock(Symbol("late"), null, then);
+      // the desk was read again after a press with no answer: where the card stands now. A kept row goes when the card is closed.
+      view.now = () => {
+        if (view.card.status === "closed" && keepRow) { keepRow = false; drawRow(); }
+        return view.card.status === "open" ? BACK : "The assistant answers again. This card is " + view.card.status + " now.";
+      };
+      view.owed = () => [...locks.values()].some((l) => l.owed);
+      const keyOf = (b, sub) => str(sub) + "/" + str(b.button);
+
+      // ---- open and fold
+      function setOpen(on) {
+        body.hidden = !on; card.classList.toggle("big", on); head.setAttribute("aria-expanded", String(on));
+        if (on) read("cards", { card: view.card.card });         // tells the desk it is open, which takes the Due tag off
+        if (on) { note.hidden = true; if (view.card.due) { dueSeen = true; due.hidden = true; } if (view.card.failed) showFailedMail(); }
+        else { if (openFan && card.contains(openFan)) closeFan(); if (leaving) { fade(leaving); leaving = ""; } if (keepRow) { keepRow = false; drawRow(); } }
+      }
+      view.big = () => !body.hidden;
+      view.shut = () => { if (!body.hidden) setOpen(false); };
+      view.unfade = () => { card.style.opacity = ""; note.hidden = true; leaving = ""; being(); };
+      view.toggle = () => {
+        const on = body.hidden;
+        if (on) views.forEach((o) => { if (o !== view) o.shut(); });
+        setOpen(on);
+        if (on) clearOfTop(card);
+      };
+      function fade(t) { card.style.opacity = ".6"; note.textContent = t; note.hidden = false; }
+      function done(t) { leaving = ""; setOpen(false); fade(t); away(); }
+      // note 36: a folded card that no longer belongs to the list leaves it by itself once its closing line has shown for a moment
+      function away() {
+        clearTimeout(view.awayAt);
+        view.awayAt = setTimeout(() => { if (stopped || view.big() || belongs(view.card) || !card.parentNode) return; card.remove(); arrange(false); }, 1500);
+      }
+      head.onclick = view.toggle;
+      head.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); view.toggle(); } };
+      bgt.onclick = () => { bgl.hidden = !bgl.hidden; cnc.hidden = bgl.hidden || !hasCnc; };
+      const unwritten = () => view.card.status !== "closed" && !list(view.card.what).length && !view.card.failed;
+      function being() {
+        if (!body.hidden || leaving || card.style.opacity) return;
+        if (unwritten()) { note.textContent = "Being written"; note.hidden = false; } else if (note.textContent === "Being written") note.hidden = true;
+      }
+
+      // ---- the card left the list: it folds by itself 0.7 seconds later (Got it folds it at once); when that was not his own press and he
+      // is typing on it, only once he is out of the box. Folded, it leaves the list a moment later with no reload (note 36).
+      const gone = () => (view.card.status === "waiting" ? "Off your list. It comes back when someone answers or a date comes." : list(view.card.sub_cards).length ? "Every part is closed, so the card is closed." : "This card is closed.");
+      const typing = () => Date.now() - partAt > 20000 && inside(body) && document.activeElement.matches("input,textarea,select") && !!str(document.activeElement.value).trim();
+      function left(before) {
+        if (view.card.status === before) { if (leaving) foldSoon(); return; }
+        if (view.card.status === "open") { view.unfade(); return; }
+        if (before !== "open" || !card.parentNode) return;
+        if (body.hidden) { if (!card.style.opacity) fade(gone()); away(); return; }
+        leaving = gone();
+        foldSoon();
+      }
+      function foldSoon() { setTimeout(() => { if (leaving && view.card.status !== "open" && !typing()) done(gone()); }, 700); }
+      view.part = () => { partAt = Date.now(); if (leaving) foldSoon(); };
+      // he pressed Hide these, Mark as spam or Unsubscribe: the row he pressed it in stays in front of him until the card is folded
+      const drawRow = () => piece("buttons", [view.card.buttons, view.card.status === "closed"], (!!openFan && copts.contains(openFan)) || (keepRow && view.card.status === "closed"), drawButtons);
+
+      // ---- draw it again from the record; a piece he has open or is typing in waits until he is out of it
+      function piece(name, data, held, draw) {
+        const k = JSON.stringify(data === undefined ? null : data);
+        if (was[name] === k || held) return;
+        was[name] = k; draw();
+      }
+      view.update = (c, began) => {
+        if (view.pending) return;                              // the press on its way reads again when it is answered
+        const before = view.card.status, about = c.about || {}, b = list(c.background), other = about.channel && about.channel !== "email";
+        if (c.due && !view.card.due) dueSeen = view.big();
+        view.card = c;
+        st.className = "tag st" + (["need", "q", "fyi"].includes(c.tag) ? " " + (c.tag === "q" ? "ask" : c.tag) : ""); st.textContent = str(c.tag_words); st.hidden = !c.tag_words;
+        ar.textContent = str(c.area); ar.hidden = !c.area;
+        [st, ar].forEach((t) => t.classList.toggle("long", /\S{18}/.test(t.textContent)));      // only an unusually long word may break in a tag
+        who.textContent = [str(c.sender), age(c.date)].filter(Boolean).join(", "); who.setAttribute("data-when", str(c.date));
+        due.hidden = !c.due || dueSeen;
+        title.textContent = str(c.title) || "(no subject)";
+        piece("what", [c.what, c.about, !!c.failed], inside(what), () => {
+          const own = list(c.lines).map((l) => str(l.line));                     // a line with its own buttons is shown with them, below
+          cwl.replaceChildren(...(unwritten() ? ["Being written"] : list(c.what).filter((w) => !own.includes(w))).map((w) => el("li", {}, w)));
+          cown.replaceChildren(...(about.message_id ? [sourceLink(view, !other ? "Open the email this card is about" : about.channel === "text" ? "Open the text this card is about" : "Open the message this card is about", c.about)] : []));
+          cown.hidden = !about.message_id; what.hidden = !cwl.children.length && cown.hidden;
+        });
+        piece("extra", [c.ticks, c.lines, c.status === "closed"], inside(extra), drawExtra);
+        piece("bg", b, inside(bgl), () => {
+          bgt.textContent = "Background (" + b.length + ")"; bgt.hidden = !b.length;          // no Background button with nothing in it
+          bgl.replaceChildren(...b.map((l) => el("li", {}, el("span", { class: "src" }, shortDay(l.date)), " ", list(l.source).length ? sourceLink(view, str(l.words), l.source) : str(l.words))));
+        });
+        piece("cnc", c.could_not_confirm, false, () => { const x = list(c.could_not_confirm); cncl.replaceChildren(...x.map((w) => el("li", {}, w))); hasCnc = !!x.length; cnc.hidden = bgl.hidden || !hasCnc; });
+        drawRow();
+        piece("failed", c.failed, false, drawFailed);
+        timing.textContent = str(c.timing); ctim.hidden = !c.timing;
+        const ss = list(c.sub_cards), seen = new Set(ss.map((s) => str(s.sub_card)));
+        subs.hidden = !ss.length;
+        parts.forEach((p, k) => { if (!seen.has(k) && !p.held()) { p.el.remove(); parts.delete(k); } });
+        ss.forEach((s) => { const k = str(s.sub_card); if (!parts.has(k)) { parts.set(k, subView(s)); subs.append(parts.get(k).el); } parts.get(k).update(s); });
+        piece("rasks", [c.rule_asks, c.card], inside(rasks) && document.activeElement.matches("textarea,input"), () => {
+          const ra = opts.ruleAsk ? list(c.rule_asks) : [];
+          rasks.replaceChildren(...ra.map((r) => el("div", { class: "rask" }, opts.ruleAsk(r, c.card)))); rasks.hidden = !ra.length;
+        });
+        log.update(c.log);
+        if (c.working) (view.where || log).busy(true); else { log.busy(false); parts.forEach((p) => p.log.busy(false)); view.where = null; }
+        const free = began && !c.working ? [...locks].filter((l) => began > l[1].at) : [];
+        free.forEach((l) => locks.delete(l[0]));
+        markLocks(); being(); left(before);
+        free.forEach((l) => { if (l[1].then) l[1].then(); });
+      };
+      // what only the desk's own cards have: the first day's list of senders with ticks, and the morning list with a button on each line
+      function drawExtra() {
+        const c = view.card, ticks = list(c.ticks), lines = list(c.lines);
+        extra.hidden = !lines.length && (!ticks.length || c.status === "closed"); extra.replaceChildren();
+        lines.forEach((l) => {
+          const said = el("span", { class: "nl", role: "status" }), bs = [];
+          const b = (face, go, good, words) => { const n = el("button", { type: "button", class: "altbtn", on: { click: async () => {
+            bs.forEach((x) => { x.disabled = true; });
+            const r = await hold(view, go); const ok = good(r); said.textContent = ok ? words(r) : unsure(r, "that was done", "Not done: "); if (!ok && !isLost(r)) bs.forEach((x) => { x.disabled = false; });
+          } } }, face); bs.push(n); };
+          if (l.undo != null) b("Undo", () => press("undo", { entry: l.undo }), (r) => !!r && r.undone === true, () => "Undone.");
+          if (l.rule != null) b("That was wrong", () => press("rule_wrong", l.undo != null ? { rule: l.rule, action: l.undo } : { rule: l.rule }), (r) => !bad(r) && r.level != null,
+            (r) => "That rule is back at level 1." + (r.undone === true ? " This one is undone." : r.undone === false ? " This one could not be undone: " + str(r.why) : ""));
+          extra.append(el("div", { class: "m" }, str(l.line), el("div", { class: "sendrow" }, bs, said)));
+        });
+        if (ticked && c.status === "closed") {
+          extra.hidden = false;
+          extra.append(el("div", { class: "m" }, ticked.words, ticked.undos.map((u) => el("div", {}, u.name, undoRow("Take back", () => press("hide", { remove: u.undo }), (x) => !!(x && x.removed), "Taken back.", view)))));
+        }
+        if (!ticks.length || c.status === "closed") return;
+        const boxes = ticks.map((t) => { const i = el("input", { type: "checkbox" }); i.checked = t.on !== false; return i; }), said = el("span", { class: "nl", role: "status" });
+        const go = el("button", { type: "button", class: "savebtn", on: { click: async () => {
+          go.disabled = true; boxes.forEach((i) => { i.disabled = true; });
+          let n = 0; const not = [], undos = [];
+          for (let i = 0; i < ticks.length; i++) {              // one at a time; a sender the desk refuses is named and gets cards
+            if (!boxes[i].checked) continue;
+            const r = await press("hide", { sender: ticks[i].sender, by: "address", why: "junk" });
+            if (isLost(r)) { said.textContent = "The assistant did not answer. Press again: what is on the hide list already stays as it is."; go.disabled = false; boxes.forEach((x) => { x.disabled = false; }); return; }
+            if (r && r.saved) { n++; if (r.undo != null) undos.push({ name: str(ticks[i].name || ticks[i].sender), undo: r.undo }); } else not.push(str(ticks[i].name || ticks[i].sender) + " (" + why(r) + ")");
+          }
+          const j = await hold(view, () => press("junk_all", {}));
+          if (bad(j) || !j.went) { said.textContent = n + " hidden, but the mail that waits was not sorted yet: " + why(j); go.disabled = false; return; }
+          said.textContent = n + (n === 1 ? " sender" : " senders") + " hidden. The rest is being sorted." + (not.length ? " Not hidden: " + not.join("; ") + "." : "");
+          ticked = { words: said.textContent, undos };
+        } } }, "Hide the ticked ones");
+        extra.append(el("div", { class: "ticks" }, ticks.map((t, i) => el("label", {}, boxes[i], el("span", {}, str(t.name || t.sender), el("small", {}, " " + str(t.sender) + ", " + (t.n === 1 ? "1 email" : str(t.n) + " emails")))))), el("div", { class: "sendrow" }, go, said));
+      }
+      // Change it, on a rule's question: his own words in four boxes, sent with the question's own rule and answer
+      async function changeRule(b) {
+        const a = (b.does || {}).args || {}, r = await read("rules", { book: true }), rule = list(r && r.rules).find((x) => str(x.rule) === str(a.rule)) || {};
+        const f = {}, said = el("span", { class: "nl", role: "status" }), names = [["when", "When"], ["do", "Do this"], ["because", "Because"], ["unless", "Unless"]];
+        const go = el("button", { type: "button", class: "savebtn", on: { click: async () => {
+          const text = {}; names.forEach((n) => { text[n[0]] = f[n[0]].value.trim(); });
+          if (!text.when || !text.do) { said.textContent = "It needs at least When and Do this."; return; }
+          go.disabled = true;
+          const x = await hold(view, () => press("rule_confirm", { rule: a.rule, answer: "change", text, card: view.card.card }));
+          if (bad(x)) { offUntil(x, view, go, said, "this was saved"); return; }
+          said.textContent = "queued" in x ? "Your words are being checked against your other rules." : "Saved.";
+        } } }, "Save my words");
+        log.add("card", el("div", { class: "cform" }, names.map((n) => { const t = f[n[0]] = el("textarea", { rows: 2 }); t.value = str(rule[n[0]]); return el("label", {}, n[1] + " ", t); }), go, said));
+      }
+      function drawButtons() {
+        const was1 = inside(copts) ? document.activeElement.getAttribute("data-button") : null;
+        copts.replaceChildren(...(view.card.status === "closed" ? [el("button", { class: "btn opt std", type: "button", title: "Puts this card back on the list.", "data-reopen": true }, "Open again")]
+          : list(view.card.buttons).map((b) => {
+            const n = button(b, "data-std"); n.setAttribute("data-lock", keyOf(b));
+            return b.kind === "standard" && (b.name === "hide" || b.name === "spam") ? el("span", { class: "fanw" }, n) : n;
+          })));
+        copts.hidden = !copts.children.length;
+        const n = was1 && row().find((x) => x.getAttribute("data-button") === was1); if (n) n.focus({ preventScroll: true });
+      }
+      function drawFailed() {
+        const f = view.card.failed; fail.hidden = !f; fail.replaceChildren(); if (!f) return;
+        const said = el("span", { class: "nl", role: "status" });
+        const b = f.try_again ? el("button", { type: "button", class: "btn opt std", on: { click: async () => {
+          b.disabled = true; said.textContent = "Writing it again.";
+          const r = await hold(view, () => press("retry", { card: view.card.card }));
+          if (bad(r)) offUntil(r, view, b, said, "the assistant took that on");
+        } } }, "Try again") : null;
+        fail.append(el("span", {}, "This card could not be written: " + str(f.why))); if (b) fail.append(el("div", { class: "sendrow" }, b, said));
+        if (view.big()) showFailedMail();
+      }
+      async function showFailedMail() {
+        if (!view.card.about || fail.querySelector(".mail-msg") || fail.busy) return;
+        fail.busy = true; const box = await showSource(view.card.about); fail.busy = false;
+        if (view.card.failed && !fail.querySelector(".mail-msg")) still(() => fail.append(box));
+      }
+
+      // ---- presses on the card's own row
+      const row = () => [...copts.querySelectorAll("button.opt")];
+      const tell = (b, args) => hold(view, () => (b.kind === "standard" ? press("standard", Object.assign({ card: view.card.card, button: b.name }, args)) : press("card_button", Object.assign({ card: view.card.card, button: b.button }, args))));
+      copts.onclick = async (e) => {
+        const f = e.target.closest("button.fanb"), n = e.target.closest("button.opt");
+        if (f) { fanPressed(f.closest(".fanw").querySelector("button.opt"), f); return; }
+        if (!n) return;
+        if (n.hasAttribute("data-reopen")) { reopen(n); return; }
+        if (n.parentNode.classList.contains("fanw")) { showFan(n.parentNode); return; }
+        closeFan();
+        const b = n.spec, k = b.kind === "standard" ? b.name : "", w = STD[k] || ["", ""], mine = "Do option " + (row().indexOf(n) + 1) + ": " + str(b.face) + ". " + str(b.hover), key = keyOf(b);
+        if (k === "remind") {                                  // one picker: a second press goes to the one that is there
+          const there = remindRow && remindRow.isConnected && remindRow.querySelector(".pickday");
+          if (there) { there.focus(); return; }
+        }
+        if (b.does && b.does.call === "rules.confirm" && (b.does.args || {}).answer === "change") { changeRule(b); return; }
+        if (!lock(key)) return;
+        log.add("you", mine, mine, str(b.face));
+        if (k === "remind") { locks.delete(key); markLocks(); remindRow = dayPicker(log, w[0], tomorrow(), "Remind me then", (until) => tell(b, { choice: { until } }), view, w[1], true); return; }
+        if (k === "unsub") keepRow = true;
+        log.busy(true);
+        const r = await tell(b, {}); log.busy(false); unlock(key, r, () => log.add("card", view.now()));
+        if (r && r.form) { log.add("card", [w[0], becomes(w[1])]); calForm(log, r.form, (choice) => tell(b, { choice }), view); return; }
+        if (k === "got" && r && r.done) { got(); return; }
+        const okay = await answer(r, view, log, w[0], w[1]);
+        await refresh();
+        if (okay && k === "wait" && view.card.until) { if (waitRow && waitRow.querySelector(".pickday")) waitRow.remove(); waitRow = changeDay(log, view.card, (until) => tell(b, { choice: { until, whose: view.card.whose } })); }
+      };
+      // after Wait for reply, on the card or on a sub-card: whom it waits for, until when, and another day
+      const changeDay = (l, c, save) => dayPicker(l, (c.whose ? "Waiting for " + c.whose + " until " : "Waiting until ") + weekDay(c.until) + ". Another day: ", dayOf(toDate(c.until)), "Change the day", save, view);
+      // Got it on the main card of a card with sub-cards closes it only when every part is closed
+      async function got() {
+        await refresh();
+        const c = view.card, ss = list(c.sub_cards), stays = c.status === "open" && ss.some((s) => s.state !== "closed");
+        if (stays) { log.add("card", "Noted: you have seen this. The card stays while a part is open."); return; }
+        log.add("card", c.status === "waiting" ? gone() : [c.about && (c.about.channel || "email") === "email" ? STD.got[0] : "This card is closed. Nothing is sent.", becomes(STD.got[1])]);
+        done(c.status === "waiting" ? gone() : "Closed with Got it."); head.focus({ preventScroll: true }); clearOfTop(card);
+      }
+      async function fanPressed(n, f) {
+        const b = n.spec, how = f.getAttribute("data-fan"), hide = b.name === "hide", mine = "Do option " + (row().indexOf(n) + 1) + ": " + str(b.face) + ", " + f.textContent + ".", key = keyOf(b);
+        if (!lock(key)) { closeFan(); return; }
+        keepRow = true;
+        log.add("you", mine, mine, str(b.face) + ", " + f.textContent);
+        closeFan(); n.focus({ preventScroll: true }); log.busy(true);
+        // the address the server hides by: the card's hide_from, from its last received message (note 50), never its first message's From line
+        const a = view.card.about || {}, mail = a.message_id && (a.channel || "email") === "email";
+        const r = await tell(b, how === "addr" ? { choice: { by: "address" } } : {});
+        log.busy(false); unlock(key, r, () => log.add("card", view.now()));
+        if (bad(r) || r.done === false) { log.add("card", no(r)); return; }
+        const addr = str(view.card.hide_from) || str(r.sender) || str(view.card.sender) || "this sender", acct = mail && a.mailbox ? " (" + a.mailbox + ")" : "";
+        const back = (undo) => (undo == null ? null : undoRow("Take back", () => press("hide", { remove: undo }), (x) => !!(x && x.removed), "Taken back.", view));
+        if (how === "addr") {
+          log.add("card", [hide ? "There are no more cards for any mail from " + addr + ". All of it still arrives and stays in your mailbox" + acct + "."
+            : "Everything from " + addr + " is hidden in your assistant from now on. Nothing is moved at the mail service, and you can take it back.", back(r.undo)]);
+          return;
+        }
+        // Subject: the words it matches; This kind (Hide these only, note 27): the kind of mail, a rule he corrects before Save
+        const kind = how === "kind", words = el("input", { type: "text", class: "fld", "aria-label": kind ? "The kind of mail" : "Words it matches in the subject" }),said = el("span", { class: "nl", role: "status" }), top = el("span", { class: "pvh" }, "Not saved yet.");
+        words.value = kind ? str(view.card.hide_kind) || str(r.choose && r.choose.kind) : hide && "hide_subject" in view.card ? str(view.card.hide_subject) : str(r.choose && r.choose.words);
+        const save = el("button", { class: "savebtn", type: "button", on: { click: async () => {
+          const t = words.value.trim(); if (!t) { said.textContent = "It needs some words."; return; }
+          save.disabled = words.disabled = true; said.textContent = "";
+          const x = await tell(b, { choice: { by: kind ? "kind" : "subject", words: t } });
+          if (x && x.done && kind) { words.replaceWith(t); save.closest(".pv").replaceWith(el("span", { class: "pvh" }, "Saved. Anything your rule needs from you comes on a new card at the top.")); }
+          else if (x && x.done) { top.textContent = "Saved."; words.replaceWith(t); save.parentNode.replaceWith(back(x.undo) || ""); }
+          else { offUntil(x, view, save, said, "this was saved", () => { words.disabled = save.disabled; top.textContent = save.disabled ? "This card is closed now." : "Not saved yet."; }); words.disabled = save.disabled; if (isLost(x)) top.textContent = "Not known whether this was saved."; }
+        } } }, "Save");
+        if (kind) {
+          log.add("card", ["A rule, for " + addr + " only: when mail from this sender is ", el("span", { class: "subjw" }, el("b", {}, '"', words, '"')), ", hide it. Correct the kind if it is wrong. Once you say yes to the rule, that mail gets no cards and stays in your mailbox, and the morning summary lists what it hid. Other mail from this sender still comes.",
+            el("div", { class: "pv" }, top, el("div", { class: "sendrow" }, save, said))]);
+          return;
+        }
+        log.add("card", ["For " + addr + " only. Words it matches in the subject: ", el("span", { class: "subjw" }, el("b", {}, '"', words, '"'), "."), " " + (hide
+          ? "Mail from this sender with those words gets no cards and stays in your mailbox." : "Mail from this sender with those words is hidden in your assistant, and you can take it back.") + " Other mail from this sender still comes.",
+          el("div", { class: "pv" }, top, el("div", { class: "sendrow" }, save, said))]);
+      }
+      async function reopen(n, words) {
+        if (n) n.disabled = true;
+        const r = await hold(view, () => press("reopen", words ? { card: view.card.card, words } : { card: view.card.card }));
+        if (n) n.disabled = false;
+        if (bad(r) || r.card == null) { log.add("card", no(r)); return isLost(r) ? null : false; }
+        await refresh(); if (str(r.card) !== str(view.card.card)) open(r.card);
+        return true;
+      }
+      view.link = (u, l) => {
+        const safe = https(u); if (!safe || [...card.querySelectorAll(".m a")].some((a) => a.href === safe)) return;
+        (l || log).add("card", ["This needs a web page. Open it here: ", el("a", { href: safe, target: "_blank", rel: "noopener noreferrer" }, safe)]);
+      };
+      async function typed(i, l, sub) {
+        const t = i.value.trim(); if (!t) return; i.value = "";
+        const n = l.add("you", t, t);
+        // no answer: his words go back in the box only when the desk, read again, has no record of them
+        const look = () => view.late(() => {
+          const has = l.recorded(n); if (has == null) return;
+          l.add("card", has ? "The assistant answers again: it has your words." : "The assistant answers again: it has no record of those words." + (i.value ? "" : " They are back in the box.")); if (!has && !i.value) i.value = t;
+        });
+        if (view.card.status === "closed" && sub == null) { const x = await reopen(null, t); if (x === null) look(); else if (!x && !i.value) i.value = t; return; }
+        view.where = l; l.busy(true);
+        const r = await hold(view, () => press("say", sub == null ? { card: view.card.card, words: t } : { card: view.card.card, words: t, sub_card: sub }));
+        if (isLost(r)) { l.busy(false); l.add("card", no("Not known whether that reached the card. The assistant did not answer.")); look(); return; }
+        if (bad(r)) { view.where = null; l.busy(false); l.add("card", no("That did not reach the card. " + why(r))); if (!i.value) i.value = t; }
+      }
+      form.onsubmit = (e) => { e.preventDefault(); typed(inp, log); };
+
+      // ---- sub-cards
+      function subView(s0) {
+        const name = el("b"), sst = el("span", { class: "sst" }), h = el("div", { class: "shead" }, el("span", { class: "sic", "aria-hidden": "true" }), name, sst);
+        const stx = el("div", { class: "stx" }), sopts = el("div", { class: "sopts" }), slog = el("div", { class: "slog", "aria-live": "polite" }), l = makeLog(slog, view, false);
+        const i = el("input", { type: "text", autocomplete: "off", placeholder: "Talk about this part" }), f = el("form", { class: "sform" }, i, el("button", { class: "btn", type: "submit" }, "Send"));
+        const dbox = el("div", { class: "slog", "aria-live": "polite" }), dlog = makeLog(dbox, view, false);      // under the head of a part he just set waiting: the day change
+        const sb = el("div", { class: "sbody" }, stx, sopts, slog, f), x = el("section", { class: "scard", "data-sub": str(s0.sub_card) }, h, sb, dbox);
+        const state = () => x.getAttribute("data-state");
+        let s = s0, buttons = "", fresh = true, pressed = false;
+        function paint(to, words) {
+          x.setAttribute("data-state", to); x.setAttribute("data-line", words || "");
+          sst.textContent = to === "open" ? "Open" : to === "waiting" ? words : "Closed: " + words;
+          sb.hidden = to !== "open";
+          if (to === "open") { h.removeAttribute("role"); h.removeAttribute("tabindex"); } else { h.setAttribute("role", "button"); h.setAttribute("tabindex", "0"); }
+        }
+        // he is typing here, or has a form open here, and did not press anything that ends it
+        const held = () => state() === "open" && !pressed && (!!i.value.trim() || document.activeElement === i || l.dirty());
+        function update(next) {
+          s = next; const to = ["waiting", "closed"].includes(s.state) ? s.state : "open";
+          name.textContent = str(s.name); i.setAttribute("aria-label", "Talk about: " + str(s.name)); stx.textContent = str(s.question); stx.hidden = !s.question;
+          const words = to === "waiting" ? (s.whose ? "Waiting for " + s.whose + (s.until ? " until " + weekDay(s.until) : "") : str(s.line) || (s.until ? "Back " + weekDay(s.until) : "Waiting")) : str(s.line);
+          if (to === "open" || !held()) paint(to, words);
+          if (to !== "open") pressed = false;
+          if (to !== "waiting") dlog.clear();
+          const k = JSON.stringify(s.buttons || []);
+          if (k !== buttons && !inside(sopts)) { buttons = k; sopts.replaceChildren(...list(s.buttons).map((b) => { const n = button(b, "data-act"); n.setAttribute("data-lock", keyOf(b, s.sub_card)); return n; })); sopts.hidden = !sopts.children.length; }
+          l.update(s.log);
+          if (fresh && s.draft && to === "open" && !l.has(s.draft)) l.draft(s.draft);
+          fresh = false;
+        }
+        async function openPart() {
+          if (state() === "open") return;
+          const old = [state(), x.getAttribute("data-line")];
+          l.clear(); dlog.clear(); paint("open"); card.style.opacity = ""; leaving = "";
+          const r = await hold(view, () => press("sub_open", { card: view.card.card, sub_card: s.sub_card }));
+          if (bad(r) || r.sub_card == null) { paint(old[0], old[1]); log.add("card", no(unsure(r, "that part opened", "That part did not open. "))); if (isLost(r)) view.late(); }
+        }
+        h.onclick = openPart;
+        h.onkeydown = (e) => { if (state() !== "open" && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openPart(); } };
+        sopts.onclick = async (e) => {
+          const n = e.target.closest("button.opt"); if (!n) return;
+          const b = n.spec, k = b.kind === "standard" ? b.name : "", key = keyOf(b, s.sub_card);
+          if (!lock(key)) return;
+          l.clear();
+          const go = async (choice) => {
+            const r = await tell(b, choice ? { sub_card: s.sub_card, choice } : { sub_card: s.sub_card });
+            if (r && r.done) { pressed = true; view.part(); }
+            else if (choice && isLost(r)) { pressed = true; view.late(() => { pressed = false; }); }      // if the desk did it, the next reading closes the part
+            return r;
+          };
+          if (k === "remind") { locks.delete(key); markLocks(); dayPicker(l, "This part comes back tomorrow, or on a day you pick.", tomorrow(), "Remind me then", (until) => go({ until }), view, null, true); return; }
+          l.busy(true);
+          const r = await go(); l.busy(false); unlock(key, r, () => l.add("card", BACK));
+          if (r && r.form) { calForm(l, r.form, go, view); return; }
+          const okay = await answer(r, view, l, "", "");
+          await refresh();
+          if (okay && k === "wait" && s.state === "waiting" && s.until) { dlog.clear(); changeDay(dlog, s, (until) => go({ until, whose: s.whose })); }
+        };
+        f.onsubmit = (e) => { e.preventDefault(); typed(i, l, s.sub_card); };
+        return { el: x, log: l, held, update };
+      }
+      view.update(first);
+      return view;
+    }
+
+    function open(cardId) {
+      const v = views.get(str(cardId)); if (!v) return false;
+      if (!v.el.parentNode) setFilter(v.card.status === "closed" ? "done" : "all");
+      if (!v.big()) v.toggle(); else clearOfTop(v.el);
+      v.head.focus({ preventScroll: true });
+      return true;
+    }
+
+    // what had to wait while he was typing is drawn a moment after he is out of it, from what was already read
+    let later = 0;
+    const redraw = () => { if (stopped || pointer) return; still(() => views.forEach((v) => { if (!v.absent) v.update(v.card); })); };
+    feed.addEventListener("focusout", () => { clearTimeout(later); later = setTimeout(redraw, 500); });
+    const down = () => { pointer = true; }, up = () => { setTimeout(() => { pointer = false; }, 0); };
+    root.addEventListener("pointerdown", down);
+    document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up); document.addEventListener("dragend", up);
+    window.addEventListener("resize", placeFan); window.addEventListener("blur", up); document.addEventListener("keydown", onKey);
+    const unlisten = opts.listen && opts.listen(changed);
+    refresh();
+    return {
+      open: (c) => (views.has(str(c)) ? Promise.resolve(open(c)) : refresh().then(() => open(c))),
+      refresh,
+      current: () => { const v = [...views.values()].find((x) => x.big()); return v ? str(v.card.card) : null; },       // the open card, for "this card" in the chat
+      stop() {
+        stopped = true; clearTimeout(timer); clearTimeout(later); clearTimeout(watching);
+        document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); document.removeEventListener("dragend", up);
+        window.removeEventListener("resize", placeFan); window.removeEventListener("blur", up); document.removeEventListener("keydown", onKey);
+        if (!reader.hidden) closeReader();
+        if (typeof unlisten === "function") unlisten();
+        root.remove();
+      },
+    };
+  }
+  return { mount };
+})();

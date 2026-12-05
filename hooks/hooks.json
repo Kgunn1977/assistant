@@ -1,9 +1,9 @@
 {
-  "description": "Desk mail: before every send the app asks you, even after you chose always allow or in automatic mode, and the desk is left a one-time mark for that exact email.",
+  "description": "Assistant mail: before every send the app asks you, even after you chose always allow or in automatic mode, and the assistant is left a one-time mark for that exact email.",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": ".*desk-mail.*mail_send",
+        "matcher": ".*assistant-mail.*mail_send",
         "hooks": [
           {
             "type": "command",

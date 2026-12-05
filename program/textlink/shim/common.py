@@ -35,7 +35,7 @@ def log_line(path, line):
     """The texts log goes to the desk (texts.log); any other log is a local file."""
     if os.path.basename(path) == "texts.log" and os.environ.get("DESK_TEXTS_URL"):
         try:
-            from _desk import call
+            from _assistant import call
             call("log", {"entry": str(line)}, timeout=5)
             return
         except Exception:  # noqa: BLE001  fall back to the local file

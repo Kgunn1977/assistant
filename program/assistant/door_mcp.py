@@ -1,0 +1,174 @@
+"""The tool door as a Claude run's one tool server (MCP over stdio, one JSON message per line).
+
+The runner starts a Claude run with this as its only tool server (--strict-mcp-config) and puts the turn's pass in the
+run's environment as DESK_PASS (never on the command line, in the brief or in a file; P2, P18). Each tool request is
+forwarded to the door on the page server, inside this computer only, with the pass in the connection header. The door
+checks the pass and the role; this bridge decides nothing.
+
+Environment: DESK_PASS (required), DESK_DOOR (default http://127.0.0.1:8770/door).
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+DOOR = os.environ.get("DESK_DOOR", "http://127.0.0.1:8770/door")
+HELP = {
+    "look": "Look at cards, past cards, rules that fit, and text conversations. op: cards, past_card, rules, texts, text_file, text_link (the text link's state and its logs, no arguments), hide_list (main session only, no arguments: each hide entry's sender, words or kind, why and when added). A list of cards is short; "
+            "card_asked (its number) gives one whole.",
+    "mail": "Mail, calendar and contacts through the assistant: find (the index: words, person, sender, recipient, subject, date_from, "
+            "date_to, mailbox, message_id, thread, channel, page), search (mailbox, sender, recipient, subject, date_from, date_to, "
+            "message_id, folder), read and attachment (mailbox, message_id, date), accounts, calendars, events, contacts; changes "
+            "(mark_read, move, ...: items [{mailbox, message_id, date}], folder) and draft (kind, mailbox, to, cc, bcc, subject, body, "
+            "answers, answer, event, calendar, conversation) go through the safety gate. event_add, event_change, event_remove: items [the "
+            "event's id], event, event_id, base (the version shown), calendar, occurrence (one date of a series), ics (event_add, only by the "
+            "owner's press: the invite's calendar text; items then names its UID). contact_add, contact_change, contact_remove: items [the "
+            "contact's id], contact {vcard, book_id, id}.",
+    "act": "Write (content), close (reason, evidence), sub_close (sub_card, reason, evidence) or park (wait: sub_card, until, whose) your card; "
+           "draft an email or text; propose (text, categories), vote on (rule, up, why) or note the use of a rule (rule_used: rule); for an "
+           "addition, bring_in (message) and own_card (title, text).",
+    "ask": "Leave a request for the main session. It never waits; the answer comes as your card's next turn.",
+    "main": "Main session only: ask a card a question (ask_card: card_asked, question), or a reserved tool with the owner's Allow (reserved: "
+            "tool, input, why). Only in a turn the owner's own chat message started: propose_change (plan), and open_card for a message "
+            "(mailbox, message_id, date; or channel \"text\", message_id, thread).",
+    "app": "The Claude app connector: leave the one-time mark (mark), or send (send).",
+    "apptools": "Every connector and server the owner's Claude app has (Ramp, Drive, Slack and the like): list (each one and its tools, "
+                "marked reads or acts), use (connector, task: what to look up or do, in plain words; the answer comes as your next turn, "
+                "and anything that acts waits for the owner's Allow on the page). Never propose a new tool for an app listed here.",
+}
+# What each op takes, by the names assistant\tools.py reads (a change, a draft: the gate's). tests\test_tools.py holds the two together.
+_MSG, _EVENT = "mailbox message_id date", "items event event_id base calendar occurrence"
+_DRAFT = ("kind mailbox to cc bcc subject body files answers answer event calendar conversation sub_card then wait_until wait_for id drop")
+FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops in {
+    "look": {"cards": "query", "past_card": "card_asked query", "rules": "sender domain category channel", "texts": "conversation", "text_file": "file", "text_link": "", "hide_list": ""},
+    "mail": {"find": "words person sender recipient subject date_from date_to mailbox message_id thread channel page",
+             "search": "mailbox sender recipient subject date_from date_to message_id folder", "read": _MSG, "attachment": _MSG + " part name",
+             "accounts": "", "calendars": "", "events": "date_from date_to calendars", "contacts": "name",
+             **dict.fromkeys(("mark_read", "mark_unread", "flag", "unflag", "take_back", "archive", "trash", "delete_forever"), "items"), "move": "items folder",
+             "event_add": _EVENT + " ics", "event_change": _EVENT, "event_remove": _EVENT,
+             **dict.fromkeys(("contact_add", "contact_change", "contact_remove"), "items contact"), "draft": _DRAFT},
+    "act": {"write": "content", "close": "reason evidence", "sub_close": "sub_card reason evidence", "wait": "sub_card until whose", "draft": _DRAFT,
+            "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text"},
+    "main": {"ask_card": "card_asked question", "reserved": "tool input why", "propose_change": "plan", "open_card": _MSG + " channel thread"},
+    "app": {"mark": "session mode email fingerprint", "send": "email"},
+    "apptools": {"list": "", "use": "connector task", "check": "tool input job"},
+}.items()}
+FIELDS["ask"] = {None: ["request"]}
+_STR, _OBJ = {"type": "string"}, {"type": "object"}
+_LIST = {"type": "array", "items": {"type": "string"}}
+_BUTTON = ("{kind: \"standard\" or \"own\", name (a standard one's: got, hide, spam, unsub, remind, wait, draft, cal, rule), face (short), hover (one line), "
+           "follows: [rule ids], against: [rule ids], hear_back: true or false, yes: {type, items} only for one that needs a yes}")
+CARD = ("write: the whole card, as an object, never as text: {tag: \"need\" (Needs your OK), \"q\" (Question) or \"fyi\" (For you to know), tag_words: its words, "
+        "area, sender, date, title, what: [bullet], about: {mailbox, message_id, date, channel} (only when not set), "
+        "background: [{date, words, source}], could_not_confirm: [words], buttons: [" + _BUTTON + "], "
+        "sub_cards: [{sub_card: its id if it exists, name, question, buttons: [as above], event, open_again: {message, why}}], timing, alert: true or false, "
+        "event: {title, start, end, all_day, place, repeat}, covers: [message ids in this version]}. A source is {mailbox, message_id, date}, with part and "
+        "name too for an attached file, {channel, message_id} for a text, or a list of them.")
+KIND = {  # a field's form; one not here is plain text
+    "content": {**_OBJ, "description": CARD},
+    "date": {"description": "the message's date, as it was given"},
+    "date_from": {"description": "from: ms, or YYYY-MM-DD"}, "date_to": {"description": "to: ms, or YYYY-MM-DD"},
+    "page": {**_OBJ, "description": "{before: the cursor from the last answer, n: how many}"},
+    "items": {"type": "array", "description": "mail: [{mailbox, message_id, date}]; an event or a contact: [its id]"},
+    "event": {**_OBJ, "description": "title, start, end, all_day, location, description; for a draft also guests, or action (edit, remove) with id and base"},
+    "contact": {**_OBJ, "description": "{vcard, book_id, id}"}, "calendars": _LIST, "to": _LIST, "cc": _LIST, "bcc": _LIST,
+    "calendar": {**_STR, "description": "the calendar's id"}, "occurrence": {"description": "one date of a series: its recurrence_id"},
+    "base": {"description": "the version mark shown"}, "ics": {**_STR, "description": "only by the owner's press: the invite's calendar text"},
+    "kind": {**_STR, "enum": ["email", "reply", "reply_all", "forward", "text", "invite_answer", "event", "addition"]},
+    "answers": {**_OBJ, "description": "the email it answers or forwards: {mailbox, message_id, date}"},
+    "answer": {**_STR, "enum": ["accept", "maybe", "decline"]}, "files": {"type": "array", "description": "[{name, type, path (a file of this card)}]"},
+    "then": {**_STR, "enum": ["close", "wait"]}, "wait_until": {**_STR, "description": "YYYY-MM-DD"}, "until": {**_STR, "description": "YYYY-MM-DD"},
+    "id": {"description": "a waiting draft of yours, to change it"}, "drop": {"type": "boolean"}, "up": {"type": "boolean"},
+    "text": {"description": "propose: {when, do, because, unless, does: {type, folder}}, type one of mark_read, mark_unread, flag, unflag, move, trash, send, event_add, "
+                            "contact_add, unsubscribe, hide, spam, remind, wait, draft, close; leave does out when none fits; own_card: the words"},
+    "categories": {**_OBJ, "description": "{channel, senders, domains, subjects}"}, "rule": {"description": "the rule's number"}, "message": _OBJ,
+    "input": {"description": "what that tool takes"}, "query": {"description": "senders, domains, words, channel"}, "email": _OBJ,
+    "file": {"description": "the file's id or name, as texts gave it"}, "plan": {**_OBJ, "required": ["title", "says", "kind", "name"], "properties": {
+        "title": _STR, "says": {**_STR, "description": "what would change, in plain words; with code also what it does"},
+        "kind": {**_STR, "enum": ["page", "style", "brief", "check", "timed job", "tool", "connector"],
+                 "description": "page: a piece of the page in its own frame; style: CSS for the page; brief: lines added to one of the assistant's briefs; check: a sorting "
+                                "check that can only say make a card; tool: one your sessions can use; connector: another message channel"},
+        "name": {**_STR, "description": "small letters, digits, dashes"},
+        "pass": {**_LIST, "description": "with code: the door tools its program may use, like mail.find, mail.read, act.own_card, act.bring_in; leave out for none"},
+        "brief": {**_STR, "enum": ["card", "card_edit", "card_check", "main", "sorting", "sent", "rule_check", "style"], "description": "kind brief: which one"},
+        "every": {"description": "kind timed job: minutes (15 or more), or a time of day like \"07:30\""},
+        "replaces": {**_STR, "description": "the name of the addition it changes, if it is there already"}}},
+}
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # loopback goes direct, never via a proxy
+
+
+def _door(body):
+    req = urllib.request.Request(DOOR, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json",
+                                          "X-Desk-Pass": os.environ.get("DESK_PASS", "")})
+    try:
+        with _opener.open(req, timeout=120) as r:
+            return json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read() or b"{}")
+        except ValueError:
+            return {"ok": False, "why": f"door answered HTTP {e.code}"}
+    except (urllib.error.URLError, OSError) as e:
+        return {"ok": False, "why": f"the assistant is not reachable ({type(e).__name__}); is it running?"}
+
+
+def _tools():
+    got = _door({"tool": "list"})
+    out = []
+    for name, ops in (got.get("tools") or {}).items():
+        if name == "added":                                     # the owner's own additions: [{name, says}]
+            out.append({"name": name, "description": "Tools the owner added. " + " ".join(f"{t['name']}: {t['says']}" for t in ops),
+                        "inputSchema": {"type": "object", "required": ["name"], "properties": {
+                            "name": {"type": "string", "enum": [t["name"] for t in ops]}, "input": {**_OBJ, "description": "what that tool is given"}}}})
+            continue
+        props = {"op": {"type": "string", "enum": ops}} if ops else {}
+        mine = FIELDS.get(name, {})                             # only the fields of the ops this pass may use
+        props.update((f, KIND.get(f, _STR)) for op in ops or [None] for f in mine.get(op, []))
+        out.append({"name": name, "description": HELP.get(name, name),
+                    "inputSchema": {"type": "object", "properties": props,
+                                    "required": ["op"] if ops else [], "additionalProperties": True}})
+    return out
+
+
+def _answer(msg):
+    method, mid = msg.get("method"), msg.get("id")
+    if method == "initialize":
+        ver = (msg.get("params") or {}).get("protocolVersion") or "2024-11-05"
+        return {"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": ver, "capabilities": {"tools": {}},
+                                                        "serverInfo": {"name": "desk-door", "version": "1"}}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": mid, "result": {"tools": _tools()}}
+    if method == "tools/call":
+        p = msg.get("params") or {}
+        r = _door({"tool": p.get("name"), "args": p.get("arguments") or {}})
+        bad = r.get("refused") or r.get("ok") is False
+        return {"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": json.dumps(r, ensure_ascii=False)}],
+                                                        "isError": bool(bad)}}
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": mid, "result": {}}
+    if mid is None:
+        return None                              # a notification needs no answer
+    return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no such method: {method}"}}
+
+
+def main():
+    for line in sys.stdin.buffer:                # Claude writes UTF-8, whatever this computer's code page; answers are plain ASCII JSON
+        try:
+            msg = json.loads(line.decode("utf-8-sig"))
+        except ValueError:
+            continue
+        if not isinstance(msg, dict):
+            continue
+        try:
+            out = _answer(msg)
+        except Exception as e:  # noqa: BLE001 - one odd request never ends the bridge
+            out = {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32603, "message": f"this request failed ({type(e).__name__})"}}
+        if out is not None:
+            sys.stdout.write(json.dumps(out) + "\n")
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

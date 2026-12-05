@@ -1,0 +1,590 @@
+"""Tool door (map part "tools"): how a session reaches the desk, by pass.
+
+A pass names the role and the card; a new one is made each turn and refused once the turn has ended. Passes live only in
+this process's memory: never in a brief, on a command line or in a file. The runner hands a pass to its run through the
+run's environment, and the run's one tool server (assistant\\door_mcp.py) sends it in the connection header to the door on
+the page server (POST /door, refused unless it came in on this computer). The Claude app connector's pass is made once
+(kept locked by Secrets at first run); only its hash is kept here, so it survives a restart.
+
+A request: {"tool": "look" | "mail" | "act" | "ask" | "main" | "app" | "added", "args": {"op": ..., ...}}.
+{"tool": "list"} answers which tools and ops this pass may use.
+"""
+import base64
+import datetime as dt
+import hashlib
+import html
+import io
+import json
+import os
+import re
+import secrets
+import threading
+import zipfile
+import zlib
+
+from assistant import dbx
+
+OPS = {
+    "look": ["cards", "past_card", "rules", "texts", "text_file", "text_link", "hide_list"],
+    "mail": ["find", "search", "read", "attachment", "accounts", "calendars", "events", "contacts",
+             "mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
+             "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "draft"],
+    "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card"],
+    "main": ["ask_card", "reserved", "propose_change", "open_card"],
+    "app": ["mark", "send"],
+    "apptools": ["list", "use", "check"],
+}
+CHANGES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
+           "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove"}
+ROLES = ("card", "sorting", "main", "builder", "addition", "page", "app", "apprun")
+
+
+# what mail.find takes, by Index.search's own names; "person" is its "who" (a request's "who" is the asker, from the pass)
+FIND = ("words", "sender", "recipient", "subject", "date_from", "date_to", "mailbox", "message_id", "thread", "channel", "page")
+
+
+def _hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _docx(data):
+    """The words of an Office file (docx, xlsx, pptx), from its own zip of XML."""
+    out = []
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for n in sorted(z.namelist()):
+            if re.match(r"(word/(document|footnotes)|xl/sharedStrings|xl/worksheets/sheet\d+|ppt/slides/slide\d+)\.xml$", n) and z.getinfo(n).file_size < 50_000_000:
+                x = re.sub(r"</(w:p|w:tr|a:p|si|row)>", "\n", z.read(n).decode("utf-8", "replace"))
+                out.append(html.unescape(re.sub(r"<[^>]+>", " ", x)))
+    return re.sub(r"[ \t]+", " ", "\n".join(out)).strip()
+
+
+def _pdf(data):
+    """The plain text strings of a PDF, as far as the standard library can read them (a scan, or letters coded by the
+    file's own table, gives nothing)."""
+    out = []
+    for m in re.finditer(rb"stream\r?\n(.*?)endstream", data, re.S):
+        try:
+            s = zlib.decompressobj().decompress(m.group(1), 5_000_000)
+        except zlib.error:
+            continue
+        if b"BT" not in s:
+            continue
+        for part in re.findall(rb"\((?:\\.|[^\\()])*\)|T[*dDJj]", s):
+            out.append(re.sub(r"\\([()\\])", r"\1", part[1:-1].decode("latin-1")) if part[:1] == b"(" else "\n" if part != b"TJ" else " ")
+    text = re.sub(r"\n\s*\n+", "\n", "".join(out)).strip()
+    plain = sum(c.isprintable() or c == "\n" for c in text)
+    return text if text and plain / len(text) > 0.9 else ""
+
+
+_LINK = re.compile(r"https?://([^\s/<>\"]+)/[^\s<>\")\]]{60,}")
+_MEETING = re.compile(r"(^|\.)(zoom\.us|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com|webex\.com)$", re.I)
+
+
+def _lean(text):
+    """An email's words for a run: a long link (a run opens none) only by its site, a meeting's link whole; runs of empty space made one."""
+    text = _LINK.sub(lambda m: m[0] if _MEETING.search(m[1]) else f"https://{m[1]}/...", text)
+    text = re.sub(r"[­͏​-‍⁠﻿]+", "", text)
+    return re.sub(r"(?:[ \t  ]*\r?\n){3,}", "\n\n", re.sub(r"[ \t  ]{2,}", "  ", text)).strip()
+
+
+def _short(h):
+    """A found header with only what a card's helper uses: where the message is, who, when, what about."""
+    out = {k: h[k] for k in ("mailbox", "message_id", "date", "from", "to", "subject") if h.get(k)}
+    if isinstance(out.get("to"), list) and len(out["to"]) > 3:
+        out["to"] = out["to"][:3] + [f"and {len(out['to']) - 3} more"]
+    if h.get("thread") and h["thread"] != h.get("message_id"):
+        out["thread"] = h["thread"]
+    if h.get("channel") == "text":
+        out["channel"] = "text"
+    return {**out, **({"sent": True} if h.get("sent") else {}), **({"read": False} if h.get("read") is False else {})}
+
+
+def _brief_card(c):
+    """A card in a list for a run: what it is, how it stands, and what the owner answered on it."""
+    out = {k: c[k] for k in ("card", "status", "area", "sender", "date", "title", "timing", "until", "whose") if c.get(k)}
+    subs = [{k: s[k] for k in ("sub_card", "name", "state", "line") if s.get(k)} for s in c.get("sub_cards") or []]
+    said = [x.get("words") for x in [*(c.get("log") or []), *(x for s in c.get("sub_cards") or [] for x in s.get("log") or [])] if x.get("who") == "you"]
+    return {**out, **({"sub_cards": subs} if subs else {}), **({"owner_said": said} if said else {})}
+
+
+def _as_text(f):
+    """An attached file for the main session: documents turned to text, never the raw bytes.
+    Gives: {"name", "type", "size", "text"}; with text None and why when it holds no words the desk can read."""
+    f = f or {}
+    out = {k: f.get(k) for k in ("name", "type", "size")}
+    name, kind = str(f.get("name") or "").lower(), str(f.get("type") or "").lower()
+    try:
+        data = base64.b64decode(f.get("base64") or "")
+        if name.endswith((".docx", ".xlsx", ".pptx")):
+            text = _docx(data)
+        elif name.endswith(".pdf") or "pdf" in kind:
+            text = _pdf(data)
+        elif kind.startswith("text/") or name.endswith((".txt", ".csv", ".md", ".json", ".xml", ".html", ".htm", ".ics", ".log")):
+            text = data.decode("utf-8", "replace")
+            if "html" in kind or name.endswith((".html", ".htm")):
+                text = html.unescape(re.sub(r"<(script|style)\b.*?</\1\s*>|<[^>]+>", " ", text, flags=re.S | re.I))
+        else:
+            text = ""
+    except (ValueError, KeyError, zipfile.BadZipFile):
+        text = ""
+    return {**out, "text": text[:200_000]} if text.strip() else {
+        **out, "text": None, "why": "this file could not be turned to text here; a card's helper can open it on its card"}
+
+
+def _canon(item):
+    return json.dumps(item, sort_keys=True)
+
+
+def _refused(why):
+    return {"ok": False, "refused": True, "why": why}
+
+
+def _mark(v):
+    """A tool's mark in app_tools.json, {"marks": ...} (INTERFACES) or the plain word the runner keeps; anything else acts."""
+    m = v.get("marks") if isinstance(v, dict) else v
+    return m if m in ("reads", "acts") else "acts"
+
+
+class Tools:
+    def __init__(self, desk):
+        self.desk = desk
+        self._passes = {}
+        self._lock = threading.Lock()
+        self._db = dbx.open(desk.data_dir)
+        self._db.ensure("CREATE TABLE IF NOT EXISTS tools_app_pass (hash TEXT PRIMARY KEY, made TEXT NOT NULL)")
+
+    def _has(self, part):
+        return getattr(self.desk, part, None) is not None
+
+    # -------------------------------------------------------------------------------------------- issue_pass
+    def issue_pass(self, role=None, card=None, turn=None, tools=None, end=None, job=None, action=None, run_tools=None):
+        """A pass naming the role and the card, new each turn, refused once the turn has ended.
+        Takes: role (card, sorting, main, builder, addition, page, app, apprun), job, action, run_tools (role apprun
+        only: the connector run's job, its one waiting action, its own allowed tools), card, turn (the server's record of the turn:
+        {message_id, words} of your own message for a main turn, or what was typed on a card), tools (an addition's or a
+        page piece's named tools); or end (a pass): the turn has ended, drop it.
+        A card's turn also says: yes (the pressed button's one-use yes {id, type, items}, made by cards.press; it works
+        once and dies with the pass), yours (True: your press or words started it), shown (True: you have been shown the
+        card), not_shown (sub-cards you have not been shown), own_sent (True: the card was made from a question or promise
+        in your own sent mail). One left out of a turn record counts as no; a pass with no turn record at all is not
+        held to them, so the runner always gives one.
+        Gives: {"pass": token} / {"ended": True}.  The app connector's pass (role "app") does not end."""
+        if end is not None:
+            with self._lock:
+                gone = self._passes.pop(end, None)
+            return {"ended": gone is not None}
+        if role not in ROLES:
+            raise ValueError(f"no such role: {role}")
+        token = secrets.token_urlsafe(32)
+        if role == "app":
+            with self._db.write() as con:
+                con.execute("DELETE FROM tools_app_pass")         # one connector pass at a time
+                con.execute("INSERT INTO tools_app_pass(hash, made) VALUES(?,?)", (_hash(token), dt.datetime.now().isoformat()))
+            return {"pass": token}
+        if role in ("card", "addition") and not card:
+            raise ValueError("a card's pass names its card")
+        with self._lock:
+            self._passes[token] = {"role": role, "card": None if card is None else str(card), "turn": dict(turn or {}),
+                                   "tools": list(tools or []), "made": dt.datetime.now().isoformat(),
+                                   **({"job": job, "action": action, "run_tools": list(run_tools or [])} if role == "apprun" else {})}
+        return {"pass": token}
+
+    def _pass(self, token):
+        if not isinstance(token, str) or not token:
+            return None
+        with self._lock:
+            p = self._passes.get(token)
+        if p is not None:
+            return p
+        with self._db.read() as con:
+            if con.execute("SELECT 1 FROM tools_app_pass WHERE hash=?", (_hash(token),)).fetchone():
+                return {"role": "app", "card": None, "turn": {}, "tools": []}
+        return None
+
+    # -------------------------------------------------------------------------------------------------- serve
+    def serve(self, request, token):
+        """Receives each tool request and checks the pass.  Takes: request {tool, args}, token (the pass, from the
+        connection header).  Gives: the result, or {"ok": False, "refused": True, "why"}.  Every request, allowed,
+        refused or failed, also writes its record tool line to the log (note 51)."""
+        seen = {}
+        out = self._serve(request, token, seen)
+        request = request if isinstance(request, dict) else {}
+        args = request.get("args") if isinstance(request.get("args"), dict) else {}
+        short = {k: (len(v) if isinstance(v, (list, dict)) else v) for k, v in out.items()} if isinstance(out, dict) else out
+        self.desk.log.info("record %s %s", "tool", {
+            "role": seen.get("role"), "card": seen.get("card"),
+            "tool": f"{request.get('tool')} {args.get('op') or args.get('name') or ''}".strip(),
+            "input": {k: v for k, v in args.items() if k not in ("op", "who")}, "result": short})
+        return out
+
+    def _serve(self, request, token, seen):
+        p = self._pass(token)
+        if p is None:
+            return _refused("no valid pass: the turn has ended, or it was never given")
+        seen.update(role=p["role"], card=p["card"])
+        request = request if isinstance(request, dict) else {}
+        tool = request.get("tool")
+        args = dict(request.get("args") or {})
+        args.pop("who", None)                    # who is asking comes from the pass, never from the request
+        who = {"role": p["role"], "card": p["card"], "turn": p["turn"]}
+        if p["role"] in ("card", "addition") and args.get("card") is not None and str(args["card"]) != p["card"]:
+            return _refused("a pass is for its own card only")
+        if tool == "list":
+            return {"ok": True, "tools": self._list(p)}
+        if not self._has("gate"):
+            return _refused("the safety gate is not built yet")
+        if tool == "ask":
+            name = "ask"
+        elif tool == "added":
+            name = "added." + str(args.get("name"))
+        elif tool in OPS and args.get("op") in OPS[tool]:
+            name = f"{tool}.{args['op']}"
+        else:
+            return _refused(f"no such tool: {tool} {args.get('op') or ''}".strip())
+        ok = self.desk.gate.allowed(role=p["role"], tool=name, named=p["tools"]) or {}
+        if not ok.get("allowed"):
+            return _refused(ok.get("why") or f"{p['role']} may not use {name}")
+        if p["role"] in ("card", "addition"):
+            args["card"] = p["card"]
+        args["who"] = who
+        try:
+            return self._dispatch(tool, args, p, who)
+        except Exception as e:  # noqa: BLE001 - a part failed (mail not linked, ...): the session gets plain words
+            self.desk.log.warning("door %s failed: %s: %s", name, type(e).__name__, e)
+            return {"ok": False, "why": str(e) or type(e).__name__}
+
+    def _dispatch(self, tool, args, p, who):
+        if tool == "added":
+            if not self._has("changes"):
+                return {"ok": False, "not_built": "changes"}
+            return self.desk.changes.load(added_tool=args.get("name"), request=args, who=who)
+        if tool == "look":
+            return self.look(query=args)
+        if tool == "mail":
+            return self.mail(request=args)
+        if tool == "act":
+            return self.act(action=args)
+        if tool == "ask":
+            return self.ask(card=p["card"], request=args)
+        if tool == "main":
+            if args["op"] in ("propose_change", "open_card"):      # only in a turn your own chat message started
+                if not str(p["turn"].get("message_id") or "").startswith("chat:"):
+                    return _refused(f"{args['op'].replace('_', ' ')} only in a turn the owner's own chat message started")
+                if args["op"] == "propose_change":
+                    if not self._has("changes"):
+                        return {"ok": False, "not_built": "changes", "why": "proposing a change is not built yet"}
+                    return self.desk.changes.propose(words=p["turn"].get("words"), plan=args.get("plan"))
+                if not self._has("cards"):
+                    return {"ok": False, "not_built": "cards", "why": "cards are not built yet"}
+                names = ("channel", "message_id", "thread") if args.get("channel") == "text" else ("mailbox", "message_id", "date")
+                if any(args.get(k) in (None, "") for k in names):
+                    return _refused("name the message: " + ", ".join(names))
+                return self.desk.cards.open(**{k: args[k] for k in names})
+            if not self._has("main"):
+                return {"ok": False, "not_built": "main"}
+            if args["op"] == "ask_card":
+                return self.desk.main.ask_card(card=args.get("card_asked"), question=args.get("question"))
+            return self.desk.main.reserved(tool=args.get("tool"), input=args.get("input"), turn=p["turn"], why=args.get("why"))
+        if tool == "apptools":
+            return self.apptools(request=args, run=p)
+        if args["op"] == "mark":                 # app
+            return self.desk.gate.app_mark(mark={"session": args.get("session"), "mode": args.get("mode"),
+                                                 "email": args.get("email"), "fingerprint": args.get("fingerprint")})
+        return self.mail(request={**args, "op": "send"})
+
+    def _list(self, p):
+        out = {}
+        if not self._has("gate"):
+            return out
+        for tool, ops in OPS.items():
+            ok = [op for op in ops if (self.desk.gate.allowed(role=p["role"], tool=f"{tool}.{op}", named=p["tools"]) or {}).get("allowed")]
+            if ok:
+                out[tool] = ok
+        if (self.desk.gate.allowed(role=p["role"], tool="ask", named=p["tools"]) or {}).get("allowed"):
+            out["ask"] = []
+        if self._has("changes") and p["role"] in ("card", "main"):
+            added = [t for t in (self.desk.changes.load(kind="tool") or {}).get("tools") or []
+                     if (self.desk.gate.allowed(role=p["role"], tool="added." + t["name"], named=p["tools"]) or {}).get("allowed")]
+            if added:
+                out["added"] = added
+        return out
+
+    # --------------------------------------------------------------------------------------------------- look
+    def look(self, query):
+        """Cards, rules that fit, past cards, your text conversations; the hide list, for the main session only (note 28).
+        Takes: query {op: cards | past_card | rules | texts | text_file | text_link | hide_list, ...}.  Gives: results;
+        for hide_list {"entries": [{sender, words, channel, why, added}]}."""
+        op, who = query.get("op"), query.get("who") or {}
+        if op == "hide_list":
+            if not self._has("sort"):
+                return {"ok": False, "not_built": "sort"}
+            got = self.desk.sort.add_hide(list=True) or {}
+            return {"entries": [{k: e.get(k) for k in ("sender", "words", "channel", "why", "added")} for e in got.get("entries") or []]}
+        if op == "texts":
+            if not self._has("texts"):
+                return {"ok": False, "not_built": "texts"}
+            return self.desk.texts.list(conversation=query.get("conversation"))
+        if op == "text_file":
+            if not self._has("cards"):
+                return {"ok": False, "not_built": "cards"}
+            return self.desk.cards.add_file(card=who.get("card"), source="text", file=query.get("file"))
+        if op == "text_link":
+            if not self._has("texts"):
+                return {"ok": False, "not_built": "texts"}
+            return self.desk.texts.link_report()
+        if op == "rules":
+            if not self._has("rules"):
+                return {"ok": False, "not_built": "rules"}
+            return self.desk.rules.find(sender=query.get("sender"), domain=query.get("domain"),
+                                        category=query.get("category"), channel=query.get("channel"))
+        if op in ("cards", "past_card"):
+            if not self._has("cards"):
+                return {"ok": False, "not_built": "cards"}
+            got = self.desk.cards.record(card=query.get("card_asked"), query=query.get("query"),
+                                         for_card=who.get("card"), role=who.get("role"))
+            if query.get("card_asked") or not isinstance(got, dict) or not isinstance(got.get("cards"), list):
+                return got
+            some = got["cards"][:20] if who.get("role") == "card" else got["cards"]          # a list says what each is; card_asked gives one whole
+            return {**got, "cards": [_brief_card(c) for c in some], **({"more": len(got["cards"]) - len(some)} if len(some) < len(got["cards"]) else {})}
+        return _refused(f"no such look: {op}")
+
+    # ----------------------------------------------------------------------------------------------- apptools
+    def apptools(self, request, run=None):
+        """Every tool his Claude app has (note 49).  Takes: request {op: list | use (connector, task) | check (tool,
+        input)}; run (the pass: list and use for card helpers and the main session, check only for a connector run's
+        own pass, for that run's job).  Gives: list {"connectors": [{name, tools: [{name, marks}]}], "left_out"};
+        use {"queued": job}, or for a name not on the list the list; check {"allow": bool, "why"}."""
+        op, who = request.get("op"), request.get("who") or {}
+        if op == "check":
+            if (run or {}).get("role") != "apprun":
+                return _refused("check is only for a connector run's own pass")
+            if request.get("job") is not None and str(request["job"]) != str(run.get("job")):
+                return _refused("that pass is for another run")
+            return self.desk.gate.app_check(run, request.get("tool"), request.get("input"))
+        try:
+            with open(os.path.join(self.desk.data_dir, "app_tools.json"), encoding="utf-8") as f:
+                kept = json.load(f)
+        except (OSError, ValueError):
+            kept = {}
+        shown = {"connectors": [{"name": name, "tools": [{"name": t, "marks": _mark(v)}
+                                                          for t, v in ((c or {}).get("tools") or {}).items()]}
+                                for name, c in (kept.get("connectors") or {}).items()], "left_out": kept.get("left_out") or []}
+        if op == "list":
+            return shown
+        if request.get("connector") not in (kept.get("connectors") or {}):
+            return {"ok": False, "why": f"no connector named {request.get('connector')!r}; these are the ones there are", **shown}
+        if not self._has("runner"):
+            return {"ok": False, "not_built": "runner"}
+        turn = who.get("turn") or {}
+        asker = ({"call": "main.chat", "args": {"message_id": turn.get("message_id"), "card": who.get("card")}} if who.get("role") == "main"
+                 else {"call": "cards.say", "args": {"card": who.get("card")}})          # the runner's asker shape: its answer comes back as a turn
+        return self.desk.runner.apprun(connector=request["connector"], task=request.get("task"), asker=asker)
+
+    # --------------------------------------------------------------------------------------------------- mail
+    def mail(self, request):
+        """Every add-on function, by role: find, search, read, attachment, mailboxes and folders, calendars, events,
+        contacts, changes (through the gate), drafts; and the Claude app connector's send.
+        Takes: request {op, ...}.  Gives: results, or what was done."""
+        op, who = request.get("op"), request.get("who") or {}
+        if op == "find":
+            if not self._has("index"):
+                return {"ok": False, "not_built": "index"}
+            find = {k: request[k] for k in FIND if request.get(k) not in (None, "")}
+            find["page"] = {"n": 20, **(find["page"] if isinstance(find.get("page"), dict) else {})}      # "next" in the answer gives the rest
+            got = self.desk.index.search(who=request.get("person") or None, **find)
+            return {**got, "headers": [_short(h) for h in got["headers"]]} if who.get("role") == "card" and isinstance(got, dict) and got.get("headers") else got
+        if op in ("search", "read", "accounts") or (op == "attachment" and who.get("role") == "main"):
+            if not self._has("mailsvc"):
+                return {"ok": False, "not_built": "mailsvc"}
+            if op == "search":
+                return self.desk.mailsvc.search(mailbox=request.get("mailbox"), sender=request.get("sender"),
+                                                recipient=request.get("recipient"), subject=request.get("subject"),
+                                                date_from=request.get("date_from"), date_to=request.get("date_to"),
+                                                message_id=request.get("message_id"), folder=request.get("folder"), cap=50)
+            if op == "read":
+                got = self.desk.mailsvc.read(mailbox=request.get("mailbox"), message_id=request.get("message_id"),
+                                             date=request.get("date"))
+                # its words are enough for a run: the page's html is three times as long, and is paid for again at every step of the turn
+                if isinstance(got, dict) and str(got.get("text") or "").strip():
+                    return {**{k: v for k, v in got.items() if k != "html"}, "text": _lean(str(got["text"]))}
+                return got
+            if op == "accounts":
+                return self.desk.mailsvc.accounts()
+            return _as_text(self.desk.mailsvc.attachment(mailbox=request.get("mailbox"), message_id=request.get("message_id"),
+                                                         date=request.get("date"), part=request.get("part"),
+                                                         name=request.get("name")))
+        if op == "attachment":
+            if not self._has("cards"):
+                return {"ok": False, "not_built": "cards"}
+            return self.desk.cards.add_file(card=who.get("card"), source="email", mailbox=request.get("mailbox"),
+                                            message_id=request.get("message_id"), date=request.get("date"),
+                                            part=request.get("part"), name=request.get("name"))
+        if op in ("calendars", "events"):
+            if not self._has("cal"):
+                return {"ok": False, "not_built": "cal"}
+            if op == "calendars":
+                return self.desk.cal.calendars()
+            return self.desk.cal.events(date_from=request.get("date_from"), date_to=request.get("date_to"),
+                                        calendars=request.get("calendars"))
+        if op == "contacts":
+            if not self._has("contacts"):
+                return {"ok": False, "not_built": "contacts"}
+            return self.desk.contacts.lookup(name=request.get("name"))
+        if op in CHANGES:
+            turn = who.get("turn") or {}
+            helped = who.get("role") == "main" and not str(turn.get("message_id") or "").startswith("chat:")
+            if helped and not turn.get("card"):      # a change on a helper's request must be noted on its card (check4 fault 3)
+                return {"done": False, "why": "this turn does not say which card it is for, so a change could not be noted there; "
+                                              "the owner can ask for it in the chat, and a card's helper can make it itself"}
+            action = {k: v for k, v in request.items() if k not in ("op", "who")}
+            got = self.desk.gate.act(action={**action, "type": op}, authority=self._authority(who, op, action.get("items")))
+            if helped and (got or {}).get("done") and self._has("cards"):
+                self.desk.cards.note(card=turn["card"], line=got.get("line"), undo=got.get("undo"))
+            return got
+        if op == "draft":
+            return self.desk.gate.draft(draft=self._draft(request, who))
+        if op == "send" and who.get("role") == "app":
+            email = request.get("email")
+            if not isinstance(email, dict) or email.get("kind") not in (None, "", "email"):
+                return {"sent": False, "why": "the Claude app may send email only"}
+            if not email.get("mailbox"):
+                return {"sent": False, "why": "say which mailbox it goes from (mailbox)"}
+            mark = self.desk.gate.app_mark(email=email) or {}
+            if mark.get("good"):
+                return self.desk.gate.send(draft=email, authority={"by": "app", "yes": mark.get("yes")})
+            d = self.desk.gate.draft(draft={**{k: email.get(k) for k in ("mailbox", "to", "cc", "bcc", "subject",
+                                                                          "body", "files")}, "kind": "email",
+                                            "source": "app"}) or {}
+            if self._has("cards") and d.get("drafted"):
+                note = self.desk.cards.open_note(content={"kind": "app_send", "key": "app-send-%s" % d["drafted"],
+                                                          "title": "An email the Claude app wanted to send",
+                                                          "text": mark.get("why"), "draft": d["drafted"]}) or {}
+                # the draft is that card's, so its Send closes it (stage2-rulings gap 7); an email that itself names a card,
+                # which the connector's tool cannot do, is put on no card (stage1-fix-decisions 11)
+                if note.get("card") is not None and "card" not in email and "sub_card" not in email:
+                    self.desk.gate.draft(draft={"id": d["drafted"], "source": "app", "card": note["card"]})
+            return {"sent": False, "kept_as_draft": d.get("drafted") or None,
+                    "why": mark.get("why") if d.get("drafted") else d.get("why") or mark.get("why")}
+        return _refused(f"no such mail tool: {op}")
+
+    @staticmethod
+    def _draft(request, who):
+        """Whose draft it is comes from the pass: a card's helper drafts on its own card, the main session on none."""
+        d = {k: v for k, v in request.items() if k not in ("op", "who", "card", "source")}
+        if who.get("role") in ("card", "addition"):
+            d["card"] = who.get("card")
+        else:
+            d.pop("sub_card", None)
+        d["source"] = who.get("role")
+        return d
+
+    def _authority(self, who, op, items):
+        """Whose say it is, from the pass only. A card helper's change of exactly the type and items of the turn's one-use
+        yes is your press, once."""
+        turn = who.get("turn") or {}
+        if who.get("role") == "main":
+            return {"by": "words", "role": "main", "message_id": turn.get("message_id")}
+        if who.get("role") in ("card", "addition"):
+            base = {"role": who.get("role"), "card": who.get("card")}
+            with self._lock:
+                yes = turn.get("yes")
+                if who["role"] == "card" and isinstance(yes, dict) and yes.get("id") and yes.get("type") == op and items and \
+                        sorted(map(_canon, yes.get("items") or [])) == sorted(map(_canon, items)):
+                    turn.pop("yes")
+                    return {**base, "by": "press", "press": {k: yes[k] for k in ("id", "type", "items")}}
+            return {**base, "by": "helper"}
+        return {"by": "none"}
+
+    def _may_close(self, card, sub, turn):
+        """May a helper close this card (or its sub-card sub)? Gives: why not, or ""."""
+        got = self.desk.gate.drafts() or {}
+        for d in got.get("drafts") or []:
+            if str(d.get("card")) == str(card) and (sub is None or d.get("sub_card") is None or str(d["sub_card"]) == str(sub)):
+                return "a draft on it still waits for the owner's Send; it stays open"
+        if turn and ((not turn.get("shown") and not turn.get("yours")) or
+                     (sub is not None and str(sub) in map(str, turn.get("not_shown") or []))):
+            return "the owner has not been shown it; with nothing to do it is For you to know, with Got it"
+        return ""
+
+    # ---------------------------------------------------------------------------------------------------- act
+    def act(self, action):
+        """Write the card, close it, wait, draft an email or text, propose or vote on a rule; for an addition whose pass
+        names it, bring in a message or make a card with no message behind it.
+        Takes: action {op, ...}.  Gives: result."""
+        op, who = action.get("op"), action.get("who") or {}
+        card = action.get("card") or who.get("card")
+        a = {k: v for k, v in action.items() if k not in ("op", "who")}
+        if op == "draft":
+            return self.desk.gate.draft(draft=self._draft(action, who))
+        if op in ("propose", "vote", "rule_used"):
+            if not self._has("rules"):
+                return {"ok": False, "not_built": "rules"}
+            if op == "propose":
+                return self.desk.rules.propose(text=a.get("text"), categories=a.get("categories"), card=card,
+                                               by_press=(who.get("turn") or {}).get("rule_press") is True)
+            if op == "vote":
+                return self.desk.rules.vote(rule=a.get("rule"), up=bool(a.get("up")), why=a.get("why"), card=card)
+            return self.desk.rules.used(rule=a.get("rule"), card=card)
+        if op == "bring_in":
+            return self._bring_in(a, who)
+        if not self._has("cards"):
+            return {"ok": False, "not_built": "cards"}
+        if op == "write":
+            return self.desk.cards.write(card=card, content=a.get("content"))
+        turn = who.get("turn") or {}
+        if op in ("close", "sub_close"):
+            why = self._may_close(card, a.get("sub_card") if op == "sub_close" else None, turn)
+            if why:
+                return {"closed": False, "why": why}
+        if op == "wait" and turn and not (turn.get("yours") or turn.get("own_sent")):
+            return {"waiting": False, "why": "a card waits only after the owner's press or words, or when it was made from a "
+                                             "question or promise in his own sent mail"}
+        if op == "close":
+            return self.desk.cards.close(card=card, reason=a.get("reason"), evidence=a.get("evidence"))
+        if op == "sub_close":
+            return self.desk.cards.sub_close(card=card, sub_card=a.get("sub_card"), reason=a.get("reason"),
+                                             evidence=a.get("evidence"))
+        if op == "wait":
+            return self.desk.cards.wait(card=card, sub_card=a.get("sub_card"), until=a.get("until"), whose=a.get("whose"))
+        if op == "own_card":
+            return self.desk.cards.open_note(content={"kind": "addition", "title": a.get("title"), "text": a.get("text"),
+                                                      "addition": card})
+        return _refused(f"no such act: {op}")
+
+    def _bring_in(self, a, who):
+        m = dict(a.get("message") or {})
+        if not m.get("message_id"):
+            return _refused("a message needs its own id")
+        m["channel"] = f"addition:{who.get('card')}"
+        m["mailbox"] = str(who.get("card"))
+        if not m.get("date"):
+            return _refused("a message needs its date")
+        mine = {}
+        if m.get("direction") == "out":          # an own message: is it one the desk sent through this addition?
+            mine = self.desk.gate.drafts(match={"channel": "addition", "conversation": m.get("thread"),
+                                                "words": m.get("body"), "time": m.get("date"),
+                                                "message_id": m.get("message_id")}) or {}
+        if mine.get("match") is not None:
+            return {"ok": True, "known": True, "why": "the assistant sent this one"}
+        if not self._has("store"):
+            return {"ok": False, "not_built": "store"}
+        got = self.desk.store.save(messages=[m]) or {}
+        if not got.get("new"):
+            return {"ok": True, "known": True}
+        if self._has("index"):
+            self.desk.index.add(messages=[m])
+        added = {}
+        if self._has("cards"):
+            added = self.desk.cards.add_message(thread=m.get("thread") or m["message_id"], message=got["new"][0]) or {}
+        if not added.get("added") and self._has("sort"):
+            self.desk.sort.new_mail(ids=got["new"])
+        return {"ok": True, "new": got["new"]}
+
+    # ---------------------------------------------------------------------------------------------------- ask
+    def ask(self, card, request):
+        """Leaves a request for the main session and ends; it never waits.  Takes: card, request.
+        Gives: {"asked": True}; the answer is the card's next turn."""
+        if not self._has("main"):
+            return {"ok": False, "not_built": "main"}
+        got = self.desk.main.help(card=card, request={k: v for k, v in (request or {}).items() if k != "who"})
+        return got if isinstance(got, dict) and not got.get("asked") else {"asked": True}      # a request not taken is said, never "asked"

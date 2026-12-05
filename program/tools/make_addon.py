@@ -3,7 +3,7 @@ packed as a plain zip named tbtestkit4-<minor>.xpi in the given folder. The conf
 
   python tools\\make_addon.py --out <folder> [--ship] [--tokens-file <file>] [--port 8770] [--door-port 48792] [--no-guard]
 
---ship packs the finished add-on, New desk\\addon-ship, instead: the build guard is always off and the file is desk-for-thunderbird-<version>.xpi.
+--ship packs the finished add-on, New desk\\addon-ship, instead: the build guard is always off and the file is assistant-for-thunderbird-<version>.xpi.
 
 The tokens never go on the command line: they come from the environment (DESK_LINK_TOKEN, DESK_DOOR_TOKEN) or from a JSON file
 {"link_token": ..., "door_token": ...}.
@@ -34,7 +34,7 @@ def make(out_dir, link_token, door_token, port=8770, door_port=48792, build_guar
             raise ValueError("ports must be numbers from 1024 to 65535")
     with open(os.path.join(src, "manifest.json"), encoding="utf-8") as f:
         version = json.load(f)["version"]
-    name = "desk-for-thunderbird-%s.xpi" % version if ship else "tbtestkit4-%d.xpi" % int(version.split(".")[1])
+    name = "assistant-for-thunderbird-%s.xpi" % version if ship else "tbtestkit4-%d.xpi" % int(version.split(".")[1])
     cfg = {"link_url": "http://127.0.0.1:%d/addon" % port, "link_token": link_token, "door_port": door_port, "door_token": door_token,
            "build_guard": bool(build_guard)}
     os.makedirs(out_dir, exist_ok=True)

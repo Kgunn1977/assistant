@@ -1,11 +1,11 @@
 """The Claude desktop app's mail connector (map part "appmail", function "serve" and "send"): a stdio MCP server, one JSON message
-per line (the wire format of desk\\door_mcp.py). Standard library only. The app starts it; it runs only while the app does.
+per line (the wire format of assistant\\door_mcp.py). Standard library only. The app starts it; it runs only while the app does.
 
-Reading works with the desk off: mail_search opens the desk's search index file read-only, mail_list asks the add-on's door for mail newer
+Reading works with the assistant off: mail_search opens the assistant's search index file read-only, mail_list asks the add-on's door for mail newer
 than the index and for Drafts, Junk or Trash by date, mail_open and mail_attachment open a message or a file through the same door.
-mail_send goes only to the desk's tool door, with the connector's pass, after the app's own question was answered yes (the hook in
-hooks\\ask.py asked first and left the one-time mark). With no matching mark, a mode that skips permissions, or the desk off, it is
-refused and says why; the desk turns a markless send into a draft on a card.
+mail_send goes only to the assistant's tool door, with the connector's pass, after the app's own question was answered yes (the hook in
+hooks\\ask.py asked first and left the one-time mark). With no matching mark, a mode that skips permissions, or the assistant off, it is
+refused and says why; the assistant turns a markless send into a draft on a card.
 """
 import json
 import os
@@ -16,7 +16,7 @@ from lib import deskmail as dm  # noqa: E402
 
 CAP = 200
 TOOLS = [
-    {"name": "mail_search", "description": "Search all the owner's mail and stored texts in the desk's search index (works with the desk off). "
+    {"name": "mail_search", "description": "Search all the owner's mail and stored texts in the assistant's search index (works with the assistant off). "
      "words: every word must appear; who: a name or address in the sender or recipients (or sender / recipient / subject on their own); "
      "date_from, date_to: ISO date or ms (to is exclusive); mailbox: an address; message_id; thread: a message_id of the thread, or a text "
      "conversation; channel: mail or text; page: {before, n}. "
@@ -39,7 +39,7 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"mailbox": {"type": "string"}, "message_id": {"type": "string"}, "date": {"type": "integer"},
                                                       "part": {"type": "string"}},
                      "required": ["mailbox", "message_id", "date", "part"], "additionalProperties": False}},
-    {"name": "mail_send", "description": "Send one email through the desk's safety gate. The app asks the owner first, every time. Needs the desk "
+    {"name": "mail_send", "description": "Send one email through the assistant's safety gate. The app asks the owner first, every time. Needs the assistant "
      "running. mailbox: the address to send from; to, cc, bcc: lists of addresses; subject; body; files: [{name, type, base64}].",
      "inputSchema": {"type": "object", "properties": {"mailbox": {"type": "string"}, "to": {"type": "array", "items": {"type": "string"}},
                                                       "cc": {"type": "array", "items": {"type": "string"}}, "bcc": {"type": "array", "items": {"type": "string"}},
@@ -101,12 +101,12 @@ def run(name, a, cfg=None):
             r = dm.addon_door("/open", params, cfg)
         return r, r.get("ok") is False
     if name == "mail_send":
-        r = dm.desk_door({"tool": "app", "args": {"op": "send", "email": a}}, cfg, timeout=260)      # longer than the desk's own wait for a send's ending
+        r = dm.desk_door({"tool": "app", "args": {"op": "send", "email": a}}, cfg, timeout=260)      # longer than the assistant's own wait for a send's ending
         if r.get("sent") is True:
             return r, False
         if r.get("no_answer"):
             return {"sent": None, "why": r["why"] + " It is not known whether the email went. Look in Sent before sending it again."}, True
-        why = r.get("why") or ("The desk did not send it." if not r.get("kept_as_draft") else "")
+        why = r.get("why") or ("The assistant did not send it." if not r.get("kept_as_draft") else "")
         if r.get("kept_as_draft"):
             why = (why + " " if why else "") + "It was kept as a draft on a card, with a Send button, for the owner."
         return {"sent": False, "why": why, **{k: r[k] for k in ("kept_as_draft", "draft") if k in r}}, True
@@ -118,7 +118,7 @@ def answer(msg):
     if method == "initialize":
         ver = (msg.get("params") or {}).get("protocolVersion") or "2024-11-05"
         return {"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": ver, "capabilities": {"tools": {}},
-                                                        "serverInfo": {"name": "desk-mail", "version": "1"}}}
+                                                        "serverInfo": {"name": "assistant-mail", "version": "1"}}}
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}}
     if method == "tools/call":

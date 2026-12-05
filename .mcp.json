@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "desk-mail": {
+    "assistant-mail": {
       "command": "pythonw",
       "args": ["${CLAUDE_PLUGIN_ROOT}/server/serve.py"]
     }
