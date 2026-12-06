@@ -1727,7 +1727,7 @@ class Cards:
 
     def _rebuild_next(self):
         """Every card left to write again after an update, handed to the runner together; the runner runs them as it runs new cards, up to five at
-        once, one turn at a time per card (Kevin 12/5). Later calls (a card's version shown, failed and kept, cards.wake) find nothing left."""
+        once, one turn at a time per card (decision 101). Later calls (a card's version shown, failed and kept, cards.wake) find nothing left."""
         turns = []
         with self._db.write() as con:
             r = con.execute("SELECT value FROM cards_state WHERE name='rebuild_left'").fetchone()
