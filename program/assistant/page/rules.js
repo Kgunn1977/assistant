@@ -128,7 +128,7 @@
 
   // decision 106: the Rule book is drawn inside its Settings section; its old address (#rules) and every way to it open that section
   D.ruleBook = {
-    show(el) { R.box = h("div", { class: "col", style: "gap:16px" }, D.empty("Reading the rules.")); el.replaceChildren(R.box); load(); },
+    show(el) { R.box = h("div", { class: "col", style: "gap:16px" }, D.empty("Reading the rules.")); el.replaceChildren(R.box, ...(D.additions && D.additions.lines ? [D.additions.lines()] : [])); load(); },
     changed(all) { if (R.box && R.box.isConnected && all.some((c) => c.rules || c.card != null || c.again) && !R.box.querySelector("textarea")) load(); },
   };
   D.sections.rules = { show() { D.sections.settings.open("Rule book"); } };

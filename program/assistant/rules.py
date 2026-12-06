@@ -37,7 +37,7 @@ BUTTON_DOES = {"got": "close", "hide": "hide", "spam": "spam", "unsub": "unsubsc
 SAYS = {"mark_read": "marks it read", "mark_unread": "marks it unread", "flag": "flags it", "unflag": "takes the flag off", "trash": "puts it in the trash",
         "send": "sends a message", "event_add": "adds it to your calendar", "contact_add": "adds a contact", "unsubscribe": "suggests Unsubscribe",
         "hide": "suggests Hide these", "spam": "suggests Mark as spam", "remind": "suggests a reminder", "wait": "suggests waiting for a reply",
-        "draft": "suggests a draft", "close": "suggests Got it"}
+        "draft": "suggests a draft", "close": "suggests Got it", "separate_card": "gives each message it fits a card of its own"}
 GONE = {"ok": False, "why": "That rule is no longer there."}
 _ADDRESS = re.compile(r"[^\s<>\"',;:()]+@[^\s<>\"',;:()]+")
 
@@ -160,8 +160,8 @@ def _bad(r):
     if (r["does"] or {}).get("type") == "send" and _bad_permission(r["does"], {**r["does"], "kind": "send"}):     # decision 108
         return ("A rule that sends gives in does what it sends (reply, reply_all, forward, email, text or event), to whom, and its exact words: "
                 + _bad_permission(r["does"], {**r["does"], "kind": "send"}))
-    if not any(r["categories"].values()):
-        return "Say which sender, domain or subject words it is for, so the program can find it."
+    if not any(r["categories"].values()) and (r["does"] or {}).get("type") in MAY_ACT:          # a rule for everything only guides; it never acts (decision 155)
+        return "A rule that acts says which sender, domain or subject words it is for, so the program can find it."
     return ""
 
 
@@ -170,6 +170,8 @@ def _fits(r, sender, domain, category, channel):
     c = r["categories"]
     if channel and r["channel"] != channel:
         return False
+    if not any(c.values()):                                  # a rule for everything on its channel
+        return True
     matched = False
     if (c["senders"] or c["domains"]) and (sender or domain):
         if not (sender and sender in c["senders"]) and not any(domain == d or domain.endswith("." + d) for d in c["domains"]):
@@ -331,7 +333,7 @@ class Rules:
 
     def acting(self):
         """Rules you have raised to 2 or 3, for the batch tier.  Takes: nothing.  Gives: {"rules": [rule as in find]}."""
-        return {"rules": [self._show(r) for r in self._all() if r["state"] == "in_use" and r["level"] > 1]}
+        return {"rules": [self._show(r) for r in self._all() if r["state"] == "in_use" and r["level"] > 1 and (r["does"] or {}).get("type") != "separate_card"]}
 
     # ----------------------------------------------------------------------------------------------------- propose
     @_recorded(lambda a, out: "proposed" if a.get("done") is None else "checked")
@@ -376,6 +378,8 @@ class Rules:
             return
         got = line(self.desk, "cards.record", lambda: self.desk.cards.record(role="rules"), default={}) or {}
         n, kind = r["rule"], (r["does"] or {}).get("type")
+        if kind == "separate_card" or not any(r["categories"].values()):  # how new cards are made, or a rule for everything: open cards stay as they are
+            return
         done = dict(r.get("applied") or {}) if isinstance(r.get("applied"), dict) else {}     # card: "acted" or "suggested"
         acts = r["level"] > 1 and kind in MAY_ACT
         for c in got.get("cards") or []:

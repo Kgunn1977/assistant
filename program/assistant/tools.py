@@ -22,7 +22,7 @@ import threading
 import zipfile
 import zlib
 
-from assistant import dbx
+from assistant import cards, dbx
 
 OPS = {
     "look": ["cards", "past_card", "rules", "texts", "text_file", "text_link", "hide_list"],
@@ -30,7 +30,7 @@ OPS = {
              "mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
              "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "draft"],
     "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card"],
-    "main": ["ask_card", "reserved", "propose_change", "open_card"],
+    "main": ["ask_card", "reserved", "propose_change", "open_card", "close_card"],
     "app": ["mark", "send"],
     "apptools": ["list", "use", "check"],
 }
@@ -280,7 +280,7 @@ class Tools:
                 args["only_connection"] = p.get("connection") or ""
             return self.ask(card=p["card"], request=args)
         if tool == "main":
-            if args["op"] in ("propose_change", "open_card"):      # only in a turn your own chat message started
+            if args["op"] in ("propose_change", "open_card", "close_card"):      # only in a turn your own chat message started
                 if not str(p["turn"].get("message_id") or "").startswith("chat:"):
                     return _refused(f"{args['op'].replace('_', ' ')} only in a turn the owner's own chat message started")
                 if args["op"] == "propose_change":
@@ -289,6 +289,13 @@ class Tools:
                     return self.desk.changes.propose(words=p["turn"].get("words"), plan=args.get("plan"))
                 if not self._has("cards"):
                     return {"ok": False, "not_built": "cards", "why": "cards are not built yet"}
+                if args["op"] == "close_card":                      # your own chat message closes it, seen or not; a waiting draft keeps it (decision 155)
+                    card = str(args.get("card_asked") or "")
+                    if not card:
+                        return _refused("name the card: card_asked")
+                    if any(str(d.get("card")) == card for d in (self.desk.gate.drafts() or {}).get("drafts") or []):
+                        return {"closed": False, "why": "a draft on it still waits for your Send; send or drop it first"}
+                    return self.desk.cards.close(card=card, reason=cards.CHAT, evidence=str(p["turn"].get("words") or "")[:500] or "your chat message")
                 names = ("channel", "message_id", "thread") if args.get("channel") == "text" else ("mailbox", "message_id", "date")
                 if any(args.get(k) in (None, "") for k in names):
                     return _refused("name the message: " + ", ".join(names))

@@ -4,7 +4,7 @@
 // The frame takes the page's look (its colors and letters) and follows it the moment the look changes: only this page can send it a look.
 "use strict";
 (function () {
-  const A = { was: "", r: null, frames: new Map(), timer: null, list: null, want: null, faces: null };
+  const A = { was: "", r: null, frames: new Map(), timer: null, list: null, lines: null, want: null, faces: null };
   const ADDS = "addon:";
   // no outside address; only the looks' own font files, from the assistant itself
   const rules = () => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src " + location.origin + "/page/fonts/";
@@ -73,6 +73,7 @@
     css.textContent = r.style || "";
     nav(r);
     if (A.list && A.list.isConnected) draw(A.list, r);
+    if (A.lines && A.lines.isConnected) draw(A.lines, r, true);
   }
   addEventListener("message", async (e) => {
     const f = [...A.frames.keys()].find((x) => x.contentWindow === e.source), words = e.data && e.data.ask;
@@ -82,8 +83,9 @@
     D.note(r && r.asked ? "Your page piece asked. The answer comes in the chat." : "Your page piece could not ask: " + D.why(r), !(r && r.asked));
   });
 
-  // Settings' Add-ons: the official ones, each with its switch; your own, each with its switch and Undo; and Add an add-on
-  function draw(el, r) {
+  // Settings' Add-ons: the official ones, each with its switch; your own, each with its switch and Undo; and Add an add-on. Added instruction lines
+  // (kind brief) are no add-on: lines=true draws them for the Rule book instead (decision 153).
+  function draw(el, r, lines) {
     if (D.bad(r) || !Array.isArray(r.list)) { el.replaceChildren(h("p", {}, "Your add-ons could not be read. " + D.why(r))); return; }
     const one = (a) => {
       const said = h("span", { class: "small", role: "status" }), i = h("input", { type: "checkbox", "aria-label": title(a) + " on" });
@@ -99,10 +101,15 @@
         const x = await desk.press("change_undo", { change: a.change });
         if (x && x.undone) load(); else { b.disabled = false; said.textContent = "Not undone: " + D.why(x); }
       }, "sm", "Puts back what was there before this change.");
-      return h("div", { class: "row hideline" }, h("span", { class: "grow" }, title(a) + (a.official ? "" : " (" + a.kind + ")"), a.says ? h("p", { class: "small" }, a.says) : null,
+      return h("div", { class: "row hideline" }, h("span", { class: "grow" }, title(a) + (a.official || lines ? "" : " (" + a.kind + ")"), a.says ? h("p", { class: "small" }, a.says) : null,
         a.on || !a.why_off ? null : h("p", { class: "small" }, "Switched off: " + a.why_off)), h("label", { class: "tick" }, i, "On"), b, said);
     };
-    const ready = r.list.filter((a) => a.official), own = r.list.filter((a) => !a.official);
+    if (lines) {
+      const mine = r.list.filter((a) => a.kind === "brief");
+      el.replaceChildren(h("h3", {}, "Your added instructions"), ...(mine.length ? mine.map(one) : [h("p", { class: "small" }, "None. How things should be done is kept as rules now.")]));
+      return;
+    }
+    const ready = r.list.filter((a) => a.official), own = r.list.filter((a) => !a.official && a.kind !== "brief");
     el.replaceChildren(
       h("h3", {}, "Ready-made add-ons"), ...(ready.length ? ready.map(one) : [h("p", { class: "small" }, "None yet. They come with updates.")]),
       h("h3", {}, "Your own add-ons"), ...(own.length ? own.map(one) : [h("p", { class: "small" }, "None yet.")]),
@@ -121,6 +128,7 @@
       D.listeners.push((c) => { if (!c.card && !c.again) return; clearTimeout(A.timer); A.timer = setTimeout(load, 1500); });      // a change card was made or undone
     },
     async show(el) { A.list = el; draw(el, await desk.data("additions", {})); },
+    lines() { const el = h("div", { class: "col" }, D.empty("Reading your added instructions.")); A.lines = el; desk.data("additions", {}).then((r) => draw(el, r, true)); return el; },      // for the Rule book
     paint() {                                              // the look changed: every add-on page open now follows at once
       if (!A.frames.size) return;
       const css = look();

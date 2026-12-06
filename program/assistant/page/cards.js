@@ -203,7 +203,8 @@ var DeskCards = (function () {
       filterPick.value = f;
       arrange(true);
     }
-    // anew: he asked for another list. Otherwise a card already shown keeps its place, also when it has left the list.
+    // anew: another list was asked for. Otherwise the cards in the list go where the chosen order puts them (decision 151), and a card that has left the
+    // list stays faded right after the card it was under until the list is asked for again; the card being read or typed in is never moved (below).
     function arrange(anew) {
       drawAreas();
       if (anew) {
@@ -216,12 +217,12 @@ var DeskCards = (function () {
       const shown = [...views.values()].filter((v) => belongs(v.card) || v.el.parentNode), sorted = shown.slice().sort((a, b) => order(a.card, b.card));
       let want = sorted;
       if (!anew) {
-        want = shown.filter((v) => v.el.parentNode).sort((a, b) => (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1));
-        sorted.forEach((v, i) => {                             // a new card goes in before the first one it sorts above
-          if (v.el.parentNode) return;
-          if (v.card.top) { const k = want.findIndex((n) => !n.card.top); want.splice(k < 0 ? want.length : k, 0, v); return; }      // a new top card: before the first shown card that is not top
-          const next = sorted.slice(i + 1).find((n) => want.includes(n));
-          want.splice(next ? want.indexOf(next) : want.length, 0, v);
+        const onPage = shown.filter((v) => v.el.parentNode).sort((a, b) => (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1));
+        want = sorted.filter((v) => belongs(v.card));
+        onPage.forEach((v, i) => {                             // one that has left the list: after the card it was under
+          if (belongs(v.card)) return;
+          const above = onPage.slice(0, i).reverse().find((n) => want.includes(n));
+          want.splice(above ? want.indexOf(above) + 1 : 0, 0, v);
         });
       }
       let nodes = want.map((v) => v.el);

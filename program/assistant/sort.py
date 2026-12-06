@@ -162,10 +162,12 @@ class Sort:
             own, threads, junk = [], {}, self._junk()
             listed = set(junk["senders"]) if junk and junk["state"] == "waiting" else set()
             for m in sorted(left, key=lambda m: (m["date"], m["id"]), reverse=True):
-                if m["direction"] == "out":
+                if m["direction"] == "out":                      # the sent run reads it first; one a rule gives a card of its own gets one (decision 156)
                     own.append(m["id"])
-                elif not_rule is not None:                       # a rule's hide you undid: straight to its card
-                    threads.setdefault((m["channel"], m["thread"] or m["message_id"]), []).append(m)
+                    continue
+                alone = (m["id"],) if self._separate(m) else ()      # a rule gives it a card of its own (decision 155)
+                if not_rule is not None:                       # a rule's hide you undid: straight to its card
+                    threads.setdefault((m["channel"], m["thread"] or m["message_id"]) + alone, []).append(m)
                 elif line(self.desk, "sort.hide_check", lambda: self.hide_check(message=m), default={}).get("hide"):      # noqa: B023 - called at once
                     went[m["id"]] = "hidden"
                     self._forget([m["id"]])
@@ -174,9 +176,9 @@ class Sort:
                     went[m["id"]] = "held"
                     self._forget([m["id"]])
                 else:
-                    threads.setdefault((m["channel"], m["thread"] or m["message_id"]), []).append(m)
+                    threads.setdefault((m["channel"], m["thread"] or m["message_id"]) + alone, []).append(m)
             rules = {} if old_card is not None or not_rule is not None or not threads else self._acting()      # what a closed card hands back goes to a card that names it
-            by_rule = [m for (channel, _), some in threads.items() if channel in rules and not any(self._check(m) for m in some)
+            by_rule = [m for (channel, *_), some in threads.items() if channel in rules and not any(self._check(m) for m in some)
                        and any(_could_fit(r, x) for r in rules[channel] for x in some) for m in some]       # only mail an acting rule could fit (note 27)
             for channel in {m["channel"] for m in by_rule}:
                 got = self.batch(messages=[m["id"] for m in by_rule if m["channel"] == channel], rules=rules[channel])
@@ -197,6 +199,10 @@ class Sort:
             with self._lock:
                 self._busy.difference_update(mine)
         return went
+
+    def _separate(self, m):
+        """Does a rule in use give this message a card of its own (does separate_card)?"""
+        return bool(line(self.desk, "cards.separate", lambda: self.desk.cards.separate(message=m), default=False))
 
     def _check(self, m):
         """Does an added sorting check say "make a card"? Asked only about mail that would else be held or given to a rule; it never hides."""
@@ -261,7 +267,8 @@ class Sort:
         mine = {a.lower() for b in (line(self.desk, "mailsvc.accounts", lambda: self.desk.mailsvc.accounts()) or {}).get("mailboxes") or []
                 for a in [b["mailbox"], *(b.get("identities") or [])]}
         out = [m["id"] for m in rows if m["channel"] == "email" and m["to_keys"] and all(sender_key(t) in mine for t in m["to_keys"])]
-        self._sorted(out)
+        carded = [m["id"] for m in rows if m["id"] in out and self._separate(m) and self._card([m], old_card)]   # mail to yourself a rule gives a card of its own
+        self._sorted([i for i in out if i not in carded])
         runs, letters = [], 0
         for m in rows:
             if m["id"] in out or m["id"] in self._reading:
@@ -314,7 +321,10 @@ class Sort:
             lines = said.get(m["id"]) or []
             found = [x for x in lines if x[0] in ("promise", "question") and x[1]]
             if not found:
-                if lines and all(x[0] == "none" for x in lines):
+                if lines and all(x[0] == "none" for x in lines) and self._separate(m):      # no promise or question, but a rule gives it a card
+                    if not self._card([m], old_card):
+                        out["again"].append(m["id"])
+                elif lines and all(x[0] == "none" for x in lines):
                     out["nothing"].append(m["id"])
                 else:
                     out["again"].append(m["id"])                 # the run left it out, or wrote a line that cannot be read
@@ -365,7 +375,8 @@ class Sort:
         if e["tag"]:
             got = line(self.desk, "rules.find", lambda: self.desk.rules.find(
                 sender=key, domain=key.rpartition("@")[2] if "@" in key else None, category=m.get("subject") or None, channel=m.get("channel") or "email"))
-            fit = [r for r in (got.get("rules") or []) if (r.get("does") or {}).get("type") not in HIDING] if isinstance(got, dict) else []
+            fit = [r for r in (got.get("rules") or []) if (r.get("does") or {}).get("type") not in HIDING   # a rule for everything says nothing about this sender
+                   and any((r.get("categories") or {}).values())] if isinstance(got, dict) else []
             if not isinstance(got, dict) or fit or got.get("ok") is False:      # a rule fits, or the rules cannot be read: ordinary mail
                 return {"pass": True, "tagged": self._entry(e)}
         with self._db.write() as con:
@@ -442,7 +453,7 @@ class Sort:
                 chosen[m["id"]] = {"rule": rule["rule"], "action": action}
             else:
                 chosen[m["id"]] = "helper"
-                threads.setdefault(m["thread"] or m["message_id"], []).append(m)
+                threads.setdefault((m["thread"] or m["message_id"],) + ((m["id"],) if self._separate(m) else ()), []).append(m)
         for some in threads.values():
             self._card(sorted(some, key=lambda m: (m["date"], m["id"]), reverse=True))
         for m in rows:

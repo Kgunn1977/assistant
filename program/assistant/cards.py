@@ -23,7 +23,7 @@ import uuid
 from assistant import dbx
 from assistant.index import line
 
-NOTE = "#note:"             # a note to yourself is a card of its own: its thread is the conversation, this, and the text's id
+NOTE = "#note:"             # a message a rule gives its own card: the card's thread is the conversation, this, and the message's id
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cards (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL, channel TEXT, thread TEXT, note_key TEXT,
@@ -68,7 +68,8 @@ NO_PART = "There is no such part on this card."
 ANSWERED = {"accept": "Accepted", "maybe": "Answered maybe", "decline": "Declined"}
 FIXES, PAGE, WORDS = 2, 100, 20_000
 SYSTEM_KEYS = ("claude-signin", "claude-waiting")     # problem cards about the system itself (decision 59); a caller may also say system: True
-PROGRAM = ("sent", "hidden", "answered", "allowed", "press")              # reasons the desk's own parts close a card with; the tool door judges a helper's close
+CHAT = "you asked in the chat"                                             # the main session closed it at your own chat message
+PROGRAM = ("sent", "hidden", "answered", "allowed", "press", CHAT)              # reasons the desk's own parts close a card with; the tool door judges a helper's close
 REPORTS = ("button", "words", "main_question")
 REBUILD = ("The assistant was updated. Write this card again from what it was built out of: its messages and the background you already found, in its "
            "record. Search for nothing new and fetch nothing. Redo only its wording and buttons. Keep everything already done on it: presses, answers, drafts "
@@ -519,7 +520,7 @@ class Cards:
         mids = {m["message_id"] for m in rows}
         inv = self._invite(rows)
         turn, done = None, False
-        alone = self._note_to_self(first)
+        alone = self._own_card(first)
         with self._db.write() as con:
             r = (None if alone else con.execute("SELECT id FROM cards WHERE status<>'closed' AND channel=? AND thread=?", (first["channel"], first["thread"])).fetchone()) or \
                 (con.execute("SELECT id FROM cards WHERE status<>'closed' AND json_extract(data,'$.invite.uid')=?", (inv["uid"],)).fetchone() if inv and inv.get("uid") else None) or \
@@ -562,14 +563,16 @@ class Cards:
             self._send(turn)
         return {"card": str(card), "made": made}
 
-    def _note_to_self(self, m):
-        """A text in your notes to yourself (a conversation named with your own first and last name, holding only texts you sent): each gets its
-        own card, never another one's."""
-        me = " ".join(str(line(self.desk, "settings.get", lambda: self.desk.settings.get(k)) or "").strip() for k in ("first_name", "last_name")).strip()  # noqa: B023 - called at once
-        if m["channel"] != "text" or m["direction"] != "out" or not me or " ".join(str(m["subject"] or "").split()).lower() != " ".join(me.split()).lower():
+    def separate(self, message):
+        """Does a rule in use give this message (a store row) a card of its own, never joined to another? For sorting.  Gives: True or False."""
+        return self._own_card(message)
+
+    def _own_card(self, m):
+        """Does a rule in use say this message gets a card of its own, never joined to another (does separate_card; decision 155)?"""
+        if not self._has("rules"):
             return False
-        conv = line(self.desk, "store.get", lambda: self.desk.store.get(channel="text", thread=m["thread"])) or []
-        return bool(conv) and all(x["direction"] == "out" for x in conv)
+        got = line(self.desk, "rules.find", lambda: self.desk.rules.find(sender=m["from_key"], category=m["subject"] or "", channel=m["channel"]), default={}) or {}
+        return any((r.get("does") or {}).get("type") == "separate_card" for r in got.get("rules") or [])
 
     # ------------------------------------------------------------------------------------------------------ invites
     def _invite(self, rows):
@@ -721,6 +724,8 @@ class Cards:
                 r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND channel=? AND thread=?", (m["channel"], str(thread if thread is not None else m["thread"]))).fetchone()
                 inv = bool(r and self._get(con, r["id"]).get("invite"))
             inv = self._invite(rows) if inv else None
+        if card is None and self._own_card(m):                     # a rule gives it a card of its own: the sorter makes it
+            return {"added": False}
         with self._db.write() as con:
             if card is not None:
                 c = self._get(con, card)
@@ -1523,7 +1528,7 @@ class Cards:
                 return {"closed": False, "why": "no such card"}
             if c["status"] == "closed":
                 return {"closed": True}
-            if c.get("subs") and not (reason == "hidden" or reason in (STD["hide"][0], STD["spam"][0]) and press is not None) and (
+            if c.get("subs") and not (reason in ("hidden", CHAT) or reason in (STD["hide"][0], STD["spam"][0]) and press is not None) and (
                     any(s["state"] != "closed" for s in c["subs"]) or c.get("asked") or c.get("news")):
                 return {"closed": False, "why": "a card with parts closes when all of them are closed and nothing on the card itself waits for Got it"}
             for s in c.get("subs") or []:
@@ -1534,7 +1539,7 @@ class Cards:
             helper = press is None and reason not in PROGRAM and not c.get("note")
             if helper and (not c["listed"] or not (c.get("shown") or c.get("program")) or unseen):
                 return {"closed": False, "why": "the owner has not been shown all of it; with nothing to do it is For you to know, with Got it"}
-            handled = [m["message"] for m in msgs if m["kind"] == "desk" or m["message"] in c["covers"] or helper]
+            handled = [m["message"] for m in msgs if m["kind"] == "desk" or m["message"] in c["covers"] or helper or reason == CHAT]
             back = [m["message"] for m in msgs if m["message"] not in handled]
             con.executemany("DELETE FROM cards_msgs WHERE card=? AND message=?", [(c["id"], i) for i in back])
             con.execute("DELETE FROM cards_turns WHERE card=? AND kind<>'after_close'", (c["id"],))

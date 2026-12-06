@@ -30,8 +30,8 @@ HELP = {
            "addition, bring_in (message) and own_card (title, text).",
     "ask": "Leave a request for the main session. It never waits; the answer comes as your card's next turn.",
     "main": "Main session only: ask a card a question (ask_card: card_asked, question), or a reserved tool with the owner's Allow (reserved: "
-            "tool, input, why). Only in a turn the owner's own chat message started: propose_change (plan), and open_card for a message "
-            "(mailbox, message_id, date; or channel \"text\", message_id, thread).",
+            "tool, input, why). Only in a turn the owner's own chat message started: propose_change (plan), open_card for a message "
+            "(mailbox, message_id, date; or channel \"text\", message_id, thread), and close_card (card_asked) when the owner asks to close it.",
     "app": "The Claude app connector: leave the one-time mark (mark), or send (send).",
     "apptools": "Every connector and server the owner's Claude app has (Ramp, Drive, Slack and the like): list (each one and its tools, "
                 "marked reads or acts), use (connector, task: what to look up or do, in plain words; the answer comes as your next turn, "
@@ -50,7 +50,7 @@ FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops i
              **dict.fromkeys(("contact_add", "contact_change", "contact_remove"), "items contact"), "draft": _DRAFT},
     "act": {"write": "content", "close": "reason evidence", "sub_close": "sub_card reason evidence", "wait": "sub_card until whose", "draft": _DRAFT,
             "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text"},
-    "main": {"ask_card": "card_asked question", "reserved": "tool input why", "propose_change": "plan", "open_card": _MSG + " channel thread"},
+    "main": {"ask_card": "card_asked question", "reserved": "tool input why", "propose_change": "plan", "open_card": _MSG + " channel thread", "close_card": "card_asked"},
     "app": {"mark": "session mode email fingerprint", "send": "email"},
     "apptools": {"list": "", "use": "connector task", "check": "tool input job"},
 }.items()}
@@ -82,18 +82,18 @@ KIND = {  # a field's form; one not here is plain text
     "id": {"description": "a waiting draft of yours, to change it"}, "drop": {"type": "boolean"}, "up": {"type": "boolean"},
     "text": {"description": "propose: {when, do, because, unless, does: {type, folder; for a send also what (reply, reply_all, forward, email, text, "
                             "event), to, subject, words: the exact words}}, type one of mark_read, mark_unread, flag, unflag, move, trash, send, event_add, "
-                            "contact_add, unsubscribe, hide, spam, remind, wait, draft, close; leave does out when none fits; own_card: the words"},
+                            "contact_add, unsubscribe, hide, spam, remind, wait, draft, close, separate_card (each message it fits gets a card of its own, never joined to another); leave does out when none fits; own_card: the words"},
     "categories": {**_OBJ, "description": "{channel, senders, domains, subjects}"}, "rule": {"description": "the rule's number"}, "message": _OBJ,
     "input": {"description": "what that tool takes"}, "query": {"description": "senders, domains, words, channel"}, "email": _OBJ,
     "file": {"description": "the file's id or name, as texts gave it"}, "plan": {**_OBJ, "required": ["title", "says", "kind", "name"], "properties": {
         "title": _STR, "says": {**_STR, "description": "what would change, in plain words; with code also what it does"},
         "kind": {**_STR, "enum": ["page", "style", "brief", "check", "timed job", "tool", "connector"],
-                 "description": "page: a piece of the page in its own frame; style: CSS for the page; brief: lines added to one of the assistant's briefs; check: a sorting "
+                 "description": "page: a piece of the page in its own frame; style: CSS for the page; brief: only to change one made before (anything else that changes how things are done is a rule); check: a sorting "
                                 "check that can only say make a card; tool: one your sessions can use; connector: another message channel"},
         "name": {**_STR, "description": "small letters, digits, dashes; never starting as- (kept for the official add-ons)"},
         "connection": {**_STR, "description": "an add-on: the one Claude connector it uses, by its name in apptools list"},
         "pass": {**_LIST, "description": "with code: the door tools its program may use, like mail.find, mail.read, act.own_card, act.bring_in; leave out for none"},
-        "brief": {**_STR, "enum": ["card", "card_edit", "card_check", "main", "sorting", "sent", "rule_check", "style"], "description": "kind brief: which one"},
+        "brief": {**_STR, "enum": ["card", "card_edit", "card_check", "main", "sorting", "sent", "rule_check", "style"], "description": "kind brief, changing one made before: which brief"},
         "every": {"description": "kind timed job: minutes (15 or more), or a time of day like \"07:30\""},
         "replaces": {**_STR, "description": "the name of the addition it changes, if it is there already"}}},
 }

@@ -276,7 +276,7 @@ class Changes:
     def propose(self, words, plan):
         """Turns what you asked into a card saying what would change, with Approve.  Takes: words (yours, from the turn's record), plan {title, says,
         kind (page, style, brief, check, timed job, tool, connector), name (small letters, digits, dashes), pass (the door tools its program may use),
-        replaces (the addition it changes), brief (for added lines: which brief), every (for a timed job: minutes, or a time of day like "07:30"),
+        replaces (the addition it changes), brief (added lines, only changing ones made before: which brief), every (for a timed job: minutes, or a time of day like "07:30"),
         connection (the Claude connector it uses, the only one)}. A name starting AS- (any case) is refused: those are the official add-ons'.
         Gives: {"change", "card"} or {"ok": False, "why"}."""
         def no(why):
@@ -307,6 +307,8 @@ class Changes:
             return no("a Claude connection is given by connection, never in the pass")
         if tools and p["kind"] not in CODE:
             return no("only an addition with a program has a pass")
+        if p["kind"] == "brief" and not p["replaces"]:          # how things are done is a rule; only add-ons change the program (decision 155)
+            return no("added instruction lines are no longer made: what should be done a certain way is a rule; propose it as one")
         if p["kind"] == "brief" and p["brief"] not in BRIEFS:
             return no("brief says which one the lines go in: " + ", ".join(BRIEFS))
         if p["kind"] == "timed job":

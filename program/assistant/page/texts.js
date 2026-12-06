@@ -52,9 +52,12 @@
   }
 
   function bubble(m) {
-    const kids = [h("div", {}, m.body || (m.attachments && m.attachments.length ? "(" + m.attachments.map((a) => a.name || "a file").join(", ") + ")" : ""))];
-    if (m.attachments && m.attachments.length && m.body) kids[0].append(h("div", { class: "small" }, "With " + m.attachments.map((a) => a.name || "a file").join(", ")));
-    for (const a of m.attachments || []) if (PICTURE.test(a.mime || "")) kids.push(picture(m, a));
+    // one bubble: the words, then each picture under them, never beside them; files that are not pictures are named
+    const files = m.attachments || [], pics = files.filter((a) => PICTURE.test(a.mime || "")), others = files.filter((a) => !PICTURE.test(a.mime || ""));
+    const body = h("div", { class: "col", style: "gap:8px;min-width:0" }, m.body ? h("div", {}, m.body) : null,
+      others.length ? h("div", { class: "small" }, (m.body ? "With " : "") + others.map((a) => a.name || "a file").join(", ")) : null,
+      pics.map((a) => picture(m, a)));
+    const kids = [body];
     if (D.settings.card_button !== false) {
       kids.push(D.cardButton("text:" + m.message_id, "I make a card from this text.", () => ({ channel: "text", message_id: m.message_id, thread: m.thread })));
     }

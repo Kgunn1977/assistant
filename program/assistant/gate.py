@@ -80,11 +80,11 @@ NO_YES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "ev
 MAIL_CHANGE = {"mail." + t for t in NO_YES} | {"mail.contact_remove", "mail.draft"}
 ACT = {"act.write", "act.close", "act.sub_close", "act.wait", "act.draft", "act.propose", "act.vote", "act.rule_used"}
 CARD_TOOLS = LOOK | MAIL_READ | MAIL_CHANGE | ACT | {"ask"}
-# main writes, closes or parks a card only by asking that card (ROLES: "Any card, by asking that card")
+# main writes or parks a card only by asking that card; it closes one only at your own chat message (main.close_card, decision 155)
 MAIN_TOOLS = (CARD_TOOLS - {"ask", "act.write", "act.close", "act.sub_close", "act.wait"}) | {
     "look.hide_list",                    # the hide list: the main session only (note 28)
     "mail.archive", "mail.trash", "mail.delete_forever", "main.reserved", "main.ask_card", "main.propose_change",
-    "main.open_card"}
+    "main.open_card", "main.close_card"}
 APP_TOOLS = {"apptools.list", "apptools.use"}      # his Claude app's tools: card helpers and the main session only (note 49)
 ROLE_TOOLS = {
     "card": CARD_TOOLS | APP_TOOLS,
@@ -1247,10 +1247,12 @@ class Gate:
                     self.desk.cards.wait(card=card, sub_card=row["sub_card"], until=row["wait_until"], whose=row["wait_for"])
                 else:
                     self.desk.cards.sub_close(card=card, sub_card=row["sub_card"], reason="sent", evidence=mid, **answer)
-            else:                                # a send from a card closes it, whatever its then, once no other draft on it waits (note 42)
-                with self._db.read() as con:
+            else:                                # once no other draft on it waits, a send from a card closes it (note 42), unless the work goes on
+                with self._db.read() as con:        # after it: then wait parks the card for that reply instead (decision 152)
                     waits = con.execute("SELECT 1 FROM drafts WHERE card=? AND state='waiting' AND id<>?", (card, row["id"])).fetchone()
-                if not waits:
+                if not waits and row["then_do"] == "wait":
+                    self.desk.cards.wait(card=card, until=row["wait_until"], whose=row["wait_for"])
+                elif not waits:
                     self.desk.cards.close(card=card, reason="sent", evidence=mid)
         elif not card and row["kind"] not in ("text", "event"):
             added = {}

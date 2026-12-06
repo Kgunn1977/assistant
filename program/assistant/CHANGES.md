@@ -2,6 +2,17 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.21
+- Ask in the chat to close a card and it closes, even one you have not opened.
+- Tell the chat how something should be done from now on and it becomes a rule. A rule can now give each message it fits a card of its own.
+- Texts you send yourself no longer get their own card by themselves. Tell the chat you want that, and it becomes your rule.
+- Changes to the program itself come only as add-ons.
+- When you send a message from a card that asks someone to do the work, the card waits for their reply instead of closing.
+- Changes you asked for that only change how the assistant works now show in the Rule book, not in Add-ons.
+- An answer that leaves work to do, like I'll fix it myself, keeps the card open as your next step instead of closing it.
+- Cards stay in the order you picked in Sort by, also when new messages come in while the page is open.
+- In Texts, a picture shows under its words, never squeezed beside them.
+
 ## 0.1.20
 - After an update, cards are written again only when the update changes how cards are written.
 - A Card button reads Building until its card is started, and you can press Card on several messages one after another.
