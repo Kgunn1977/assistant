@@ -1,0 +1,29 @@
+# What's new
+
+Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
+
+## 0.1.10
+- After an update, this card shows what changed. It stays until you press Got it.
+- The area buttons on Cards are now one Areas button. It opens a tick list with All first and each area's card count, and it never wraps.
+
+## 0.1.9
+- A card at the top tells you when a new version is ready, with an Update button. It closes itself once the update is in.
+
+## 0.1.8
+- When you answer a card, its helper works out the next steps and sets them up, such as drafting the email for your Send.
+- Cards that ask a question no longer get a Got it button beside their answers.
+- After you press Update, the page reloads by itself once the assistant is back.
+
+## 0.1.7
+- The Card button shows only on an opened email, not on every row of the Mail list.
+- The Cards page has a row of area buttons: all start on, and a press hides or shows that area's cards.
+- Got it is never used as an answer to a question.
+- Cards the assistant makes itself are rewritten after an update like the rest.
+- The weekly "Keep the Card button?" card is gone.
+
+## 0.1.6
+- Pressing Hide these saves its rule at once, in use at level 2.
+- A rule you approve on a card is in use right away; no second approval in the Rule book.
+- Rules are built to work from what you meant, with everything their action needs.
+- A new rule acts on the open cards it fits.
+- The Rule book is in Settings, and the Texts list shows names only.

@@ -1746,7 +1746,7 @@ class Cards:
         if r is None:
             data = {"about": None, "sender": "Your assistant", "date": _iso(), "title": "", "covers": [], "shown": 0, "fails": 0, "own_sent": False,
                     "questions": [], "due": False, "note": "summary", "program": None, "ticks": None, "lines": [], "rule": None, "addition": None,
-                    "matter": None, "offered": [], "words": None, "top": True}
+                    "matter": None, "offered": [], "words": None, "top": 2}   # the countdown sits above every other top card
             n = con.execute("INSERT INTO cards(status, note_key, listed, made, find, data) VALUES('open','rebuild-count',1,?,?,?)",
                             (_iso(), "your assistant cards rebuilt after the update", json.dumps(data))).lastrowid
             self._add(con, n, "made", None, "the countdown of cards written again after the update")
@@ -2135,7 +2135,7 @@ class Cards:
         m, sender = self._hide_by(self._msgs(con, c["id"]))
         kind = _s(self._content(con, c).get("kind_of_mail"), 60) if m is not None and m["channel"] == "email" else ""
         shape = {**self._shape(con, c), "hide_from": sender, "hide_subject": _subject(m["subject"]) if m is not None else "", "hide_kind": kind,
-                 "top": bool(c.get("top")), "rule_asks": self._rule_asks(con, c, book)}
+                 "top": int(c.get("top") or 0), "rule_asks": self._rule_asks(con, c, book)}
         for a in acts:
             if str(a.get("card")) != str(c["id"]):
                 continue

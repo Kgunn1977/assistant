@@ -116,24 +116,33 @@ var DeskCards = (function () {
       el("button", { type: "button", class: "btn", "data-filter": f[0], "aria-pressed": String(f[0] === filter), on: { click: () => setFilter(f[0]) } }, f[1])));
     const filterPick = el("select", {}, FILTERS.map((f) => el("option", { value: f[0] }, f[1])));     // the same choices as a list, on a phone
     filterPick.value = filter; filterPick.onchange = () => setFilter(filterPick.value);
-    // decision 114: the area buttons under the status buttons, All first, then one per area with cards; every area on until a press turns it off
+    // decision 114: one Areas button under the status buttons; it opens a tick list, All first, then each area with cards and its count; every area on until
+    // you untick it. One line on every screen, never wrapping.
     let areasOff = new Set();
     try { areasOff = new Set(JSON.parse(keep("areas_off") || "[]")); } catch (e) { /* none remembered */ }
-    const areaOf = (c) => str(c.area) || "No area", areaRow = el("div", { class: "cfil careas", role: "group", "aria-label": "Which areas" });
-    const areaPick = el("select", { multiple: true, size: 3, "aria-label": "Areas shown" });      // the same choice on a phone
-    areaPick.onchange = () => { areasOff = new Set([...areaPick.options].filter((o) => !o.selected).map((o) => o.value)); areasSaved(); };
+    const areaOf = (c) => str(c.area) || "No area";
+    const areaBtn = el("button", { type: "button", class: "btn", "aria-haspopup": "true", "aria-expanded": "false" }, "Areas: All");
+    const areaPop = el("div", { class: "apop", role: "group", "aria-label": "Areas shown", hidden: true });
+    const areaRow = el("div", { class: "careas" }, areaBtn, areaPop);
+    const openPop = (on) => { areaPop.hidden = !on; areaBtn.setAttribute("aria-expanded", String(on)); };
+    areaBtn.addEventListener("click", () => openPop(areaPop.hidden));
+    document.addEventListener("click", (e) => { if (!areaPop.hidden && !areaRow.contains(e.target)) openPop(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !areaPop.hidden) { openPop(false); areaBtn.focus(); } });
     let areaKey = null;
     function areasSaved() { keep("areas_off", JSON.stringify([...areasOff])); areaKey = null; arrange(true); }
     function drawAreas() {
-      const names = [...new Set([...views.values()].filter((v) => !v.absent).map((v) => areaOf(v.card)))].sort((a, b) => (a === "No area") - (b === "No area") || a.localeCompare(b));
-      const key = JSON.stringify([names, [...areasOff]]);
+      const counts = new Map();
+      [...views.values()].filter((v) => !v.absent).forEach((v) => { const a = areaOf(v.card); counts.set(a, (counts.get(a) || 0) + 1); });
+      const names = [...counts.keys()].sort((a, b) => (a === "No area") - (b === "No area") || a.localeCompare(b));
+      const key = JSON.stringify([[...counts], [...areasOff]]);
       if (key === areaKey) return;
       areaKey = key;
-      const press = (a) => { if (a == null) areasOff.clear(); else if (areasOff.has(a)) areasOff.delete(a); else areasOff.add(a); areasSaved(); };
-      areaRow.replaceChildren(el("button", { type: "button", class: "btn", "aria-pressed": String(!names.some((a) => areasOff.has(a))), on: { click: () => press(null) } }, "All"),
-        ...names.map((a) => el("button", { type: "button", class: "btn", "aria-pressed": String(!areasOff.has(a)), on: { click: () => press(a) } }, a)));
-      areaPick.replaceChildren(...names.map((a) => el("option", { value: a, selected: !areasOff.has(a) }, a)));
-      [...areaPick.options].forEach((o) => { o.selected = !areasOff.has(o.value); });
+      const on = names.filter((a) => !areasOff.has(a)).length;
+      areaBtn.textContent = on === names.length ? "Areas: All" : `Areas: ${on} of ${names.length}`;
+      const tick = (label, checked, change) => { const b = el("input", { type: "checkbox" }); b.checked = checked; b.onchange = () => change(b.checked); return el("label", { class: "aline" }, b, label); };
+      areaPop.replaceChildren(
+        tick("All", on === names.length, () => { areasOff.clear(); areasSaved(); }),
+        ...names.map((a) => tick(`${a} (${counts.get(a)})`, !areasOff.has(a), (c) => { if (c) areasOff.delete(a); else areasOff.add(a); areasSaved(); })));
     }
     const sortBy = el("select", {}, SORTS.map((s) => el("option", { value: s[0] }, s[1]))), kinds = el("input", { type: "checkbox" }), areas = el("input", { type: "checkbox" });
     const feed = el("div", { class: "feed", id: "feed" });
@@ -144,7 +153,7 @@ var DeskCards = (function () {
     const root = el("div", { id: "deskcards", class: "deskroot" },
       el("div", { class: "wrap" }, pinbar, el("section", { "aria-labelledby": "fd-h", id: "sec-feed", style: "margin-top:14px" },
         el("div", { class: "sec-h" }, el("h2", { id: "fd-h" }, "Cards"), count), filters, areaRow,
-        el("div", { class: "csort" }, el("label", { class: "cfil-pick" }, "Show", filterPick), el("label", { class: "cfil-pick" }, "Areas", areaPick), el("label", {}, "Sort by", sortBy), el("label", {}, kinds, "Group by kind"), el("label", {}, areas, "Group by area")), banner, line, feed, olderBtn)), reader);
+        el("div", { class: "csort" }, el("label", { class: "cfil-pick" }, "Show", filterPick), el("label", {}, "Sort by", sortBy), el("label", {}, kinds, "Group by kind"), el("label", {}, areas, "Group by area")), banner, line, feed, olderBtn)), reader);
     const pick = (sel, choices) => { const v = choices.find((c) => c != null && [...sel.options].some((o) => o.value === c)); sel.value = v; };
     function applyStyle() {
       root.setAttribute("data-look", look.value);
@@ -178,7 +187,7 @@ var DeskCards = (function () {
     // where a card came from: email, then texts (and other channels), then the assistant's own cards (a kind, or no message behind it)
     const source = (c) => (c.kind || !c.about ? 2 : (c.about.channel || "email") === "email" ? 0 : 1);
     function order(a, b) {                                     // a top card first (note 27), then a priority person's; otherwise the chosen order
-      const top = (b.top ? 1 : 0) - (a.top ? 1 : 0);
+      const top = (+b.top || 0) - (+a.top || 0);                  // the countdown (2) above other top cards (1)
       if (top) return top;
       const first = (b.priority ? 1 : 0) - (a.priority ? 1 : 0);
       if (first) return first;

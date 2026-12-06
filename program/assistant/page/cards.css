@@ -543,3 +543,8 @@ div#deskcards .ecard button.opt.own{background:var(--warn-soft);border:1px solid
 #deskcards .rask .words{white-space:pre-line;background:var(--sunk);border:1px solid var(--line-soft);border-radius:14px;padding:12px 14px;color:var(--fg)}
 #deskcards .rask .btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 #deskcards .rask h2{margin:0;font-size:1.1rem}
+
+/* decision 114: the Areas button and its tick list, over the cards, never wrapping */
+div#deskcards .careas{position:relative;margin:8px 0}
+div#deskcards .careas .apop{position:absolute;z-index:30;top:100%;left:0;margin-top:4px;min-width:220px;max-height:60vh;overflow:auto;padding:8px 12px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-sm,8px);box-shadow:0 6px 24px rgba(0,0,0,.35)}
+div#deskcards .careas .aline{display:flex;gap:8px;align-items:center;padding:4px 0;white-space:nowrap;cursor:pointer}

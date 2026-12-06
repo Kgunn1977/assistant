@@ -1136,6 +1136,8 @@ class Setup:
             if asked and asked != now:
                 self._note("update-failed", "The update was not put in", f"Version {asked} was not put in, and version {now or 'before'} runs. "
                            f"The reason is in install.log in the folder {self._root} copies.")
+            if now and was and was != now and not here.get("restored_from"):
+                self._changelog(was, now)
             if now and was and (was != now or at != was_at) and not here.get("restored_from"):     # a new install, even of the same version (note 24)
                 got = line(self.desk, "changes.reapply", lambda: self.desk.changes.reapply(version=now, at=at), default={})
                 if got.get("ok") is False:
@@ -1169,6 +1171,25 @@ class Setup:
             self._st["ready_for"] = new["version"]
             self._save()
         return {"ready": new["version"]}
+
+    def _changelog(self, was, now):
+        """After an update: one card, just below the rebuild countdown, with what changed in every version after the one you had, up to this one,
+        from CHANGES.md beside the program. It stays until you press Got it."""
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "CHANGES.md"), encoding="utf-8") as f:
+                parts = re.split(r"^## +", f.read(), flags=re.M)[1:]
+        except OSError:
+            return
+        lines = []
+        for part in parts:
+            head, _, body = part.partition("\n")
+            v = head.strip()
+            if _number(was) < _number(v) <= _number(now):
+                lines += [f"{v}: " + x[2:].strip() for x in body.splitlines() if x.startswith("- ")]
+        if lines:
+            line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
+                "kind": "summary", "key": f"changes-{now}", "top": True, "title": f"What's new in version {now}",
+                "text": f"You had version {was}. What changed since then:", "lines": lines}))
 
     def _note(self, key, title, text):
         """A card about an update, opened at the top (decision 102). A new add-on version makes none: Thunderbird updates the add-on itself."""
