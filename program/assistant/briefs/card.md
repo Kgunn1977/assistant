@@ -66,6 +66,7 @@ Hand in with it:
 - The card is due: look at what has changed and write what can be done now.
 - The card check sent it back: fix every fault it names and write the card again.
 - Reopened, or a new session: carry on from the record.
+- The assistant was updated: write the card again from its messages and the background in its record, searching for nothing new. Redo only its wording and buttons; keep what is already done on it.
 - A question from the main session: answer it from this card.
 - The main session's answer to your request: use it, and carry on.
 

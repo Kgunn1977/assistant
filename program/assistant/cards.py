@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS cards_history (id INTEGER PRIMARY KEY, card INTEGER N
 CREATE INDEX IF NOT EXISTS cards_history_card ON cards_history(card, id);
 CREATE TABLE IF NOT EXISTS cards_turns (id INTEGER PRIMARY KEY AUTOINCREMENT, card INTEGER NOT NULL, kind TEXT NOT NULL, job INTEGER,
   quiet INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS cards_done (job INTEGER PRIMARY KEY)
+CREATE TABLE IF NOT EXISTS cards_done (job INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS cards_state (name TEXT PRIMARY KEY, value TEXT NOT NULL)
 """
 TAGS = {"need": "Needs your OK", "q": "Question", "fyi": "For you to know"}
 NOTE_TAGS = {"question": ("q", "Question"), "junk": ("q", "Question"), "problem": ("need", "Problem"), "summary": ("fyi", "Summary"), "change": ("need", "Change"),
@@ -64,6 +65,9 @@ FIXES, PAGE, WORDS = 2, 100, 20_000
 SYSTEM_KEYS = ("claude-signin", "claude-waiting")     # problem cards about the system itself (decision 59); a caller may also say system: True
 PROGRAM = ("sent", "hidden", "answered", "allowed", "press")              # reasons the desk's own parts close a card with; the tool door judges a helper's close
 REPORTS = ("button", "words", "main_question")
+REBUILD = ("The assistant was updated. Write this card again from what it was built out of: its messages and the background you already found, in its "
+           "record. Search for nothing new and fetch nothing. Redo only its wording and buttons. Keep everything already done on it: presses, answers, drafts "
+           "waiting for Send, its history, its status and its sub-cards' states. Close nothing, park nothing, draft nothing.")
 
 
 def _iso(t=None):
@@ -988,6 +992,7 @@ class Cards:
                 if c.get("hold") and not self._unseen(msgs, c):      # a wait kept until this version was shown
                     c.update(status="waiting", until=c["hold"]["until"], whose=c["hold"]["whose"], hold=None)
                 c["find"] = " ".join([*(str(m["who"]) for m in msgs), v["content"]["title"], *v["content"]["what"]]).lower()
+                rebuilt = c.pop("rebuilding", None)
                 self._settle(con, c)
                 self._add(con, c["id"], "version shown", version=version)
             elif v["fixes"] < FIXES:
@@ -1000,7 +1005,10 @@ class Cards:
                 failed = "It did not pass its check, after two tries to put it right."
         if good:
             self._show(card)
-            line(self.desk, "notify.consider", lambda: self.desk.notify.consider(card=self._shape_of(card)))
+            if rebuilt:
+                self._rebuild_next()                                  # a card written again after an update alerts nobody
+            else:
+                line(self.desk, "notify.consider", lambda: self.desk.notify.consider(card=self._shape_of(card)))
         elif failed:
             self.failed(card=card, why=failed)
         elif next_turn:
@@ -1018,7 +1026,8 @@ class Cards:
             self._put(con, c)
             v = self._version(con, c["id"])
             need = set(t["data"].get("messages") or []) - set(c["covers"])
-            missed = bool(done.get("ok")) and (v is None or bool(need - set(v["covers"])) or (t["kind"] == "fix" and v["state"] == "sent back"))
+            missed = bool(done.get("ok")) and (v is None or bool(need - set(v["covers"])) or (t["kind"] == "fix" and v["state"] == "sent back") or
+                                               (t["kind"] == "rebuild" and v["n"] <= t["data"].get("start", 0)))
         if missed:
             self.failed(card=card, why="Its helper ended without handing in the card.")
         else:
@@ -1026,9 +1035,12 @@ class Cards:
         return {"pass": not missed, "why": ""}
 
     def _to_check(self, c, v):
-        links = []
+        links, known = [], self._found_before(c) if c.get("rebuilding") else None
         for b in v["content"]["background"]:
             for s in _list(b["source"]):
+                if known is not None:                                 # written again after an update: only what it already held counts, nothing is searched
+                    links.append({"words": b["words"], "found": isinstance(s, dict) and _bare(s.get("message_id")) in known})
+                    continue
                 got = line(self.desk, "index.search", lambda: self.desk.index.search(message_id=s.get("message_id"))) if isinstance(s, dict) and s.get("message_id") else None  # noqa: B023
                 links.append({"words": b["words"], "found": bool((got or {}).get("headers"))})
             if not b["source"]:
@@ -1649,6 +1661,7 @@ class Cards:
             line(self.desk, "notify.consider", lambda: self.desk.notify.consider(card=self._shape_of(card)))              # noqa: B023 - called at once
         for t in turns:
             self._send(t)
+        self._rebuild_next()
         return {"woken": woken}
 
     # ------------------------------------------------------------------------------------------------------- reopen
@@ -1694,6 +1707,53 @@ class Cards:
             self._send(turn)
         return {"card": str(card), "reopened": True}
 
+    # ------------------------------------------------------------------------------------------------------ rebuild
+    def rebuild(self, version=None):
+        """Decision 101: right after an update, every open and waiting card is written again by its own helper from what it was built out of, with
+        nothing searched; only its wording and buttons change, and what you already did on it stays. Once per version, one card at a time, in the
+        background; a card whose new version fails keeps the one it had. Closed cards are left.
+        Takes: version (the program's version as installed).  Gives: {"rebuilding": [card ids]}, empty when this version had its rebuild."""
+        version = str(version or "")
+        with self._db.write() as con:
+            r = con.execute("SELECT value FROM cards_state WHERE name='rebuilt_for'").fetchone()
+            if not version or (r is not None and r["value"] == version):
+                return {"rebuilding": []}
+            ids = [str(x["id"]) for x in con.execute("SELECT id FROM cards WHERE status IN ('open','waiting') ORDER BY id").fetchall()
+                   if self._get(con, x["id"]).get("shown")]
+            con.executemany("INSERT OR REPLACE INTO cards_state(name, value) VALUES(?,?)", [("rebuilt_for", version), ("rebuild_left", json.dumps(ids))])
+        self.desk.log.info("version %s: %d cards to write again", version, len(ids))
+        self._rebuild_next()
+        return {"rebuilding": ids}
+
+    def _rebuild_next(self):
+        """The next card left to write again after an update; none while another is being written (its version shown, or failed and kept, lets the
+        next one go; cards.wake also asks)."""
+        turn = None
+        with self._db.write() as con:
+            r = con.execute("SELECT value FROM cards_state WHERE name='rebuild_left'").fetchone()
+            left = json.loads(r["value"]) if r else []
+            if not left or con.execute("SELECT 1 FROM cards WHERE status<>'closed' AND json_extract(data,'$.rebuilding')").fetchone():
+                return None
+            while left and turn is None:
+                c = self._get(con, left.pop(0))
+                if c is None or c["status"] == "closed" or not c.get("shown"):
+                    continue
+                c["rebuilding"] = True
+                self._put(con, c)
+                self._add(con, c["id"], "rebuild")
+                turn = self._turn(con, c["id"], "rebuild", yours=False, messages=[], start=self._version(con, c["id"])["n"], message=REBUILD)
+            con.execute("UPDATE cards_state SET value=? WHERE name='rebuild_left'", (json.dumps(left),))
+        return self._send(turn) if turn else None
+
+    def _found_before(self, c):
+        """The messages a card was built out of: its own, and every source its shown version's background named."""
+        with self._db.read() as con:
+            known = {_bare(m["message_id"]) for m in self._msgs(con, c["id"]) if m["message_id"]}
+            v = self._version(con, c["id"], c["shown"]) if c.get("shown") else None
+        for b in (v or {"content": {}})["content"].get("background") or []:
+            known |= {_bare(s.get("message_id")) for s in _list(b.get("source")) if isinstance(s, dict) and s.get("message_id")}
+        return known
+
     # ------------------------------------------------------------------------------------------------ failed, retry
     def failed(self, card, why):
         """A card whose helper failed: it shows the messages themselves, says what failed and offers Try again; after the second time only its own chat.
@@ -1701,6 +1761,18 @@ class Cards:
         with self._db.write() as con:
             c = self._get(con, card)
             if c is None or c["status"] == "closed":
+                return {"card": str(card), "try_again": False}
+            kept = bool(c.pop("rebuilding", None))
+            if kept:                                                  # written again after an update: it keeps the version it had
+                self._put(con, c)
+                self._add(con, c["id"], "rebuild failed", None, _s(why, 1000))
+        if kept:
+            self.desk.log.warning("card %s keeps its version: writing it again after the update failed: %s", card, _s(why, 300))
+            self._rebuild_next()
+            return {"card": str(card), "try_again": False, "kept": True}
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c["status"] == "closed":
                 return {"card": str(card), "try_again": False}
             msgs = self._msgs(con, c["id"])
             new = [m for m in msgs if m["message"] not in c["covers"] or not self._content(con, c)]

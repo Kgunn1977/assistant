@@ -1142,6 +1142,8 @@ class Setup:
                     now, at = was, was_at                         # asked again at the next start
             self._st.update(version=now, at=at, updating="")
             self._save()
+            if now:                                               # decision 101: once per new version, the open and waiting cards written again
+                line(self.desk, "cards.rebuild", lambda: self.desk.cards.rebuild(version=now))
             if "addon" not in self._st["done"]:
                 return
             made, end = self._addon(), time.monotonic() + 600     # Thunderbird may start after the desk

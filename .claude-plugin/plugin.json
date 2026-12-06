@@ -1,6 +1,6 @@
 {
   "name": "assistant",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Your own assistant on your Windows computer: mail and texts as cards with rules, on one private page, with nothing sent unless you press Send.",
   "author": {
     "name": "Assistant"

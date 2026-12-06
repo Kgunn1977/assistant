@@ -60,7 +60,8 @@ FIELDS = {"sorting": 3, "sent": 5, "rule_check": 3}                # how many fi
 KINDS = {"write": "Write this card.", "new_message": "A new message arrived.", "button": "{first name} pressed one of your buttons.",
          "words": "{first name} typed this.", "main_question": "A question from the main session.", "due": "The card is due.", "reopen": "The card was reopened.",
          "again": "{first name} pressed Try again: write the card again.", "fix": "The card check sent the card back.",
-         "answer": "The main session's answer to your request."}
+         "answer": "The main session's answer to your request.", "rebuild": "The assistant was updated: write this card again from what it holds."}
+REBUILD_DOOR = ("act",)                     # decision 101: a card written again after an update searches and fetches nothing
 NEVER = "Bash,PowerShell,Write,Edit,NotebookEdit,WebFetch"
 DOOR = {"card": ("look", "mail", "act", "ask", "added", "apptools"), "main": ("look", "mail", "act", "main", "added", "apptools")}
 # connector runs (note 49): his Claude app's connectors and servers, on the assistant's own normal sign-in
@@ -1053,7 +1054,8 @@ class Runner:
             if app:
                 with open(pass_file, "w", encoding="utf-8") as f:    # the hook's, never the run's environment or prompt
                     f.write(given)
-            args = self._line(job["role"], model, path, sid, resume, bool(key), job["folder"], app=plan and {**plan, "pass_file": pass_file})
+            args = self._line(job["role"], model, path, sid, resume, bool(key), job["folder"], app=plan and {**plan, "pass_file": pass_file},
+                              door=REBUILD_DOOR if job["role"] == "card" and job["kind"] == "rebuild" else None)
             with self._cond:
                 if live.get("ended") or self._halt:
                     return {"ended": True}
@@ -1116,8 +1118,9 @@ class Runner:
                 except OSError:
                     pass
 
-    def _line(self, role, model, brief, sid, resume, memory, folder, app=None):
+    def _line(self, role, model, brief, sid, resume, memory, folder, app=None, door=None):
         """The whole restricted line, the same on every turn. No pass, no sign-in, no words of a message.
+        door: only these door tools and no web search (a card written again after an update, decision 101).
         app (a connector run): {servers, allowed, disallowed, pass_file}: no --strict-mcp-config, so his connectors attach; no door, file or web tool;
         every tool call first goes through allow_hook.py, which reads the run's pass from pass_file and fails closed."""
         tools, allowed, never, more = "", [], NEVER, []
@@ -1140,6 +1143,8 @@ class Runner:
             quiet = os.path.join(os.path.dirname(py), "pythonw.exe")
             servers = {"door": {"command": quiet if os.path.isfile(quiet) else py, "args": ["-I", os.path.join(HERE, "door_mcp.py")]}}
             tools, allowed = "Read,Glob,Grep,WebSearch", ["mcp__door__" + t for t in DOOR[role]] + ["WebSearch"]
+            if door:
+                tools, allowed, never = "Read,Glob,Grep", ["mcp__door__" + t for t in door], NEVER + ",WebSearch"
         elif role == "builder":                                  # P9: it can write and edit only in its additions folder
             where = os.path.realpath(folder).replace("\\", "/")
             where = "//" + where[0].lower() + where[2:] if where[1:2] == ":" else where
