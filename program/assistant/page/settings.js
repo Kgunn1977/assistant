@@ -189,7 +189,10 @@
   // Settings, Updates: the version running, the one waiting, and the change log behind a button
   async function versionNow(el) {
     const r = await desk.data("versions", {});
-    el.textContent = D.bad(r) ? "Not known: " + D.why(r) : "Version " + (r.version || "not known") + (r.waiting ? ". Version " + r.waiting + " is ready: Update puts it in." : ", the newest on this computer.");
+    el.textContent = D.bad(r) ? "Not known: " + D.why(r) : "Version " + (r.version || "not known") + (r.waiting ? ". Version " + r.waiting + " is ready: Update puts it in."
+      : r.failed ? ", the newest on this computer. The last try to fetch a new version failed: " + r.failed + ". It is tried again at each check."
+      : r.fetching ? ". Version " + r.fetching + " is on GitHub and is being fetched; a card says when it is ready."
+      : r.checked ? ", the newest there is, checked " + r.checked + "." : ", the newest on this computer; GitHub is asked at the next check.");
   }
   async function changeLog(el, b) {
     if (el.style.display !== "none") { el.style.display = "none"; b.textContent = "Show the change log"; return; }

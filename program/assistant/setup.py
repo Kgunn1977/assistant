@@ -41,7 +41,9 @@ STAGES = ("contacts", "mailboxes", "week", "index", "style", "junk", "sorter")
 SAID = {"contacts": "Copying your contacts.", "mailboxes": "Starting each mailbox a week back.", "week": "Fetching the past week.",
         "index": "Filling the search.",
         "style": "Reading how you write.", "junk": "Looking for mailing lists.", "sorter": "Starting the cards."}
-STYLE_MAILS, STYLE_S = 40, 45              # how many sent emails the style run gets, and how long reading them may take
+GITHUB_FILE = "https://raw.githubusercontent.com/{repo}/{ref}/.claude-plugin/marketplace.json"     # the plugin's newest released version
+FETCH_S, ASK_S, FAIL_CARD_S = 300, 20, 86400   # each claude plugin command's time limit; GitHub's; how long fetching fails before its card
+STYLE_MAILS, STYLE_S = 40, 45             # how many sent emails the style run gets, and how long reading them may take
 _QUOTED = re.compile(r"^\s*(?:On .{5,200}wrote:|-{2,} ?(?:Original|Forwarded) [Mm]essage|_{20,}|From: .+)\s*$", re.M)     # an older email starts there
 _SHORTCUT = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:DESK_LNK);$s.TargetPath=$env:DESK_TARGET;$s.Arguments=$env:DESK_ARGS;"
              "$s.WorkingDirectory=$env:DESK_CWD;$s.Description='Your assistant';if($env:DESK_ICON){$s.IconLocation=$env:DESK_ICON+',0'};$s.Save();"
@@ -105,6 +107,37 @@ def _boxed():
 def _number(v):
     """A version as numbers, so 0.1.10 is after 0.1.9."""
     return tuple(int(x) for x in re.findall(r"\d+", str(v or "")))
+
+
+def _quiet_files(args, env=None, timeout=60, cwd=None):
+    """Runs a program with no window and an absolute time limit: what it says goes to a file, not a pipe a child of it could hold open, and at the
+    limit its whole process tree is ended. Gives (exit code, what it said); raises TimeoutError at the limit."""
+    import tempfile
+    with tempfile.TemporaryFile() as out:
+        p = subprocess.Popen(args, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+        try:
+            code = p.wait(timeout)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=30)
+            p.kill()
+            p.wait(10)
+            raise TimeoutError(f"stopped after {timeout} seconds") from None
+        out.seek(0)
+        return code, out.read().decode("utf-8", "replace")
+
+
+def _ask_github(url):
+    """The text of one public file on GitHub."""
+    import urllib.request
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "assistant"}), timeout=ASK_S) as r:
+        return r.read().decode("utf-8")
+
+
+def _when(t):
+    """A time in plain words: 3:05 PM on Dec 6."""
+    d = dt.datetime.fromtimestamp(t)
+    return f"{d.hour % 12 or 12}:{d.minute:02d} {'AM' if d.hour < 12 else 'PM'} on {d.strftime('%b')} {d.day}"
 
 
 def _many(v):
@@ -172,6 +205,10 @@ class Setup:
         self._thread = None
         self._halt = threading.Event()
         self._wait_s = 10
+        self._github = _ask_github          # tests put a stand-in here, and for the one below
+        self._background = lambda job: threading.Thread(target=job, name="assistant-fetch", daemon=True).start()
+        self._fetching = threading.Lock()   # never two fetches at once
+        self._fetch_s = FETCH_S
         try:
             with open(self._file, encoding="utf-8") as f:
                 self._st = json.load(f)
@@ -1060,6 +1097,121 @@ class Setup:
                 found.append({"version": m["version"], "plugin": plugin, "program": program})
         return max(found, key=lambda x: _number(x["version"]), default=None)
 
+    @staticmethod
+    def _place(here):
+        """Where Claude Code keeps this plugin: {"beside" (its version folders), "home" (Claude Code's own folder), "market", "plugin", "source"
+        (the marketplace's record)} or None when this desk did not come from Claude Code's plugin folder."""
+        if os.path.basename(here.get("source") or "") != "program":
+            return None
+        beside = os.path.dirname(os.path.dirname(here["source"]))       # ...\plugins\cache\<market>\<plugin>
+        plugins = os.path.dirname(os.path.dirname(os.path.dirname(beside)))
+        market = os.path.basename(os.path.dirname(beside))
+        try:
+            with open(os.path.join(plugins, "known_marketplaces.json"), encoding="utf-8") as f:
+                source = (json.load(f).get(market) or {}).get("source") or {}
+        except (OSError, ValueError, AttributeError):
+            return None
+        return {"beside": beside, "home": os.path.dirname(plugins), "market": market, "plugin": os.path.basename(beside), "source": source}
+
+    @staticmethod
+    def _repo(source):
+        """The GitHub repository and branch a marketplace record names: (repo, ref) or None."""
+        if source.get("source") == "github" and source.get("repo"):
+            return source["repo"], source.get("ref") or "HEAD"
+        m = re.search(r"github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", str(source.get("url") or ""))
+        return (m.group(1), source.get("ref") or "HEAD") if m else None
+
+    def _look_github(self, here):
+        """Once per look: asks GitHub, in the background, for the newest released version; one newer than this desk and every version Claude Code
+        has already is fetched by Claude Code. Never two at once. Gives True when the look started, False when one is running or there is nothing to ask."""
+        if not here:
+            return False
+        place = self._place(here)
+        repo = self._repo(place["source"]) if place else None
+        if repo is None:
+            self._fetch_failed("record", "Claude Code has no record that the assistant plugin comes from GitHub")
+            return False
+        if not self._fetching.acquire(blocking=False):
+            return False
+        def job():
+            try:
+                self._fetch_new(here, place, repo)
+            except Exception as e:  # noqa: BLE001 - the look goes on either way
+                self._fetch_failed("error", f"{type(e).__name__}: {e}")
+            finally:
+                self._fetching.release()
+        try:
+            self._background(job)
+        except Exception:
+            self._fetching.release()
+            raise
+        return True
+
+    def _fetch_new(self, here, place, repo):
+        try:
+            got = json.loads(self._github(GITHUB_FILE.format(repo=repo[0], ref=repo[1])))
+            newest = next(p.get("version") for p in got.get("plugins") or [] if p.get("name") == place["plugin"])
+        except (StopIteration, ValueError, AttributeError) as e:
+            return self._fetch_failed("answer", f"GitHub's answer did not name a version ({type(e).__name__})")
+        except Exception as e:  # noqa: BLE001 - offline, refused, timed out
+            return self._fetch_failed("offline", f"GitHub could not be reached ({type(e).__name__})")
+        with self._lock:
+            self._st["github"] = {"version": str(newest), "at": time.time()}
+            self._save()
+        have = [_number(here.get("version"))]
+        for name in os.listdir(place["beside"]) if os.path.isdir(place["beside"]) else []:
+            try:
+                with open(os.path.join(place["beside"], name, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+                    have.append(_number(json.load(f).get("version")))
+            except (OSError, ValueError, AttributeError):
+                continue
+        if _number(newest) <= max(have):
+            return self._fetch_worked()
+        program = self._claude or shutil.which("claude")
+        if not program:
+            return self._fetch_failed("claude", "the claude program is not on this computer")
+        env = {k: v for k, v in os.environ.items() if not re.match(r"CLAUDE|ANTHROPIC", k, re.I)}
+        default = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), ".claude")
+        if os.path.normcase(os.path.abspath(place["home"])) != os.path.normcase(os.path.abspath(default)):
+            env["CLAUDE_CONFIG_DIR"] = place["home"]                     # a Claude Code of its own folder; the usual one finds its own files unset
+        for args in (["plugin", "marketplace", "update", place["market"]], ["plugin", "update", f"{place['plugin']}@{place['market']}"]):
+            try:
+                code, said = _quiet_files([program, *args], env=env, timeout=self._fetch_s, cwd=place["home"])
+            except Exception as e:  # noqa: BLE001 - timed out, or could not start
+                code, said = 1, f"{type(e).__name__}: {e}"
+            if code:
+                return self._fetch_failed("command", f"claude {' '.join(args)} did not finish: {said.strip()[:200] or 'it said nothing'}")
+        if self._newer(here) is None:
+            return self._fetch_failed("command", f"Claude Code fetched, but version {newest} is not in its plugin folder")
+        self._fetch_worked()
+        self._ready_card(here)
+
+    def _fetch_failed(self, kind, why):
+        """Logged once per kind until it works again; after a whole day of failing, one problem card in plain words."""
+        with self._lock:
+            f = self._st.get("fetch_failed") or {"since": time.time(), "kinds": [], "carded": False}
+            if kind not in f["kinds"]:
+                f["kinds"].append(kind)
+                self.desk.log.warning("new versions not fetched (%s): %s; tried again at the next look", kind, why)
+            f["why"] = why
+            card = not f["carded"] and time.time() - f["since"] >= FAIL_CARD_S
+            f["carded"] = f["carded"] or card
+            self._st["fetch_failed"] = f
+            self._save()
+        if card:
+            self._note("update-fetch", "New versions of your assistant cannot be fetched",
+                       f"For a day now no new version could be fetched from GitHub: {why}. It is tried again every 15 minutes, and this card closes "
+                       "itself once it works.")
+
+    def _fetch_worked(self):
+        with self._lock:
+            f = self._st.pop("fetch_failed", None)
+            if f is not None:
+                self._save()
+        if f and f.get("carded"):
+            line(self.desk, "cards.close_note", lambda: self.desk.cards.close_note(
+                key="update-fetch", reason="New versions can be fetched again.", evidence="GitHub answered"))
+
     def _installer(self, program, *args):
         """Starts the installer as a process of its own, hidden: it stops this program, does its work and starts it again. A copy put back has the
         installer under its old name."""
@@ -1081,8 +1233,17 @@ class Setup:
             return {"updating": False, "why": "This is the build's own copy, not an installed assistant."}
         new = self._newer(here)
         if new is None or version not in (None, new["version"]):
-            return {"updating": False, "why": "No newer version is on this computer. A new one comes from GitHub: in Claude Code send /plugin marketplace update "
-                                              "assistant, then /plugin update assistant@assistant. Close Claude Code and open it again, then send /assistant:setup."}
+            asked = self._look_github(here) if new is None else False
+            gh, failed = self._st.get("github") or {}, self._st.get("fetch_failed") or {}
+            if gh and _number(gh.get("version")) > _number(here.get("version")):
+                why = f"Version {gh['version']} is on GitHub and is not on this computer yet."
+            elif gh:
+                why = f"Version {here.get('version')} is the newest there is, checked on GitHub at {_when(gh['at'])}."
+            else:
+                why = "GitHub has not been asked yet."
+            if failed:
+                why += f" The last try to fetch from GitHub failed: {failed.get('why')}."
+            return {"updating": False, "why": why + (" Asking GitHub again now: a newer version, once it is in, comes as a card at the top." if asked else "")}
         self._st["updating"] = new["version"]
         self._save()
         try:
@@ -1151,9 +1312,18 @@ class Setup:
             self.desk.log.error("after the start: %s: %s", type(e).__name__, e)
 
     def ready(self):
-        """At every 15-minute look and at each start: a newer version on this computer gets one card at the top saying it is ready, with Update; the
+        """At every 15-minute look and at each start: GitHub is asked for the newest released version, and Claude Code fetches one newer than any
+        here (in the background, never two at once). A newer version on this computer gets one card at the top saying it is ready, with Update; the
         card closes itself once no newer version is waiting (it was put in).  Gives: {"ready": version} or {"ready": None}."""
         here = self._installed()
+        self._look_github(here)
+        return self._ready_card(here)
+
+    def _ready_card(self, here):
+        with self._lock:
+            return self._ready_card_held(here)
+
+    def _ready_card_held(self, here):
         new = self._newer(here) if here else None
         if new is None:
             if self._st.get("ready_for"):
@@ -1187,7 +1357,9 @@ class Setup:
 
     def versions(self):
         """For Settings, Updates: the version this assistant runs, the newer one waiting if any, and the change log from CHANGES.md,
-        newest first. Reads only.  Gives: {"version", "waiting" (a version or None), "log": [{"version", "lines": [...]}]}."""
+        newest first. Reads only.  Gives: {"version", "waiting" (a version or None), "log": [{"version", "lines": [...]}], "fetching" (a newer version
+        GitHub has that is not here yet, or None), "checked" (when GitHub last said this is the newest, in plain words, or ""), "failed" (why the last
+        try to fetch failed, or "" once it works)}."""
         here = self._installed() or {}
         new = self._newer(here) if here else None
         try:
@@ -1199,7 +1371,11 @@ class Setup:
         for part in parts:
             head, _, body = part.partition("\n")
             log.append({"version": head.strip(), "lines": [x[2:].strip() for x in body.splitlines() if x.startswith("- ")]})
-        return {"version": here.get("version") or "", "waiting": new["version"] if new else None, "log": log}
+        gh = self._st.get("github") or {}
+        ahead = bool(gh) and _number(gh.get("version")) > _number(here.get("version"))
+        failed = (self._st.get("fetch_failed") or {}).get("why") or ""
+        return {"version": here.get("version") or "", "waiting": new["version"] if new else None, "log": log, "failed": failed,
+                "fetching": gh["version"] if ahead and not failed else None, "checked": _when(gh["at"]) if gh and not ahead and not failed else ""}
 
     @staticmethod
     def _lines(path, was, now):
