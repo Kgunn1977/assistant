@@ -1281,15 +1281,23 @@ class Cards:
                                       card=str(c["id"]), by_press=True) or {}
         if got.get("saved") in (None, False):
             return {"done": False, "why": got.get("why") or "It was not saved."}
+        made = {}
+        if saved.get("name") == "hide" and self._has("rules"):     # a hide press's rule is in use at level 2 at once (decision 110)
+            words = got.get("words") if by == "subject" else None
+            made = line(self.desk, "rules.propose", lambda: self.desk.rules.propose(
+                text={"when": f"mail from {sender} comes" + (f' with "{words}" in its subject' if words else ""), "do": "hide it",
+                      "because": "you pressed Hide these, " + ("Subject" if words else "Email address"), "unless": "", "does": {"type": "hide"}},
+                categories={"channel": m["channel"], "senders": [sender], "subjects": [{"name": words, "words": [words]}] if words else []},
+                card=str(c["id"]), kind_press=True)) or {}
         with self._db.write() as con:
             self._pressed(con, c, saved, press, "Email address" if by == "address" else "Subject")
         self._rule_vote(c["id"], saved, press)
         self.close(card=c["id"], reason=saved["face"], evidence="your press", press=press or {"id": None})
-        return {"done": True, "undo": got["saved"], "sender": sender, "words": got.get("words")}
+        return {"done": True, "undo": got["saved"], "sender": sender, "words": got.get("words"), **({"rule": made["rule"]} if made.get("received") else {})}
 
     def _hide_kind(self, c, saved, press, m, sender, choice):
-        """Hide these, This kind (note 27): his Save proposes a rule, no wider than this sender, marked kind_press; once it is received the card closes as
-        Hide these closes it. Anything the rule needs from him comes on a new card at the top."""
+        """Hide these, This kind (note 27, decisions 104, 105): his one press makes the rule, no wider than this sender, marked kind_press, in use at level
+        2; once it is received the card closes as Hide these closes it. A clash or a failed check comes on a new card at the top."""
         if saved.get("name") != "hide":
             return {"done": False, "why": "This kind is only under Hide these."}
         if m["channel"] != "email":

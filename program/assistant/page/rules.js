@@ -1,4 +1,4 @@
-// The Rule book: rules waiting for a yes or no, the rules in use with raise, lower, edit and delete, and the retired and refused ones.
+// The Rule book, a section of Settings: rules waiting for a yes or no, the rules in use with raise, lower, edit and delete, and the retired and refused ones.
 "use strict";
 (function () {
   const LEVELS = { 1: "Level 1, suggests", 2: "Level 2, acts and tells", 3: "Level 3, acts quietly" };
@@ -67,7 +67,6 @@
     const q = r.question, note = h("span", { class: "small", role: "status" });
     const again = r.check && r.check.state === "failed" ? D.button("Try again", async (e) => { e.target.disabled = true; note.textContent = D.did(await desk.press("rule_check", { rule: r.rule }))[1]; }) : null;
     return h("div", { class: "col" }, WORDS.filter(([k]) => r[k]).map(([k, l]) => h("div", { class: "fact" }, h("span", { class: "lab" }, l), h("p", {}, r[k]))),
-      r.would_change != null ? h("p", {}, "It would have changed " + r.would_change + " past " + (r.would_change === 1 ? "card." : "cards.")) : null,
       q && q.question !== "new" ? h("div", { class: "words" }, q.text || q.title || "") : null,
       q ? D.programButtons(q.buttons || [], r, card) : again ? h("div", { class: "row" }, "The check of this rule failed.", again, note) : h("p", {}, "It is being checked against your other rules."));
   }
@@ -127,8 +126,10 @@
       more("Retired", of("retired")), more("Refused", of("refused", "dropped"))].filter(Boolean));
   }
 
-  D.sections.rules = {
-    show(el) { R.box = h("div", { class: "col", style: "gap:16px" }, D.empty("Reading the rules.")); D.frame(el, "Rule book", R.box); load(); },
-    changed(all) { if (all.some((c) => c.rules || c.card != null || c.again) && !R.box.querySelector("textarea")) load(); },
+  // decision 106: the Rule book is drawn inside its Settings section; its old address (#rules) and every way to it open that section
+  D.ruleBook = {
+    show(el) { R.box = h("div", { class: "col", style: "gap:16px" }, D.empty("Reading the rules.")); el.replaceChildren(R.box); load(); },
+    changed(all) { if (R.box && R.box.isConnected && all.some((c) => c.rules || c.card != null || c.again) && !R.box.querySelector("textarea")) load(); },
   };
+  D.sections.rules = { show() { D.sections.settings.open("Rule book"); } };
 })();

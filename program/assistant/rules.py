@@ -2,7 +2,7 @@
 
 A rule: {rule (number), channel ("email", "text", "addition:<name>"), when, do, because, unless, categories {senders, domains, subjects [{name, words}]},
 does {type, folder; for a send also what, to, subject, words} or None, state (proposed, in_use, retired, refused), level, permission, up, down, events,
-yes_row, good, offered, offer_card, uses, check, change, question, asked_on, would_change, drop_kept, rev}.
+yes_row, good, offered, offer_card, uses, check, change, question, asked_on, drop_kept, rev}.
 does.type: mark_read, mark_unread, flag, unflag, move, trash, send, event_add, contact_add, unsubscribe, hide, spam, remind, wait, draft, close.
 permission: {"kind": "trash"} or {"kind": "send", "what" (email, reply, reply_all, forward, text, event), "to" [addresses, or a text's conversation],
 "subject", "words" (the exact words), "event" (what = event)}.
@@ -25,7 +25,10 @@ import threading
 from assistant import dbx
 from assistant.index import line
 
-SCHEMA = "CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL)"
+SCHEMA = ("CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL);"
+          "CREATE TABLE IF NOT EXISTS rules_once (name TEXT PRIMARY KEY)")                    # the one-time fixes done on this data
+PRESS_FIX = "card presses in use (decision 105)"
+SEND_FIX = "bare sends filled (decision 108)"
 YES_IN_A_ROW, GOOD_ONES = 5, 10
 MAY_ACT = {"mark_read", "mark_unread", "flag", "unflag", "move", "trash", "send", "hide"}       # what a rule can do by itself here; the rest it suggests
 NEEDS = {"send", "trash"}                                                                # these need their own permission as well
@@ -132,6 +135,8 @@ def _does(v):
     if not isinstance(v, dict) or not v.get("type"):
         return None
     kind = str(v["type"]).strip().lower().replace(" ", "_")
+    if kind == "send" and "to" in v:                         # a send keeps what, to, subject and words, so it can act (decision 108)
+        v = {**v, "to": _list(v["to"])}
     return {**v, "type": kind} if kind in SAYS or kind in ("move", "archive") else None        # any other is no action: the rule's own words say it
 
 
@@ -152,6 +157,9 @@ def _bad(r):
         return "No rule may archive."
     if (r["does"] or {}).get("type") == "move" and not r["does"].get("folder"):
         return "A rule that moves mail names the folder."
+    if (r["does"] or {}).get("type") == "send" and _bad_permission(r["does"], {**r["does"], "kind": "send"}):     # decision 108
+        return ("A rule that sends gives in does what it sends (reply, reply_all, forward, email, text or event), to whom, and its exact words: "
+                + _bad_permission(r["does"], {**r["does"], "kind": "send"}))
     if not any(r["categories"].values()):
         return "Say which sender, domain or subject words it is for, so the program can find it."
     return ""
@@ -175,6 +183,11 @@ def _fits(r, sender, domain, category, channel):
     return matched
 
 
+def _press_level(r):
+    """The level a rule his press on a card made goes in use at: This kind's at 2 where it can act (D57), any other at 1 (decision 105)."""
+    return 2 if r.get("kind_press") and (r["does"] or {}).get("type") in MAY_ACT else 1
+
+
 def _says(r):
     """The rule in plain words, in full."""
     d = r["does"]
@@ -192,6 +205,64 @@ class Rules:
         self._db = dbx.open(desk.data_dir)
         self._db.ensure(SCHEMA)
         self._lock = threading.RLock()            # never held while another part is called
+        self._unasked = self._press_rules_in_use()
+        self._fill_bare_sends()
+
+    def _fill_bare_sends(self):
+        """Once, on the first start of this version: a send rule saved with only its type is filled from its own words, when they hold the exact
+        words in quotation marks and it is for one sender: a reply of those words to that sender (decision 108). Any other stays as it is."""
+        done = []
+        with self._lock, self._db.write() as con:
+            if con.execute("SELECT 1 FROM rules_once WHERE name=?", (SEND_FIX,)).fetchone():
+                return
+            con.execute("INSERT INTO rules_once(name) VALUES(?)", (SEND_FIX,))
+            for x in con.execute("SELECT * FROM rules").fetchall():
+                r = {**json.loads(x["doc"]), "rule": x["id"]}
+                d = r.get("does") or {}
+                if d.get("type") != "send" or d.get("words") or d.get("to") or d.get("event"):
+                    continue
+                said = " ".join(str(r.get(k) or "") for k in ("when", "do", "because", "unless"))
+                words = re.findall(r"'([^']+)'|\"([^\"]+)\"|“([^”]+)”|‘([^’]+)’", said)
+                words = ["".join(w).strip() for w in words if "".join(w).strip()]
+                to = {_who(s) for s in r["categories"]["senders"]} or {a.lower().strip(".") for a in _ADDRESS.findall(said)}
+                if len(words) != 1 or len(to) != 1:
+                    continue
+                r["does"] = {"type": "send", "what": "reply", "to": sorted(to), "words": words[0]}
+                r["rev"] += 1
+                con.execute("UPDATE rules SET doc=? WHERE id=?", (dbx.safe(json.dumps(r)), r["rule"]))
+                done.append(r["rule"])
+        for n in done:
+            self.desk.log.info("rule %s: its send filled from its own words, a reply to its one sender (decision 108)", n)
+
+    def _press_rules_in_use(self):
+        """Once, on the first start of this version: each rule his own press on a card made that still waits for his yes on it is put in use
+        (decision 105). Gives what each looked like before, so the first find closes its question cards (other parts are not ready yet)."""
+        done = []
+        with self._lock, self._db.write() as con:
+            if con.execute("SELECT 1 FROM rules_once WHERE name=?", (PRESS_FIX,)).fetchone():
+                return done
+            con.execute("INSERT INTO rules_once(name) VALUES(?)", (PRESS_FIX,))
+            for x in con.execute("SELECT * FROM rules").fetchall():
+                r = {**json.loads(x["doc"]), "rule": x["id"]}
+                c = r.get("check") or {}
+                pressed = r.get("kind_press") or r.get("by_press") or (c.get("for") == "propose" and c.get("pressed"))
+                if r["state"] != "proposed" or not pressed or (r["question"] or {}).get("question", "new") != "new":
+                    continue
+                done.append({"rule": r["rule"], "asked_on": list(r["asked_on"]), "card": r.get("card")})
+                r.update(state="in_use", level=_press_level(r), question=None, asked_on=[], rev=r["rev"] + 1)
+                con.execute("UPDATE rules SET doc=? WHERE id=?", (dbx.safe(json.dumps(r)), r["rule"]))
+        for w in done:
+            self.desk.log.info("rule %s: made by his press on a card, put in use once (decision 105)", w["rule"])
+        return done
+
+    def _questions_left(self):
+        """The question cards of the rules the one-time fix put in use close, once."""
+        done, self._unasked = self._unasked, []
+        for w in done:
+            self._close_questions(w, "In use: your press on the card was your yes")
+            self._on_open_cards(w["rule"])
+        if done:
+            line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(retag=True))
 
     # ----------------------------------------------------------------------------------------------------- records
     def _all(self):
@@ -242,13 +313,15 @@ class Rules:
         channel (none: told from the sender); what is not given is not compared. Or book=True: every rule, with its check, any changed wording, the
         question still open on it, the offered level, and ask_drop (level 1, more downs than ups, not asked yet).
         Gives: {"rules": [{rule, channel, when, do, because, unless, does, categories, level, permission, up, down, strength, state}]}."""
+        if self._unasked:
+            self._questions_left()
         if book:
             out = []
             for r in self._all():
                 check = {k: r["check"][k] for k in ("for", "state", "why")} if r["check"] else None
                 out.append({**self._show(r), "check": check, "change": r["change"], "question": r["question"], "offered": r["offered"],
                         "card": r.get("card"), "kind_press": bool(r.get("kind_press")),
-                            "would_change": r["would_change"], "events": r["events"], "uses": r["uses"],
+                            "events": r["events"], "uses": r["uses"],
                             "ask_drop": r["state"] == "in_use" and r["level"] == 1 and r["down"] > r["up"] and not r["drop_kept"]})
             return {"rules": out}
         sender, domain, category = _who(sender), _domain(domain or (sender if "@" in str(sender or "") else "")), _plain(category)
@@ -263,10 +336,12 @@ class Rules:
     # ----------------------------------------------------------------------------------------------------- propose
     @_recorded(lambda a, out: "proposed" if a.get("done") is None else "checked")
     def propose(self, text=None, categories=None, card=None, by_press=False, rule=None, done=None, kind_press=False):
-        """A helper's new rule: saved as proposed, then checked as its own job, then shown on its card for your yes.
-        Takes: text {when, do, because, unless, does {type, folder}}, categories {channel, senders, domains, subjects [{name, words}]}, card,
-        by_press (your own Make a rule press asked), kind_press (your Hide these, This kind Save: it never writes on its proposing card; what needs you
-        comes on a card of its own at the top, and your Yes puts it in use at level 2; note 27).  Gives: {"received": True, "rule": n} / {"received": False, "why"}.
+        """A helper's new rule: saved as proposed, then checked as its own job, then shown on its card for your yes. One made by your own press on a
+        card is in use at once and its check asks you nothing more (decision 105).
+        Takes: text {when, do, because, unless, does {type, folder; for a send also what, to, subject, words, all needed: decision 108}}, categories {channel, senders, domains, subjects [{name, words}]}, card,
+        by_press (your own Make a rule press asked: in use at level 1, said on its card), kind_press (your Hide these, This kind press: in use at level 2;
+        it never writes on its proposing card; a clash or a failed check comes on a card of its own at the top; note 27, decision 104).
+        Gives: {"received": True, "rule": n} / {"received": False, "why"}.
         Internal: rule and done (the check's answer): {"waiting_for_you": rule}, or rules.resolve's answer."""
         if done is not None:
             return self._checked(rule, done)
@@ -275,16 +350,82 @@ class Rules:
         why = _bad(r)
         if why:
             return {"received": False, "why": why}
-        past = line(self.desk, "cards.record", lambda: self.desk.cards.record(query={
-            "senders": c["senders"], "domains": c["domains"], "words": [w for s in c["subjects"] for w in s["words"]], "channel": channel}), default={}) or {}
-        n = len([x for x in past.get("cards") or [] if str(x.get("card")) != str(card)])
-        r.update(state="proposed", level=1, permission=None, up=0, down=0, events=[], yes_row=0, good=0, offered=None, offer_card=None, uses=[], change=None,
-                 question=None, asked_on=[], would_change=n, drop_kept=False, rev=1, card=card, kind_press=bool(kind_press),
+        mine = bool(kind_press or by_press)
+        r.update(state="in_use" if mine else "proposed", permission=None, up=0, down=0, events=[], yes_row=0, good=0, offered=None, offer_card=None, uses=[],
+                 change=None, question=None, asked_on=[], drop_kept=False, rev=1, card=card, kind_press=bool(kind_press), by_press=bool(by_press),
                  check={"for": "propose", "state": "waiting", "at": _now(), "job": None, "why": "", "pressed": bool(by_press)})
+        r["level"] = _press_level(r) if mine else 1
         with self._lock, self._db.write() as con:
             rule = con.execute("INSERT INTO rules(doc) VALUES(?)", (dbx.safe(json.dumps(r)),)).lastrowid
+        if mine:                                                 # your press on the card was your yes (decision 105)
+            line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(retag=True))
+            if by_press and card is not None:
+                line(self.desk, "cards.note", lambda: self.desk.cards.note(card=card, line=f"The rule is in use, at level {r['level']}:\n" + _says(r)))
+            self._on_open_cards(rule)
         self.check(rule=rule)
         return {"received": True, "rule": rule}
+
+    def _on_open_cards(self, rule):
+        """A rule just put in use, or raised, goes over every open card it fits (not a waiting or closed one, nor the card it was made on), each card
+        once per rule: at level 2 or 3 it acts on the card's message as sorting acts on a new one by that rule (a hide hides, a move moves, a send sends
+        the rule's words under its permission, through the gate), and the card closes, as sorting would make none; a level 2 act is told in the
+        morning note. At level 1, or where the act does not fit the card (a text, no message) or the gate refuses, its suggestion goes on the card
+        (decision 109)."""
+        r = self._one(rule)
+        if r is None or r["state"] != "in_use":
+            return
+        got = line(self.desk, "cards.record", lambda: self.desk.cards.record(role="rules"), default={}) or {}
+        n, kind = r["rule"], (r["does"] or {}).get("type")
+        done = dict(r.get("applied") or {}) if isinstance(r.get("applied"), dict) else {}     # card: "acted" or "suggested"
+        acts = r["level"] > 1 and kind in MAY_ACT
+        for c in got.get("cards") or []:
+            sender, about = str(c.get("hide_from") or ""), c.get("about") or {}
+            was = done.get(str(c.get("card")))
+            if c.get("status") != "open" or not sender or was == "acted" or (was and not acts) or str(c.get("card")) == str(r.get("card")):
+                continue
+            channel = about.get("channel") or ("email" if "@" in sender else "text")
+            if not _fits(r, _who(sender), _domain(sender if "@" in sender else ""), _plain(c.get("hide_subject")), channel):
+                continue
+            said = self._act_on_card(r, c, about, channel) if acts else None
+            if said:
+                done[str(c["card"])] = "acted"
+                line(self.desk, "cards.close", lambda: self.desk.cards.close(card=c["card"], reason=f"Rule {n}: {said}",      # noqa: B023 - at once
+                                                                              evidence=f"rule {n}, in use at level {r['level']}"))
+            elif not was:
+                line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line=f"Rule {n} fits this card. It suggests: {r['do']}"))  # noqa: B023
+                done[str(c["card"])] = "suggested"
+        with self._change(n) as x:
+            if x:
+                x["applied"] = done
+
+    def _act_on_card(self, r, c, about, channel):
+        """The rule's act on an open card's message, as sorting does it; the words for the card's close, or None when it was not done."""
+        n, d, by = r["rule"], r["does"] or {}, {"by": "rule", "rule": r["rule"]}
+        item = {k: about.get(k) for k in ("mailbox", "message_id", "date")}
+        if d["type"] == "hide":
+            return "hid it"
+        if not item["message_id"]:
+            return None
+        if d["type"] == "send":
+            draft = dict((self._show(r)["permission"] or {}).get("draft") or {})
+            if not draft.get("body"):
+                return None
+            if draft.get("kind") in ("reply", "reply_all", "forward"):
+                draft.update(mailbox=item["mailbox"], answers=item)
+            got = line(self.desk, "gate.send", lambda: self.desk.gate.send(draft=draft, authority=by), default={}) or {}
+            ok, text = got.get("sent") is True, "sent the rule's words"
+        else:
+            if channel != "email":
+                return None
+            got = line(self.desk, "gate.act", lambda: self.desk.gate.act(action={"type": d["type"], "items": [item], "folder": d.get("folder")}, authority=by),
+                       default={}) or {}
+            ok, text = got.get("done") is True, got.get("line") or d["type"].replace("_", " ")
+        if not ok:
+            return None
+        if r["level"] == 2:                                      # level 2 acts and tells, as sorting does
+            line(self.desk, "main.note_done", lambda: self.desk.main.note_done(line={"rule": n, "level": 2, "card": c["card"], "line": f"{text}, for: "
+                                                                                    + str(c.get("title") or c.get("hide_subject") or "a card"), "undo": got.get("undo")}))
+        return text
 
     def _checked(self, rule, done):
         """A check's answer, for a proposed rule; then the next check starts."""
@@ -306,10 +447,11 @@ class Rules:
     def _ask(self, rule):
         """The proposed rule on its card, with yes and no; on a card of its own when that one has closed."""
         with self._change(rule) as r:
+            if r is not None and r["state"] == "in_use":         # made by your press on a card: its passing check asks nothing (decision 105)
+                return {"in_use": rule}
             if r is None or r["state"] != "proposed":
                 return dict(GONE)
-            n = r["would_change"]
-            r["question"] = self._question(r, "new", [], "A new rule, for your yes", _says(r) + f"\nIt would have changed {n} past card{'' if n == 1 else 's'}.",
+            r["question"] = self._question(r, "new", [], "A new rule, for your yes", _says(r),
                                            [("Yes, use it", "yes"), ("No", "no")])
             card, q = r.get("card"), r["question"]
             if r.get("kind_press"):                              # never on its proposing card: a card of its own, at the top (note 27)
@@ -452,7 +594,7 @@ class Rules:
             q = r["question"] = self._question(r, "clash" if what == "clash" else "same", [o["rule"] for o in others],
                                                "Two rules clash" if what == "clash" else "Your change makes two rules the same", text,
                                                [("Keep the new one", "keep_new"), ("Keep the old one", "keep_old"), ("Change it", "change")])
-            card, mine = r.get("card"), r["state"] == "proposed" and not r.get("kind_press")
+            card, mine = r.get("card"), not r.get("kind_press") and (r["state"] == "proposed" or (r.get("by_press") and not edit))
         if mine and card is not None:                            # a helper's rule whose proposing card is open: the clash goes there (note 31)
             now = line(self.desk, "cards.record", lambda: self.desk.cards.record(card=card), default={}, raises=True) or {}
             if (now.get("card") or {}).get("status") not in (None, "closed"):
@@ -525,7 +667,7 @@ class Rules:
                 if r["state"] == "proposed":
                     r["state"] = "refused"
             else:
-                r["state"] = "refused"
+                r["state"] = "retired" if r["state"] == "in_use" else "refused"      # a press's rule already in use, on a clash (decision 105)
             state = r["state"]
         if answer == "keep_new":
             for n in q["with"]:
@@ -537,6 +679,8 @@ class Rules:
             self.set_level(rule=rule, level=2)
         if state == "in_use":
             line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(retag=True))
+            if not raise_it:                                     # set_level has gone over the open cards (decision 109)
+                self._on_open_cards(rule)
         self._close_questions(now, {"yes": "Your yes: the rule is in use", "keep_new": "You kept the new rule", "keep_old": "You kept the old rule",
                                     "no": "You said no to the rule"}[answer], card)
         for o in ended:
@@ -676,11 +820,14 @@ class Rules:
                     return {"saved": False, "why": why}
             if level > 1 and kind in NEEDS and not new:
                 return {"saved": False, "why": "It needs your permission to " + ("send: to whom, and the exact words." if kind == "send" else "trash.")}
+            raised = level > r["level"]
             r["level"], r["permission"] = level, new
             self._recount(r)
             card, r["offer_card"] = r["offer_card"], None
         if card is not None:
             line(self.desk, "cards.close", lambda: self.desk.cards.close(card=card, reason=f"The rule is at level {level}", evidence="your press"))
+        if raised:                                               # raised: it goes over the open cards again (decision 109)
+            self._on_open_cards(rule)
         line(self.desk, "web.refresh", lambda: self.desk.web.refresh(change={"rules": True}))
         return {"saved": True, "level": level, "permission": new}
 
@@ -781,6 +928,7 @@ class Rules:
                         self._take_change(r)
                         r["rev"] += 1
                 line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(retag=True))
+                self._on_open_cards(rule)                        # its new words go over the open cards (decision 109)
                 out = {"saved": True}
             if not out.get("checking"):
                 self._settled(rule)

@@ -912,14 +912,21 @@ var DeskCards = (function () {
         closeFan(); n.focus({ preventScroll: true }); log.busy(true);
         // the address the server hides by: the card's hide_from, from its last received message (note 50), never its first message's From line
         const a = view.card.about || {}, mail = a.message_id && (a.channel || "email") === "email";
-        const r = await tell(b, how === "addr" ? { choice: { by: "address" } } : {});
+        // This kind with the card's own kind words: this one press makes the rule and puts it in use (decisions 104, 105)
+        const kindNow = how === "kind" && hide ? str(view.card.hide_kind).trim() : "";
+        const r = await tell(b, how === "addr" ? { choice: { by: "address" } } : kindNow ? { choice: { by: "kind", words: kindNow } } : {});
         log.busy(false); unlock(key, r, () => log.add("card", view.now()));
         if (bad(r) || r.done === false) { log.add("card", no(r)); return; }
         const addr = str(view.card.hide_from) || str(r.sender) || str(view.card.sender) || "this sender", acct = mail && a.mailbox ? " (" + a.mailbox + ")" : "";
-        const back = (undo) => (undo == null ? null : undoRow("Take back", () => press("hide", { remove: undo }), (x) => !!(x && x.removed), "Taken back.", view));
+        // Take back also drops the rule this press made (decision 110)
+        const back = (undo, rule) => (undo == null ? null : undoRow("Take back", () => press("hide", rule == null ? { remove: undo } : { remove: undo, rule }), (x) => !!(x && x.removed), "Taken back.", view));
+        if (kindNow) {
+          log.add("card", 'The rule is in use, at level 2, for ' + addr + ' only: when mail from this sender is "' + kindNow + '", hide it. That mail gets no cards and stays in your mailbox, and the morning summary lists what it hid. Other mail from this sender still comes. To change its words, open Settings, then Rule book.');
+          return;
+        }
         if (how === "addr") {
           log.add("card", [hide ? "There are no more cards for any mail from " + addr + ". All of it still arrives and stays in your mailbox" + acct + "."
-            : "Everything from " + addr + " is hidden in your assistant from now on. Nothing is moved at the mail service, and you can take it back.", back(r.undo)]);
+            : "Everything from " + addr + " is hidden in your assistant from now on. Nothing is moved at the mail service, and you can take it back.", back(r.undo, r.rule)]);
           return;
         }
         // Subject: the words it matches; This kind (Hide these only, note 27): the kind of mail, a rule he corrects before Save
@@ -929,12 +936,12 @@ var DeskCards = (function () {
           const t = words.value.trim(); if (!t) { said.textContent = "It needs some words."; return; }
           save.disabled = words.disabled = true; said.textContent = "";
           const x = await tell(b, { choice: { by: kind ? "kind" : "subject", words: t } });
-          if (x && x.done && kind) { words.replaceWith(t); save.closest(".pv").replaceWith(el("span", { class: "pvh" }, "Saved. Anything your rule needs from you comes on a new card at the top.")); }
-          else if (x && x.done) { top.textContent = "Saved."; words.replaceWith(t); save.parentNode.replaceWith(back(x.undo) || ""); }
+          if (x && x.done && kind) { words.replaceWith(t); save.closest(".pv").replaceWith(el("span", { class: "pvh" }, "Saved. The rule is in use, at level 2.")); }
+          else if (x && x.done) { top.textContent = "Saved."; words.replaceWith(t); save.parentNode.replaceWith(back(x.undo, x.rule) || ""); }
           else { offUntil(x, view, save, said, "this was saved", () => { words.disabled = save.disabled; top.textContent = save.disabled ? "This card is closed now." : "Not saved yet."; }); words.disabled = save.disabled; if (isLost(x)) top.textContent = "Not known whether this was saved."; }
         } } }, "Save");
         if (kind) {
-          log.add("card", ["A rule, for " + addr + " only: when mail from this sender is ", el("span", { class: "subjw" }, el("b", {}, '"', words, '"')), ", hide it. Correct the kind if it is wrong. Once you say yes to the rule, that mail gets no cards and stays in your mailbox, and the morning summary lists what it hid. Other mail from this sender still comes.",
+          log.add("card", ["A rule, for " + addr + " only: when mail from this sender is ", el("span", { class: "subjw" }, el("b", {}, '"', words, '"')), ", hide it. Write the kind of mail. Once you save it, the rule is in use: that mail gets no cards and stays in your mailbox, and the morning summary lists what it hid. Other mail from this sender still comes.",
             el("div", { class: "pv" }, top, el("div", { class: "sendrow" }, save, said))]);
           return;
         }

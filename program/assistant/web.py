@@ -57,7 +57,7 @@ PRESS_ARGS = {
     "sub_open": {"card", "sub_card"}, "send": {"draft"}, "send_text": {"conversation", "to", "body"}, "act": {"action", "yes"}, "checked_not_sent": {"draft"},
     "junk_all": set(), "draft": {"draft"}, "style": set(), "undo": {"entry"}, "rule_confirm": {"rule", "answer", "text", "categories", "card"},
     "rule_level": {"rule", "level", "permission"}, "rule_wrong": {"rule", "action"}, "rule_edit": {"rule", "change"},
-    "change_approve": {"change"}, "change_undo": {"change"}, "hide": {"sender", "by", "words", "why", "message", "remove"},
+    "change_approve": {"change"}, "change_undo": {"change"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
     "setting": {"name", "value"}, "keep_key": {"name", "key"}, "rule_check": {"rule"}, "update": set(), "retest": set(),
     "pair_phone": {"request"}, "setup": {"step", "given"}, "password": {"old", "new"}}
 # what a thing inside an argument may hold, where the page gives a whole thing
@@ -190,7 +190,7 @@ class Web:
             "change_approve": ("changes", lambda a, p: d.changes.apply(**a)),
             "change_undo": ("changes", lambda a, p: d.changes.undo(**a)),
             # your own press; the junk card's ticks and Take back never count as one
-            "hide": ("sort", lambda a, p: d.sort.add_hide(**a, **({} if "remove" in a or a.get("why") == "junk" else {"by_press": True}))),
+            "hide": ("sort", self._hide),
             "setting": ("settings", lambda a, p: d.settings.set(name=a.get("name"), value=a.get("value"), by="page")),
             "keep_key": ("accounts", self._keep_key),
             "rule_check": ("rules", lambda a, p: d.rules.check(**a)),
@@ -369,6 +369,20 @@ class Web:
         if not (isinstance(r, dict) and r.get("sent")):
             self.desk.gate.draft(draft={"id": made["drafted"], "drop": True, "source": "page"})
         return r
+
+    def _hide(self, a, p):
+        """A hide press, or its Take back. Take back with rule also deletes the rule that Hide these press made, once its entry is off (decision 110)."""
+        a = dict(a)
+        rule = a.pop("rule", None)
+        if "remove" not in a:
+            return self.desk.sort.add_hide(**a, **({} if a.get("why") == "junk" else {"by_press": True}))
+        got = self.desk.sort.add_hide(**a) or {}
+        if rule is not None and got.get("removed") not in (None, False) and getattr(self.desk, "rules", None) is not None:
+            try:
+                self.desk.rules.edit(rule=rule, change={"delete": True})
+            except Exception as e:  # noqa: BLE001 - the entry is off; the rule stays, and the log says so
+                self.desk.log.warning("Take back: rule %s not deleted: %s: %s", rule, type(e).__name__, e)
+        return got
 
     def _keep_key(self, a, p):
         name = a.get("name")

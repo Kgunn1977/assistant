@@ -215,7 +215,7 @@ const D = {
     setInterval(tick, 30000);
   },
   order: [["cards", "Cards"], ["mail", "Mail"], ["texts", "Texts"], ["calendar", "Calendar"], ["hidden", "Hidden"], ["contacts", "Contacts"],
-    ["rules", "Rule book"], ["settings", "Settings"]],
+    ["settings", "Settings"]],                    // the Rule book is a section of Settings (decision 106)
   wide() { return innerWidth > 600; },
   // the search box: above the section buttons on a wide screen, beside Sign out on a phone
   place() {

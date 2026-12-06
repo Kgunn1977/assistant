@@ -143,7 +143,7 @@
     const got = await Promise.all(names.map(get)); names.forEach((n, i) => { v[n] = got[i]; });
     if (G.box !== box) return;
     G.heads = {};
-    const sec = (t, ...k) => fold(t, k), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your additions."), cons = h("div", {}, "Reading your address books."), al = status(), st = status(), up = status();
+    const sec = (t, ...k) => fold(t, k), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your additions."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status();
     const mirror = (id, label) => { const from = document.getElementById(id), s = from.cloneNode(true); s.removeAttribute("id"); s.value = from.value; s.onchange = () => { from.value = s.value; from.dispatchEvent(new Event("change")); }; return row(label, "", s); };
     const job = (face, kind, said, good, done) => D.button(face, async (e) => { e.target.disabled = true; const r = await desk.press(kind, {}); e.target.disabled = false; said.textContent = good(r) ? done : "Not done: " + D.why(r); });
     box.replaceChildren(
@@ -158,7 +158,8 @@
         sec("Appearance", mirror("look", "Style"), mirror("theme", "Theme")),
         sec("Calendars", cals),
         sec("Contacts", cons),
-        sec("Automation", row("Rule book", "", D.button("Open the Rule book", () => D.go("rules"), "own")), row("My writing style", "I read your sent mail and learn your greetings, sign-offs and phrases.", job("Learn it again", "style", st, (r) => !!(r && r.queued != null), "Started. It goes on by itself."), st)),
+        sec("Rule book", book),
+        sec("Automation", row("My writing style", "I read your sent mail and learn your greetings, sign-offs and phrases.", job("Learn it again", "style", st, (r) => !!(r && r.queued != null), "Started. It goes on by itself."), st)),
         sec("Your additions", adds),
         sec("Checking and AI", tick("Check for new mail and texts", "Every 15 minutes.", "checking", v.checking), field("Daily AI limit, in tokens", "Empty means no limit. When a limit is reached, background work waits until tomorrow. What you type and press still runs.", "daily_ai_limit", v.daily_ai_limit === 0 ? "" : v.daily_ai_limit, "number"),
           field("AI model", "", "ai_model", v.ai_model, "text"), secret("Claude's sign-in", "When a card says the sign-in is refused or has expired: open a command window, type claude setup-token, sign in, and paste the code here.", "claude signin", "Keep it")),
@@ -166,7 +167,7 @@
         sec("Password", password(), row("Sign out", "Signs out every phone and computer that has this page open.", D.button("Sign out everywhere", D.signOutAll))),
         sec("Setup", row("Setup steps", "Start with Windows, the address for your phone, and any other step you skipped. On the computer your assistant runs on.", D.button("Open the setup steps", () => D.go("setup"), "own"))),
         sec("Updates", row("This assistant", "", job("Update", "update", up, (r) => !!(r && r.updating), "Updating. The page comes back by itself."), job("Put the last update back", "restore", up, (r) => !!(r && r.restored), "Put back."), up))));
-    hideList(hide); calendars(cals); contactsGoTo(cons); D.additions.show(adds);
+    hideList(hide); calendars(cals); contactsGoTo(cons); D.ruleBook.show(book); D.additions.show(adds);
     reveal();
   }
 
@@ -189,5 +190,5 @@
     if (s[1].el.scrollIntoView) s[1].el.scrollIntoView({ block: "start" });
   }
   function open(name) { G.want = name; if (D.section !== "settings") D.go("settings"); else reveal(); }
-  D.sections.settings = { show, open };
+  D.sections.settings = { show, open, changed(all) { if (D.ruleBook) D.ruleBook.changed(all); } };
 })();

@@ -7,7 +7,7 @@
   const PICTURE = /^image\/(png|jpe?g|gif|webp)$/i;
 
   // a conversation as the desk lists it: {conversation, people, subject, last, texts}
-  const conv = (c) => ({ id: String(c.conversation), names: new Set(c.people || []), last: c.last || {}, title: c.subject || (c.people || []).join(", ") || "Conversation" });
+  const conv = (c) => ({ id: String(c.conversation), names: new Set(c.people || []), title: c.subject || (c.people || []).join(", ") || "Conversation" });
 
   async function load(quiet) {
     if (!quiet) T.listEl.replaceChildren(D.empty("Opening your texts..."));
@@ -23,9 +23,9 @@
 
   function drawConvs() {
     if (!T.convs.length) { T.listEl.replaceChildren(D.empty("No texts yet. If your phone is not linked, press Link your phone above.")); return; }
-    T.listEl.replaceChildren(...T.convs.slice(0, 60).map((c) => h("button", { type: "button", class: "box" + (c.id === T.current ? " on" : ""), style: "min-height:62px",
-      on: { click: () => openConv(c.id) } }, D.avatar(c.title),
-      h("span", { class: "grow" }, h("b", { style: "color:var(--fg)" }, c.title), h("br"), String(c.last.body || "").slice(0, 60)))));
+    // each row: the conversation's name only, no message words (decision 107)
+    T.listEl.replaceChildren(...T.convs.slice(0, 60).map((c) => h("button", { type: "button", class: "box" + (c.id === T.current ? " on" : ""),
+      on: { click: () => openConv(c.id) } }, D.avatar(c.title), h("span", { class: "grow" }, h("b", { style: "color:var(--fg)" }, c.title)))));
   }
 
   // keepPlace: a live update; the thread is redrawn where it is, and the typed words stay

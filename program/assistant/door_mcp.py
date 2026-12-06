@@ -80,7 +80,8 @@ KIND = {  # a field's form; one not here is plain text
     "answer": {**_STR, "enum": ["accept", "maybe", "decline"]}, "files": {"type": "array", "description": "[{name, type, path (a file of this card)}]"},
     "then": {**_STR, "enum": ["close", "wait"]}, "wait_until": {**_STR, "description": "YYYY-MM-DD"}, "until": {**_STR, "description": "YYYY-MM-DD"},
     "id": {"description": "a waiting draft of yours, to change it"}, "drop": {"type": "boolean"}, "up": {"type": "boolean"},
-    "text": {"description": "propose: {when, do, because, unless, does: {type, folder}}, type one of mark_read, mark_unread, flag, unflag, move, trash, send, event_add, "
+    "text": {"description": "propose: {when, do, because, unless, does: {type, folder; for a send also what (reply, reply_all, forward, email, text, "
+                            "event), to, subject, words: the exact words}}, type one of mark_read, mark_unread, flag, unflag, move, trash, send, event_add, "
                             "contact_add, unsubscribe, hide, spam, remind, wait, draft, close; leave does out when none fits; own_card: the words"},
     "categories": {**_OBJ, "description": "{channel, senders, domains, subjects}"}, "rule": {"description": "the rule's number"}, "message": _OBJ,
     "input": {"description": "what that tool takes"}, "query": {"description": "senders, domains, words, channel"}, "email": _OBJ,
