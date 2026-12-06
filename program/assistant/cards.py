@@ -1114,7 +1114,7 @@ class Cards:
             if stays:
                 self._show(card)
                 return {"done": True, "undo": None}
-            got = self.close(card=card, reason="Got it", evidence="your press", press=press or {"id": None})
+            got = self.close(card=card, reason=saved.get("face") or "Got it", evidence="your press", press=press or {"id": None})
             return {"done": bool(got["closed"]), "undo": None, "why": got.get("why")}
         if button in ("draft", "rule"):
             return self._ask(c, saved, press, {"pressed": STD[button][0], "do": "Write the reply as a draft." if button == "draft" else "Propose the rule. The owner's own Make a rule press asked for it."})
@@ -1948,7 +1948,8 @@ class Cards:
         if isinstance(x.get("only_connection"), str):                 # a card an add-on made: every helper turn on it holds only that add-on's connection
             extra["only_connection"] = x["only_connection"]
         if x.get("as_is"):                                            # final words from the program (the What's new card): shown at once, no helper, not rebuilt
-            words["buttons"] = self._own(offered) or self._std("got")
+            close = [{**self._std("got")[0], "face": _s(x["close_face"], 80), "hover": _s(x.get("close_hover"), 400)}] if x.get("close_face") else []
+            words["buttons"] = (self._own(offered) + close) or self._std("got")     # close_face: a Got it under the caller's own words (the update card's Not now)
             extra.update(as_is=True, program=words)
             with self._db.write() as con:
                 r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND note_key=?", (key,)).fetchone() if key else None

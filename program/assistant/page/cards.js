@@ -934,7 +934,7 @@ var DeskCards = (function () {
         const c = view.card, ss = list(c.sub_cards), stays = c.status === "open" && ss.some((s) => s.state !== "closed");
         if (stays) { log.add("card", "Noted: you have seen this. The card stays while a part is open."); return; }
         log.add("card", c.status === "waiting" ? gone() : [c.about && (c.about.channel || "email") === "email" ? STD.got[0] : "This card is closed. Nothing is sent.", becomes(STD.got[1])]);
-        done(c.status === "waiting" ? gone() : "Closed with Got it."); head.focus({ preventScroll: true }); clearOfTop(card);
+        done(c.status === "waiting" ? gone() : "Closed with " + ((list(c.buttons).find((b) => b.name === "got") || {}).face || STD.got[0]) + "."); head.focus({ preventScroll: true }); clearOfTop(card);   // its own face, e.g. Not now
       }
       async function fanPressed(n, f) {
         const b = n.spec, how = f.getAttribute("data-fan"), hide = b.name === "hide", mine = "Do option " + (row().indexOf(n) + 1) + ": " + str(b.face) + ", " + f.textContent + ".", key = keyOf(b);

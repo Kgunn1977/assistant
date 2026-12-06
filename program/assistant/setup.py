@@ -1162,12 +1162,16 @@ class Setup:
                 self._st["ready_for"] = ""
                 self._save()
             return {"ready": None}
-        if self._st.get("ready_for") != new["version"]:                # one card per version, written once
+        if self._st.get("ready_for") != new["version"]:                # one card per version, written once; Not now closes it until a newer one comes
+            lines = self._lines(os.path.join(new.get("program") or "", "assistant", "CHANGES.md"), here.get("version"), new["version"])
             line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
                 "kind": "question", "key": "update-ready", "top": True, "as_is": True, "title": f"Version {new['version']} of your assistant is ready",
-                "text": f"Version {new['version']} is on this computer. This assistant runs version {here.get('version')}. Update puts it in; the page reloads by itself.",
+                "text": f"Version {new['version']} is on this computer. This assistant runs version {here.get('version')}. Update puts it in; the page reloads by itself."
+                        + (" What it changes:" if lines else ""),
+                "lines": lines,
                 "buttons": [{"face": "Update", "hover": f"Puts in version {new['version']}. The assistant restarts and the page reloads.",
-                             "does": {"call": "setup.update", "args": {}}}]}))
+                             "does": {"call": "setup.update", "args": {}}}],
+                "close_face": "Not now", "close_hover": "Closes this card without updating. Update in Settings puts it in later."}))
             self._st["ready_for"] = new["version"]
             self._save()
         return {"ready": new["version"]}
@@ -1175,21 +1179,43 @@ class Setup:
     def _changelog(self, was, now):
         """After an update: one card, just below the rebuild countdown, with what changed in every version after the one you had, up to this one,
         from CHANGES.md beside the program. It stays until you press Got it."""
+        lines = self._lines(os.path.join(os.path.dirname(os.path.abspath(__file__)), "CHANGES.md"), was, now)
+        if lines:
+            line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
+                "kind": "summary", "key": f"changes-{now}", "top": True, "as_is": True, "title": f"What's new in version {now}",
+                "text": f"You had version {was}. What changed since then:", "lines": lines}))
+
+    def versions(self):
+        """For Settings, Updates: the version this assistant runs, the newer one waiting if any, and the change log from CHANGES.md,
+        newest first. Reads only.  Gives: {"version", "waiting" (a version or None), "log": [{"version", "lines": [...]}]}."""
+        here = self._installed() or {}
+        new = self._newer(here) if here else None
         try:
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "CHANGES.md"), encoding="utf-8") as f:
                 parts = re.split(r"^## +", f.read(), flags=re.M)[1:]
         except OSError:
-            return
+            parts = []
+        log = []
+        for part in parts:
+            head, _, body = part.partition("\n")
+            log.append({"version": head.strip(), "lines": [x[2:].strip() for x in body.splitlines() if x.startswith("- ")]})
+        return {"version": here.get("version") or "", "waiting": new["version"] if new else None, "log": log}
+
+    @staticmethod
+    def _lines(path, was, now):
+        """The change lines of every version after was, up to now, from a CHANGES.md: ["0.1.16: ...", ...]; [] when the file cannot be read."""
+        try:
+            with open(path, encoding="utf-8") as f:
+                parts = re.split(r"^## +", f.read(), flags=re.M)[1:]
+        except OSError:
+            return []
         lines = []
         for part in parts:
             head, _, body = part.partition("\n")
             v = head.strip()
             if _number(was) < _number(v) <= _number(now):
                 lines += [f"{v}: " + x[2:].strip() for x in body.splitlines() if x.startswith("- ")]
-        if lines:
-            line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
-                "kind": "summary", "key": f"changes-{now}", "top": True, "as_is": True, "title": f"What's new in version {now}",
-                "text": f"You had version {was}. What changed since then:", "lines": lines}))
+        return lines
 
     def _note(self, key, title, text):
         """A card about an update, opened at the top (decision 102). A new add-on version makes none: Thunderbird updates the add-on itself."""

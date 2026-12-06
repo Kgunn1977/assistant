@@ -2,6 +2,10 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.17
+- The card saying a new version is ready lists what that version changes, and has Not now to close it without updating. Update in Settings puts it in later.
+- Settings, Updates shows the version you run and any newer one waiting, with a Show the change log button.
+
 ## 0.1.16
 - Settings has an Add-ons section: official add-ons you just turn on, your own, and an Add an add-on button that starts a talk with the assistant. An add-on uses only the Claude connection you name for it.
 - Each add-on that is on gets its own page, which changes looks with the rest.

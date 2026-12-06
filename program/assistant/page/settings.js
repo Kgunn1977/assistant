@@ -144,6 +144,7 @@
     if (G.box !== box) return;
     G.heads = {};
     const sec = (t, ...k) => fold(t, k), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your add-ons."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status(), cn = status();
+    const ver = h("div", {}, "Reading the version."), logBox = h("div", { class: "col", style: "gap:10px;display:none" });
     const mirror = (id, label) => { const from = document.getElementById(id), s = from.cloneNode(true); s.removeAttribute("id"); s.value = from.value; s.onchange = () => { from.value = s.value; from.dispatchEvent(new Event("change")); }; return row(label, "", s); };
     const job = (face, kind, said, good, done) => D.button(face, async (e) => { e.target.disabled = true; const r = await desk.press(kind, {}); e.target.disabled = false; said.textContent = good(r) ? done : "Not done: " + D.why(r); if (good(r) && (kind === "update" || kind === "restore")) comeBack(said); });
     // after an update or a put-back the assistant restarts: wait for it to go away and answer again, then load the page afresh
@@ -180,9 +181,22 @@
         sec("Phone alerts", row("Alerts here", "On your Android phone: open this page in Chrome, choose Install app in Chrome's menu, open it from your home screen, then press this there.", D.button("Turn on notifications", () => alertsOn(al)), al), v.phone_alerts ? tick("Alerts", "", "phone_alerts", v.phone_alerts) : null, field("Quiet hours", "Written like 22:00-07:00. Empty for none.", "quiet_hours", v.quiet_hours, "text")),
         sec("Password", password(), row("Sign out", "Signs out every phone and computer that has this page open.", D.button("Sign out everywhere", D.signOutAll))),
         sec("Setup", row("Setup steps", "Start with Windows, the address for your phone, and any other step you skipped. On the computer your assistant runs on.", D.button("Open the setup steps", () => D.go("setup"), "own"))),
-        sec("Updates", row("This assistant", "", job("Update", "update", up, (r) => !!(r && r.updating), "Updating. The page comes back by itself."), job("Put the last update back", "restore", up, (r) => !!(r && r.restored), "Put back."), up))));
-    hideList(hide); calendars(cals); contactsGoTo(cons); D.ruleBook.show(book); D.additions.show(adds);
+        sec("Updates", row("Version", "", ver), row("Change log", "What each version changed, newest first.", D.button("Show the change log", (e) => changeLog(logBox, e.target)), logBox), row("This assistant", "", job("Update", "update", up, (r) => !!(r && r.updating), "Updating. The page comes back by itself."), job("Put the last update back", "restore", up, (r) => !!(r && r.restored), "Put back."), up))));
+    versionNow(ver); hideList(hide); calendars(cals); contactsGoTo(cons); D.ruleBook.show(book); D.additions.show(adds);
     reveal();
+  }
+
+  // Settings, Updates: the version running, the one waiting, and the change log behind a button
+  async function versionNow(el) {
+    const r = await desk.data("versions", {});
+    el.textContent = D.bad(r) ? "Not known: " + D.why(r) : "Version " + (r.version || "not known") + (r.waiting ? ". Version " + r.waiting + " is ready: Update puts it in." : ", the newest on this computer.");
+  }
+  async function changeLog(el, b) {
+    if (el.style.display !== "none") { el.style.display = "none"; b.textContent = "Show the change log"; return; }
+    el.style.display = ""; b.textContent = "Hide the change log"; el.replaceChildren(h("div", {}, "Reading the change log."));
+    const r = await desk.data("versions", {});
+    if (D.bad(r)) { el.replaceChildren(h("div", {}, "Not read: " + D.why(r))); return; }
+    el.replaceChildren(...(r.log || []).map((v) => h("div", {}, h("b", {}, "Version " + v.version), h("ul", {}, ...(v.lines || []).map((x) => h("li", {}, x))))));
   }
 
   // note 44: each section folds under its heading, as the Mail tab's account labels do; all start folded, several may be open, and what is open

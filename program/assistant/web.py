@@ -42,7 +42,7 @@ FORWARD_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "
 _MSG = {"mailbox", "message_id", "date"}
 DATA_ARGS = {
     "additions": set(), "chat": {"before", "n"}, "cards": {"card", "page"}, "mailboxes": set(), "attachment": _MSG | {"part", "name"},
-    "hide_list": set(), "setup": set(), "push_key": set(),
+    "hide_list": set(), "setup": set(), "push_key": set(), "versions": set(),
     "folder": {"mailbox", "folder", "date_from", "date_to", "page"},
     "special_folder": {"mailbox", "folder", "sender", "recipient", "subject", "date_from", "date_to", "message_id", "cap"},
     "hidden": {"day"}, "addition_message": {"channel", "mailbox", "message_id", "thread"}, "drafts": set(),
@@ -155,6 +155,7 @@ class Web:
             "contacts": ("contacts", lambda a: d.contacts.lookup(**a)),
             "contact_books": ("contacts", lambda a: d.contacts.books()),        # where people added by themselves may go (note 47)
             "setting": ("settings", lambda a: d.settings.get(name=a.get("name"))),
+            "versions": ("setup", lambda a: d.setup.versions()),                # Settings, Updates: the version and the change log
         }
 
     def _press_table(self):
