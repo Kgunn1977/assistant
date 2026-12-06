@@ -1710,8 +1710,8 @@ class Cards:
     # ------------------------------------------------------------------------------------------------------ rebuild
     def rebuild(self, version=None):
         """Decision 101: right after an update, every open and waiting card is written again by its own helper from what it was built out of, with
-        nothing searched; only its wording and buttons change, and what you already did on it stays. Once per version, one card at a time, in the
-        background; a card whose new version fails keeps the one it had. Closed cards are left.
+        nothing searched; only its wording and buttons change, and what you already did on it stays. Once per version, all at once through the runner
+        (up to five at a time, as new cards are), in the background; a card whose new version fails keeps the one it had. Closed cards are left.
         Takes: version (the program's version as installed).  Gives: {"rebuilding": [card ids]}, empty when this version had its rebuild."""
         version = str(version or "")
         with self._db.write() as con:
@@ -1726,24 +1726,26 @@ class Cards:
         return {"rebuilding": ids}
 
     def _rebuild_next(self):
-        """The next card left to write again after an update; none while another is being written (its version shown, or failed and kept, lets the
-        next one go; cards.wake also asks)."""
-        turn = None
+        """Every card left to write again after an update, handed to the runner together; the runner runs them as it runs new cards, up to five at
+        once, one turn at a time per card (Kevin 12/5). Later calls (a card's version shown, failed and kept, cards.wake) find nothing left."""
+        turns = []
         with self._db.write() as con:
             r = con.execute("SELECT value FROM cards_state WHERE name='rebuild_left'").fetchone()
             left = json.loads(r["value"]) if r else []
-            if not left or con.execute("SELECT 1 FROM cards WHERE status<>'closed' AND json_extract(data,'$.rebuilding')").fetchone():
+            if not left:
                 return None
-            while left and turn is None:
-                c = self._get(con, left.pop(0))
-                if c is None or c["status"] == "closed" or not c.get("shown"):
+            for card in left:
+                c = self._get(con, card)
+                if c is None or c["status"] == "closed" or not c.get("shown") or c.get("rebuilding"):
                     continue
                 c["rebuilding"] = True
                 self._put(con, c)
                 self._add(con, c["id"], "rebuild")
-                turn = self._turn(con, c["id"], "rebuild", yours=False, messages=[], start=self._version(con, c["id"])["n"], message=REBUILD)
-            con.execute("UPDATE cards_state SET value=? WHERE name='rebuild_left'", (json.dumps(left),))
-        return self._send(turn) if turn else None
+                turns.append(self._turn(con, c["id"], "rebuild", yours=False, messages=[], start=self._version(con, c["id"])["n"], message=REBUILD))
+            con.execute("UPDATE cards_state SET value=? WHERE name='rebuild_left'", (json.dumps([]),))
+        for turn in turns:
+            self._send(turn)
+        return None
 
     def _found_before(self, c):
         """The messages a card was built out of: its own, and every source its shown version's background named."""
