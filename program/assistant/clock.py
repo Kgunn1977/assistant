@@ -182,6 +182,14 @@ class Clock:
         finally:
             self._busy.release()
 
+    def check_now(self):
+        """Your press on Check now in Settings: the 15-minute look runs at once, in the background.
+        Gives: {"started": True}, or {"started": False, "why"} while a look is running."""
+        if self._busy.locked():
+            return {"started": False, "why": "A check is running now."}
+        threading.Thread(target=self.tick, name="assistant-check-now", daemon=True).start()
+        return {"started": True}
+
     def _nightly_if_due(self, now, ran):
         today = dt.date.fromtimestamp(now).isoformat()
         if self._st["nightly_done"] is None:

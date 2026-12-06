@@ -58,7 +58,7 @@ PRESS_ARGS = {
     "junk_all": set(), "draft": {"draft"}, "style": set(), "undo": {"entry"}, "rule_confirm": {"rule", "answer", "text", "categories", "card"},
     "rule_level": {"rule", "level", "permission"}, "rule_wrong": {"rule", "action"}, "rule_edit": {"rule", "change"},
     "change_approve": {"change"}, "change_undo": {"change"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
-    "setting": {"name", "value"}, "keep_key": {"name", "key"}, "rule_check": {"rule"}, "update": set(), "retest": set(),
+    "setting": {"name", "value"}, "keep_key": {"name", "key"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "retest": set(),
     "pair_phone": {"request"}, "setup": {"step", "given"}, "password": {"old", "new"}}
 # what a thing inside an argument may hold, where the page gives a whole thing
 INSIDE = {
@@ -195,6 +195,7 @@ class Web:
             "keep_key": ("accounts", self._keep_key),
             "rule_check": ("rules", lambda a, p: d.rules.check(**a)),
             "update": ("setup", lambda a, p: d.setup.update()),
+            "check_now": ("clock", lambda a, p: d.clock.check_now()),
             "retest": ("setup", lambda a, p: d.setup.retest(send=True, press=p)),
             "pair_phone": ("texts", lambda a, p: d.texts.pair(**a)),
             "setup": ("setup", lambda a, p: d.setup.first_run(step=a.get("step"), given=a.get("given"))),

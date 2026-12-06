@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.12
+- Settings, Checking and AI: a Check now button runs the 15-minute check at once: new mail and texts, cards that are due, and a new version.
+
 ## 0.1.11
 - The looks are back in full on every tab: each one's colors, borders and shapes, with Starship as a full Star Trek style console. The layout does not move.
 
