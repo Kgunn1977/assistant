@@ -2,7 +2,7 @@
 
 What is done is in setup_state.json in the data folder (step names, proofs and times; never a key), so a restart carries on. The desk's first start, and
 every later one, calls first_run() once, which takes up the fetch of the past week if a stop cut it off.
-update and restore start tools\\install_assistant.py as a process of its own; what an update leaves to do (your additions, the add-on's version) is looked at
+update and restore start tools\\install_assistant.py as a process of its own; what an update leaves to do (your additions, the cards written again) is looked at
 once at each start.
 """
 import datetime as dt
@@ -1144,21 +1144,9 @@ class Setup:
             self._save()
             if now:                                               # decision 101: once per new version, the open and waiting cards written again
                 line(self.desk, "cards.rebuild", lambda: self.desk.cards.rebuild(version=now))
-            if "addon" not in self._st["done"]:
-                return
-            made, end = self._addon(), time.monotonic() + 600     # Thunderbird may start after the desk
-            while not self._halt.is_set() and time.monotonic() < end:
-                link = self.desk.mailsvc.listen()
-                if link.get("linked"):
-                    if link.get("version") != made["version"]:
-                        self._note("addon-version", "Put the assistant's mail add-on in again",
-                                   f"Version {link.get('version')} of the add-on answers; this assistant comes with {made['version']}. Until then the assistant works with the one there, where it can.\n"
-                                   "In Thunderbird's menu choose Add-ons and Themes. Press the gear, then Install Add-on From File.\n"
-                                   f"Paste this as the file name, press Open, then Add: {made['path']}")
-                    return
-                self._halt.wait(self._wait_s)
         except Exception as e:  # noqa: BLE001 - the desk runs either way
             self.desk.log.error("after the start: %s: %s", type(e).__name__, e)
 
     def _note(self, key, title, text):
-        line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={"kind": "problem", "key": key, "title": title, "text": text}))
+        """A card about an update, opened at the top (decision 102). A new add-on version makes none: Thunderbird updates the add-on itself."""
+        line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={"kind": "problem", "key": key, "title": title, "text": text, "top": True}))

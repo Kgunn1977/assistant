@@ -1006,6 +1006,7 @@ class Cards:
         if good:
             self._show(card)
             if rebuilt:
+                self._count(card, "rebuilt")                          # decision 103
                 self._rebuild_next()                                  # a card written again after an update alerts nobody
             else:
                 line(self.desk, "notify.consider", lambda: self.desk.notify.consider(card=self._shape_of(card)))
@@ -1524,6 +1525,7 @@ class Cards:
         self._send(turn)
         if self._has("gate"):                                         # its Allow actions go to cards of their own (decision 56), outside the write
             line(self.desk, "gate.app_move", lambda: self.desk.gate.app_move(card=str(c["id"])))
+        self._count(c["id"], None)                                    # a card closed while it waited to be written again leaves the countdown
         return {"closed": True}
 
     def sub_open(self, card=None, sub_card=None, draft=None, **more):
@@ -1721,9 +1723,66 @@ class Cards:
             ids = [str(x["id"]) for x in con.execute("SELECT id FROM cards WHERE status IN ('open','waiting') ORDER BY id").fetchall()
                    if self._get(con, x["id"]).get("shown")]
             con.executemany("INSERT OR REPLACE INTO cards_state(name, value) VALUES(?,?)", [("rebuilt_for", version), ("rebuild_left", json.dumps(ids))])
+            count = self._count_card(con, ids) if ids else None
         self.desk.log.info("version %s: %d cards to write again", version, len(ids))
+        if count:
+            self._show(count, "list")
         self._rebuild_next()
         return {"rebuilding": ids}
+
+    def _count_card(self, con, ids):
+        """Decision 103: the one top card that counts down the cards written again after an update, in the program's own words; it is never shown
+        by a helper, so it is never in a rebuild itself. A countdown still open from a rebuild before goes on with this one. Gives: its id."""
+        r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND note_key='rebuild-count'").fetchone()
+        if r is None:
+            data = {"about": None, "sender": "Your assistant", "date": _iso(), "title": "", "covers": [], "shown": 0, "fails": 0, "own_sent": False,
+                    "questions": [], "due": False, "note": "summary", "program": None, "ticks": None, "lines": [], "rule": None, "addition": None,
+                    "matter": None, "offered": [], "words": None, "top": True}
+            n = con.execute("INSERT INTO cards(status, note_key, listed, made, find, data) VALUES('open','rebuild-count',1,?,?,?)",
+                            (_iso(), "your assistant cards rebuilt after the update", json.dumps(data))).lastrowid
+            self._add(con, n, "made", None, "the countdown of cards written again after the update")
+        else:
+            n = r["id"]
+        state = {"card": n, "of": len(ids), "left": list(ids), "rebuilt": 0, "kept": 0}
+        con.execute("INSERT OR REPLACE INTO cards_state(name, value) VALUES('rebuild_count',?)", (json.dumps(state),))
+        self._count_words(con, state)
+        return n
+
+    def _count_words(self, con, state):
+        """The countdown card's words: how many are left of how many, or at zero how many were rebuilt and how many kept their old version."""
+        c = self._get(con, state["card"])
+        if c is None or c["status"] == "closed":
+            return
+        left, of = len(state["left"]), state["of"]
+        if left:
+            title = f"Rebuilding your cards after the update: {left} of {of} left"
+            what = ["The assistant was updated, so each open and waiting card is being written again with the new wording and buttons. What you did on them stays.",
+                    f"{left} of {of} left."]
+        else:
+            title = f"Your cards are rebuilt after the update: {state['rebuilt']} rebuilt, {state['kept']} kept their old version"
+            what = [f"{state['rebuilt']} rebuilt, {state['kept']} kept their old version, because writing them again did not work."
+                    if state["kept"] else f"All {state['rebuilt']} rebuilt."]
+        c.update(title=title, program={"tag": "fyi", "tag_words": "For you to know", "area": "Assistant", "title": title, "what": what, "background": [],
+                                       "could_not_confirm": [], "buttons": [], "timing": "", "alert": False, "event": None})
+        self._put(con, c)
+
+    def _count(self, card, how):
+        """One card written again after an update is shown (how "rebuilt") or kept its old version (how "kept"): the countdown card goes down by
+        one, and at zero it says how many of each and closes itself (decision 103)."""
+        with self._db.write() as con:
+            r = con.execute("SELECT value FROM cards_state WHERE name='rebuild_count'").fetchone()
+            state = json.loads(r["value"]) if r else None
+            if not state or str(card) not in state["left"]:
+                return
+            state["left"].remove(str(card))
+            if how:                                                    # None: the card was closed, counted as neither
+                state[how] += 1
+            con.execute("UPDATE cards_state SET value=? WHERE name='rebuild_count'", (json.dumps(state),))
+            self._count_words(con, state)
+        if state["left"]:
+            self._show(state["card"])
+        else:
+            self.close(card=state["card"], reason="done", evidence=f"{state['rebuilt']} rebuilt, {state['kept']} kept their old version")
 
     def _rebuild_next(self):
         """Every card left to write again after an update, handed to the runner together; the runner runs them as it runs new cards, up to five at
@@ -1770,6 +1829,7 @@ class Cards:
                 self._add(con, c["id"], "rebuild failed", None, _s(why, 1000))
         if kept:
             self.desk.log.warning("card %s keeps its version: writing it again after the update failed: %s", card, _s(why, 300))
+            self._count(card, "kept")                                 # decision 103
             self._rebuild_next()
             return {"card": str(card), "try_again": False, "kept": True}
         with self._db.write() as con:

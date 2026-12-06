@@ -210,10 +210,11 @@ class Clock:
         return cur, bool(cur and cur != self._st["tb_tested"]), was
 
     def _problem(self, key, title, text):
-        """A problem card, once: True when it was made now."""
+        """A problem card, once: True when it was made now. The add-on's card is about an update, so it opens at the top (decision 102)."""
         if key in self._st["noted"]:
             return False
-        card = line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={"kind": "problem", "key": key, "title": title, "text": text}),
+        card = line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={"kind": "problem", "key": key, "title": title, "text": text,
+                                                                                            "top": key == "addon"}),
                     default=_FAILED)
         if card is _FAILED:
             return False                               # not made (not built, or it failed): tried again at the next tick
