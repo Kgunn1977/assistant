@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.24
+- The lookup of the apps connected to your Claude app, and every use of them, works again with the newest Claude.
+
 ## 0.1.23
 - Every rule now starts folded to its name, with an On switch, so a long list stays short. Switch a rule off to stop it without losing it.
 - Each rule has a name you can change.

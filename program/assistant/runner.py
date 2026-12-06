@@ -1103,8 +1103,13 @@ class Runner:
                 live.update(proc=proc, box=box)
                 live["pass"] = given
             began, late = time.monotonic(), False
-            if app and APP_ATTACH_S:
-                time.sleep(APP_ATTACH_S)                        # the prompt is held until his connectors have attached
+            if app and APP_ATTACH_S:                            # the prompt is held until his connectors have attached; a first empty line goes at
+                try:                                            # once, since Claude Code stops waiting for its input after 3 s with none (decision 161)
+                    proc.stdin.write(b"\n")
+                    proc.stdin.flush()
+                except OSError:
+                    pass
+                time.sleep(APP_ATTACH_S)
             try:
                 out, err = proc.communicate(message.encode("utf-8", "replace"), timeout=TIMEOUT.get(job["role"], TIMEOUT_ANY))
             except subprocess.TimeoutExpired:
