@@ -51,9 +51,12 @@ IN_A_ROW, ASIDE_S = 3, 1800                  # a job held up by its own answer t
 AGAIN_S = (1, 5, 30, 120, 600, 1800)         # seconds until what was not taken (an answer, a failure's line) is handed on again; the last one goes on
 WAITS = {"usage": "Claude's own usage limit is reached", "busy": "Claude is overloaded", "net": "Claude cannot be reached from this computer",
          "org": "Claude refuses this sign-in's organization"}
+APP_LOOK_S = 600                                    # connectors are looked up at most this often (app_look)
+APP_LOOK_FAILED_S = 3600                            # and after a failed look, at most this often
 LOOK_S = 5                                  # how often the queue looks by itself: the add-on's link, a new sign-in, a new day
 ASKERS = ("cards.press", "cards.say", "cards.judge", "sort.batch", "sort.sent", "rules.propose", "rules.edit", "main.help", "main.chat", "main.card_replied",
-          "main.open_page", "main.new_day", "changes.apply", "changes.reapply", "setup.style", "setup.first_run", "runner._judged")
+          "main.open_page", "main.new_day", "changes.apply", "changes.reapply", "setup.style", "setup.first_run", "runner._judged",
+          "runner._looked")
 CARD_JOBS = ("card_edit", "card_check")     # the single runs that belong to a card: its words edited, then the card judged
 ONCE = {"card_edit": "sorting", "card_check": "sorting","sorting": "sorting", "sent": "sorting", "rule_check": "sorting", "style": "sorting", "area_name": "sorting", "tool_check": "sorting", "builder": "builder"}   # brief: role
 FIELDS = {"sorting": 3, "sent": 5, "rule_check": 3}                # how many fields an answer's line has; " | " after that is words
@@ -257,7 +260,8 @@ class Runner:
         with self._db.read() as con:
             self._old = {r["id"] for r in con.execute("SELECT id FROM runner_jobs")}       # an earlier desk's jobs, left alone until resume
         self._thread = threading.Thread(target=self._loop, name="assistant-runner", daemon=True)
-        self._app_lock = threading.Lock()          # app_tools.json: one writer at a time
+        self._app_lock = threading.RLock()         # app_tools.json: one writer at a time; app_look queues its run while holding it
+        self._app_looked = self._app_look_failed = None                    # when connectors were last looked up (app_look)
 
     # ------------------------------------------------------------------------------------------------------- helper
     def helper(self, card=None, message=None, kind=None, sub_card=None, messages=None, yes=None, yours=False, asker=None, shown=False, not_shown=None,
@@ -371,9 +375,37 @@ class Runner:
         j["app"] = {"connector": str(connector), "task": str(task)}
         return self.take_turn(job=j)
 
+    def app_look(self):
+        """Looks up which connectors and servers his Claude app offers: one connector run that calls no tool, whose offered tools are learned as any
+        connector run's are (decision 157). Never while one is in the queue; at most once in 10 minutes, and after a failed look once an hour or
+        after a new sign-in.  Takes: nothing.  Gives: {"queued": job}, {"queued": None} (one is in the queue or looked lately) or {"failed": why}."""
+        with self._app_lock:
+            now = time.monotonic()
+            if any((r.get("asker") or {}).get("call") == "runner._looked" for r in self._rows()):
+                return {"queued": None}
+            if self._app_looked is not None and now - self._app_looked < (APP_LOOK_FAILED_S if self._app_look_failed else APP_LOOK_S):
+                return {"failed": self._app_look_failed} if self._app_look_failed else {"queued": None}
+            self._app_looked, self._app_look_failed = now, None
+            j = self._job("apprun", "apprun", message="Say the word ready. Call no tool.", asker={"call": "runner._looked", "args": {}})
+            j["app"] = {"connector": "", "task": "look up the connectors"}
+            got = self.take_turn(job=j)
+        return got
+
+    def _looked(self, done=None, **_):
+        """The look-up run's end: its offered tools are already learned by the run itself; the list is written again so its date says it was looked
+        up today. A failed look, or one offered no connector, is kept instead, so the chat says why rather than nothing or "being looked up"."""
+        with self._app_lock:
+            known = self._app_known()
+            if (done or {}).get("ok") and (done or {}).get("offered_any"):
+                self._app_keep(known)
+            else:
+                self._app_look_failed = ((done or {}).get("why") or "the look-up run failed") if not (done or {}).get("ok")                     else "no connectors were offered to the look-up run"
+        return {"ok": True}
+
     def app_signin(self):
         """The appsignin card's Sign in button: starts claude auth login --claudeai in %USERPROFILE%\\.assistant-app, with no window; a browser page
         opens and you press Authorize.  Takes: nothing.  Gives: {"started": True}."""
+        self._app_looked = self._app_look_failed = None                # a new sign-in may let the connectors be looked up at once
         subprocess.Popen([*self._program(), "auth", "login", "--claudeai"], env=self._env(None, None, app=True), stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
         return {"started": True}
@@ -841,7 +873,7 @@ class Runner:
         if got.get("on_again"):
             self._say(None)
         if got["ok"]:
-            self._answer(job, {"ok": True, "words": got["words"], "why": None})
+            self._answer(job, {"ok": True, "words": got["words"], "why": None, **({"offered_any": got["offered_any"]} if "offered_any" in got else {})})
             self._hand_on(job)
             return {k: got.get(k) for k in ("ok", "words", "tokens", "seconds")}
         self.desk.log.warning("job %s (%s) failed: %s", job["job"], job["brief"], got["why"])
@@ -994,7 +1026,7 @@ class Runner:
                 "main.open_page": lambda a: self.desk.main.open_page(**a), "main.new_day": lambda a: self.desk.main.new_day(**a),
                 "changes.apply": lambda a: self.desk.changes.apply(**a), "changes.reapply": lambda a: self.desk.changes.reapply(**a),
                 "setup.style": lambda a: self.desk.setup.style(**a), "setup.first_run": lambda a: self.desk.setup.first_run(**a),
-                "runner._judged": lambda a: self._judged(**a)}
+                "runner._judged": lambda a: self._judged(**a), "runner._looked": lambda a: self._looked(**a)}
 
     def _hold(self, kind, mark):
         """Every run waits; one job tries again after HOLD_S. Gives: True when it was not so already."""
@@ -1089,6 +1121,7 @@ class Runner:
                 got["why"] = got["why"][-300:]
             if app:
                 self._app_learn(got.get("offered"))
+                got["offered_any"] = bool(got.get("offered"))   # a look-up run (_looked) is judged by what it was offered, not by the list kept
                 if got.get("held") == "signin":                 # its own sign-in, not the setup-token's: no hold of every run
                     got = {**got, "held": None, "ok": False, "why": self._app_signin_check() or "Claude refused the connector run's sign-in"}
             if got.get("long") and resume and not job.get("anew"):

@@ -19,10 +19,12 @@ import os
 import re
 import secrets
 import threading
+import time
 import zipfile
 import zlib
 
 from assistant import cards, dbx
+from assistant.index import line
 
 OPS = {
     "look": ["cards", "past_card", "rules", "texts", "text_file", "text_link", "hide_list"],
@@ -36,6 +38,7 @@ OPS = {
 }
 CHANGES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
            "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove"}
+APP_STALE_S = 86400   # the connector list is looked up again after a day (decision 157)
 ROLES = ("card", "sorting", "main", "builder", "addition", "page", "app", "apprun")
 # A turn held to one add-on's connection (a page add-on's question, or a helper on a card an add-on made) may use only these: reading, its own card,
 # drafts and marks through the gate, and its one connection. Nothing that asks the main session or a card, starts another run, opens a page, runs
@@ -399,6 +402,13 @@ class Tools:
             if op == "use" and request.get("connector") != mine:
                 return _refused(f"this add-on may use only its own connection, {mine}")
         if op == "list":
+            path = os.path.join(self.desk.data_dir, "app_tools.json")
+            old = not os.path.isfile(path) or time.time() - os.path.getmtime(path) > APP_STALE_S
+            if not held and old and self._has("runner") and getattr(self.desk.runner, "app_look", None):    # never looked up, or a day ago (decision 157)
+                got = line(self.desk, "runner.app_look", lambda: self.desk.runner.app_look()) or {}
+                if not shown["connectors"]:
+                    shown["looking"] = ("Your Claude app's connectors are being looked up now. Ask again in a minute or two." if "queued" in got
+                                        else f"Your Claude app's connectors could not be looked up: {got.get('failed') or got.get('why') or 'no answer'}")
             return shown
         if request.get("connector") not in (kept.get("connectors") or {}):
             return {"ok": False, "why": f"no connector named {request.get('connector')!r}; these are the ones there are", **shown}

@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.22
+- The chat now finds the apps you have connected to Claude, such as Ramp and Slack, the first time you ask, instead of saying it sees none.
+
 ## 0.1.21
 - Ask in the chat to close a card and it closes, even one you have not opened.
 - Tell the chat how something should be done from now on and it becomes a rule. A rule can now give each message it fits a card of its own.
