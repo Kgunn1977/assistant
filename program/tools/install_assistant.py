@@ -7,7 +7,8 @@ With no --to: the install the plugin's config.json names, else Assistant\\Assist
 keys in it). The folder then holds the program (assistant, addon-ship, textlink, tools), the starter and its icon, installed.json and data\\. Nothing of
 the build goes with it: no build guard, no data, no tests. Over an old install: the program there is stopped, the whole folder (program and data) is
 copied to "<folder> copies\\<time>" and the copy is compared with it, only then is the program changed; the data stays. The new one is started; when it
-does not come up, the copy is put back and started. It never touches a folder that holds something else.
+does not come up, the copy is put back and started. It never touches a folder that holds something else. In data\\Mods (every add-on, one folder
+each) it replaces only the official add-on folders the program lists, each by its full path (put_official).
 
 The program itself starts this file, as a process of its own: for Update (the same line), and for Restore:
   --restore <copy> [--with-data]
@@ -56,6 +57,9 @@ PLACES = None                                                      # tests: {"De
 DATA_NAMES = (("desk.db", "assistant.db"), ("desk.db-wal", "assistant.db-wal"), ("desk.db-shm", "assistant.db-shm"),
               ("desk.db.lock", "assistant.db.lock"), ("desk.log", "assistant.log"), ("desk.stop", "assistant.stop"),
               (os.path.join("texts", "state", "desk_queue.json"), os.path.join("texts", "state", "assistant_queue.json")))
+MODS = "Mods"                                                      # every add-on, one folder each, in the data folder (12/6)
+OFFICIAL = os.path.join("assistant", "mods")                       # the official add-ons in the program, with official.json, their full name list
+OFFICIAL_NAME = re.compile(r"^AS-[A-Za-z0-9][A-Za-z0-9-]{0,39}$")
 LOCKS = ("desk.db.lock", "assistant.db.lock")
 STOPS = ("desk.stop", "assistant.stop")
 OLD, NEW = "Desk", "Assistant"                                     # the move's folders, side by side, each with "<name> copies" beside it
@@ -497,6 +501,55 @@ def _write(path, obj):
 
 
 # ------------------------------------------------------------------------------------------------------ install, restore
+RENAMED = "~renamed.json"                                          # in Mods: user add-ons moved aside by an update, for the program to rename their records
+
+
+def _make_room(to, mods, name):
+    """An update never deletes or overwrites a user's add-on: a folder whose name matches an official one's only by letter case (Windows sees them as
+    one, e.g. a user's as-ramp of before 12/6 and AS-Ramp) is moved to a free name that does not start AS- (ramp-mine), and noted in ~renamed.json."""
+    have = os.listdir(mods) if os.path.isdir(mods) else []
+    for e in [e for e in have if e.lower() == name.lower() and e != name]:
+        base = re.sub(r"[^a-z0-9-]", "-", re.sub(r"^(as-)+", "", e.lower())).strip("-") or "addon"
+        base = base if base[0].isalpha() else "a" + base
+        taken = {x.lower() for x in have}
+        new = next(c for c in (f"{base[:30]}-mine" + (f"-{i}" if i > 1 else "") for i in range(1, 1000)) if c not in taken)
+        os.rename(os.path.join(mods, e), os.path.join(mods, new))
+        try:
+            with open(os.path.join(mods, RENAMED), encoding="utf-8") as f:
+                moved = json.load(f)
+        except (OSError, ValueError):
+            moved = []
+        _write(os.path.join(mods, RENAMED), [*moved, {"from": e, "to": new}])
+        say(to, f"your add-on {e} was moved to {new}: the official add-on {name} takes that name")
+        have = os.listdir(mods)
+
+
+def put_official(to, data):
+    """The official add-ons: each folder named in the program's official.json is copied from the program into <data>\\Mods, replacing that folder by its
+    full path. No other folder in Mods is ever touched. Gives the names put in."""
+    try:
+        with open(os.path.join(to, OFFICIAL, "official.json"), encoding="utf-8") as f:
+            names = json.load(f)
+    except (OSError, ValueError):
+        return []                                                  # a program from before 12/6 carries none
+    done = []
+    for name in names if isinstance(names, list) else []:
+        if not isinstance(name, str) or not OFFICIAL_NAME.match(name):
+            continue
+        src, dst = os.path.join(to, OFFICIAL, name), os.path.join(data, MODS, name)
+        if not os.path.isdir(src):
+            say(to, f"official add-on {name} is listed but not in the program")
+            continue
+        _make_room(to, os.path.join(data, MODS), name)
+        if os.path.isdir(dst):
+            shutil.rmtree(dst)
+        elif os.path.exists(dst):
+            os.remove(dst)
+        shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
+        done.append(name)
+    return done
+
+
 def install(to, src=ROOT, port=None, begin=True):
     """Installs or updates.  Gives {"installed": True, "copy", "files"} or {"installed": False, "why", "put_back"}."""
     to, src = os.path.abspath(to), os.path.abspath(src)
@@ -529,6 +582,7 @@ def install(to, src=ROOT, port=None, begin=True):
         n = put_program(src, to)
         os.makedirs(data, exist_ok=True)
         data_names(data, code_of(to))                              # the names this program expects (note 24)
+        put_official(to, data)
         if os.path.exists(os.path.join(data, "build_guard.json")) or os.path.exists(os.path.join(to, "build_guard.json")):
             raise RuntimeError("a build guard is in the folder")
         if copy:
@@ -561,6 +615,7 @@ def restore(to, copy, with_data=False, begin=True):
             os.replace(data, os.path.join(copies_of(to), f"data set aside {dt.datetime.now():%Y-%m-%d %H%M%S}"))
         shutil.copytree(os.path.join(copy, inside), data)
     data_names(data, code_of(to))                                  # a desk\ copy gets its old data names back (note 24)
+    put_official(to, data)                                         # the official add-ons as that program carries them
     marker = os.path.join(data, PENDING)
     if os.path.exists(marker):
         os.remove(marker)                                          # so it can never go round

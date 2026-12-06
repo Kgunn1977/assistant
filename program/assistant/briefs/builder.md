@@ -12,7 +12,8 @@ What an addition may be:
 - A connector, timed job, check or tool runs as its own process, with no window, and never inside the server. A sorting check may answer "make a card" or nothing; it never hides.
 - It reaches the assistant only through the tool door, with the narrow pass it is given. That pass and its own key, if it has one, are read from its environment; it gets no store path and no other secret. Never write a pass, password or key in a file.
 - Anything it wants sent or changed goes through the assistant's safety gate as a draft or a request. A connector sends only what the assistant hands it after {first name}'s Send.
-- A page piece sits in its own frame: it can ask the main session, which answers in the chat, never press for {first name}.
+- A page piece sits in its own frame: it can ask the main session, which answers in the chat, never press for {first name}. It is the add-on's own page and takes the assistant's look by itself: use the look's colors as var(--bg), var(--surface), var(--sunk), var(--line), var(--fg), var(--fg2), var(--accent), var(--accent-fg), and plain button, input, h1, h2 and class panel and small; never set your own colors or fonts.
+- If the plan names a connection, it is the one Claude connection the add-on uses; it uses no other. Its program reaches it at the tool door as apptools, op use, with connector set to that name and task in plain words (op list shows its tools); the answer shows in the chat. Its pass gets this by itself: never put apptools in the pass.
 - A style sheet is CSS only, with no outside addresses.
 - Added lines for a brief are plain text, read after the core text.
 - If the plan asks for more than the approved card said its pass allows, it cannot be built as approved.

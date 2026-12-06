@@ -288,6 +288,8 @@ class Runner:
         except Exception as e:  # noqa: BLE001 - without it a new session would write from nothing, and what you have been shown is not known
             return self.take_turn(job=job, broken=f"the card's record could not be read: {type(e).__name__}: {e}")
         job["turn"].update(self._seen(record))
+        if isinstance(record, dict) and isinstance(record.get("only_connection"), str):      # a card an add-on made: its helper holds only that connection
+            job["turn"]["only_connection"] = record["only_connection"]
         fill = {n: self.desk.settings.get(s) for n, s in (("first name", "first_name"), ("about me", "about_me"), ("look-back span", "look_back_days"),
                                                           ("report back", "report_back"), ("areas", "areas"))}
         fill["style note"] = self._style_note()
@@ -330,9 +332,10 @@ class Runner:
         return self.take_turn(job=job, fill={"first name": self.desk.settings.get("first_name"), "areas": self.desk.settings.get("areas")})
 
     # --------------------------------------------------------------------------------------------------------- main
-    def main(self, message=None, message_id=None, card=None, asker=None, yours=False, job=None):
+    def main(self, message=None, message_id=None, card=None, asker=None, yours=False, job=None, only_connection=None):
         """Starts or continues today's main session.  Takes: message, message_id (your own chat message's "chat:..." id; kept only when main.chat
-        asks), card (the open card, or the card that asks), asker {"call", "args"}, yours (your press started it).  Gives: {"queued": job}; its final
+        asks), card (the open card, or the card that asks), asker {"call", "args"}, yours (your press started it), only_connection (a page piece's
+        ask: the one Claude connection the turn may use, "" for none; kept on the turn's record).  Gives: {"queued": job}; its final
         words go to the asker.  A second call for the midnight notes while one is in the queue answers that one.  Internal: job, as in helper."""
         if job is None:
             call = (asker or {}).get("call")
@@ -341,7 +344,8 @@ class Runner:
                                                 kind="notes" if call == "main.new_day" else None,
                                                 turn={"yours": bool(own or yours), "message_id": message_id if own else None,
                                                       "card": None if own or card is None else str(card),       # the card whose request this is
-                                                      "words": _words(message) if own else None}))
+                                                      "words": _words(message) if own else None,
+                                                      **({} if only_connection is None else {"only_connection": str(only_connection)})}))
         fill = {n: self.desk.settings.get(s) for n, s in (("first name", "first_name"), ("about me", "about_me"), ("areas", "areas"))}
         fill["style note"] = self._style_note()
         notes = line(self.desk, "main.notes", lambda: self.desk.main.notes(), default={})
@@ -1415,7 +1419,8 @@ class Runner:
 
     # ------------------------------------------------------------------------------------ addition, limit, count, end
     def addition(self, addition=None, start=True, request=None, message=None):
-        """Starts an added connector, timed job, check or tool as its own hidden process, or stops it.  Takes: addition {name, kind, pass, folder, file}
+        """Starts an added connector, timed job, check or tool as its own hidden process, or stops it.  Takes: addition {name, kind, pass, folder, file,
+        connection (its one Claude connection, put on its pass)}
         (changes), start (False: stop it), request (a check's or tool's, as JSON on its standard input); or message {addition, to, body, files,
         conversation, id}: the gate's send on a connector's own channel, after your Send.
         Gives: {"running": bool, "why"} for a connector or timed job (it is never waited for; what went wrong with a timed job is said at its next start);
@@ -1462,7 +1467,7 @@ class Runner:
 
     def _added_start(self, a):
         """Its own process: no window, no setting of the desk or of Claude, no store path; its pass, and its own key if one is kept, in its environment."""
-        given = self.desk.tools.issue_pass(role="addition", card=a["name"], turn={"yours": False}, tools=a.get("pass") or [])["pass"]
+        given = self.desk.tools.issue_pass(role="addition", card=a["name"], turn={"yours": False}, tools=a.get("pass") or [], connection=a.get("connection"))["pass"]
         live = {"name": a["name"], "kind": a["kind"], "pass": given, "said": "", "over": threading.Event(), "asked": {}, "lock": threading.Lock()}
         try:
             key = self.desk.accounts.secret(name="addition:" + a["name"])

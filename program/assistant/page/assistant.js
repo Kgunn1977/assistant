@@ -178,6 +178,7 @@ const D = {
       root.style.backgroundAttachment = "fixed";                               // the same field behind every tab
     }
     document.documentElement.style.background = document.body.style.background = get("--bg");
+    if (D.additions) D.additions.paint();                 // an add-on's page follows the look at once
   },
   rgb(c) {
     const e = h("i", { hidden: true }); e.style.color = c; D.el.root.append(e);

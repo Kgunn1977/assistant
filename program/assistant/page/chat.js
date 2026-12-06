@@ -128,5 +128,6 @@
       D.listeners.push(heard);
       load(); drafts();
     },
+    say(words) { return send(words, null); },         // words a button of the page sends as yours (Settings' Add an add-on)
   };
 })();

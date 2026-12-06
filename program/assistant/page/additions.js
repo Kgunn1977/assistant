@@ -1,25 +1,77 @@
-// Your additions: your style sheet, loaded last; your page pieces, each in its own frame with another origin; and the list with Undo, in Settings.
-// A piece can only ask: parent.postMessage({ask: "words"}, "*"). The words go to the main session and the answer shows in the chat. It never presses.
+// Add-ons: Settings' Add-ons section (the official ones and your own, each with its switch; your own keep Undo; Add an add-on starts the talk in the
+// chat), your style sheet, loaded last, and each add-on's own page, reached from the section buttons. A page piece sits in its own frame with another
+// origin and can only ask: parent.postMessage({ask: "words"}, "*"). The words go to the main session and the answer shows in the chat. It never presses.
+// The frame takes the page's look (its colors and letters) and follows it the moment the look changes: only this page can send it a look.
 "use strict";
 (function () {
-  const A = { was: "", box: null, frames: new Map(), timer: null, list: null };
-  const RULES = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:";      // no outside address
+  const A = { was: "", r: null, frames: new Map(), timer: null, list: null, want: null, faces: null };
+  const ADDS = "addon:";
+  // no outside address; only the looks' own font files, from the assistant itself
+  const rules = () => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src " + location.origin + "/page/fonts/";
+  const VARS = ["--bg", "--surface", "--solid", "--sunk", "--line", "--soft", "--field-line", "--fg", "--fg2", "--fg3", "--accent", "--accent-fg", "--accent-soft",
+    "--warn", "--ok", "--r", "--r-sm", "--r-btn"];
+  // the frame's first lines: the look, and the one listener that takes a new look, only from this page
+  const BOOT = "<script>addEventListener('message',function(e){if(e.source===parent&&e.data&&typeof e.data.look==='string'){var s=document.getElementById('addon-look');if(s)s.textContent=e.data.look;}});<\/script>";
+  const title = (a) => a.name.replace(/^as-/i, "").replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const paged = (a) => a.on && a.kind !== "style" && a.kind !== "brief";        // a style sheet or added lines change the assistant itself: no page
+
+  function faces() {                                    // the looks' typefaces (fonts.css), with the assistant's own full addresses
+    if (A.faces !== null) return A.faces;
+    let out = "";
+    for (const s of document.styleSheets) {
+      if (!s.href || !/\/fonts\.css$/.test(s.href)) continue;
+      try { for (const r of s.cssRules) if (r instanceof CSSFontFaceRule) out += r.cssText.replace(/url\((['"]?)([^'")]+)\1\)/g, (m, q, u) => 'url("' + new URL(u, s.href).href + '")') + "\n"; } catch (e) { out = ""; }
+    }
+    return (A.faces = out);
+  }
+  // the look as it is on the page now: its colors, letters and corners, and plain buttons, fields and panels drawn as the assistant draws them
+  function look() {
+    const root = D.el.root, cs = getComputedStyle(root), head = root.querySelector("h1"), hs = head ? getComputedStyle(head) : cs;
+    const v = VARS.map((n) => { const x = cs.getPropertyValue(n).trim(); return x ? n + ":" + x + ";" : ""; }).join("");
+    return faces() + ":root{" + v + "color-scheme:" + (cs.colorScheme || "normal") + "}\n" +
+      "html,body{margin:0;background:transparent;color:var(--fg);font-family:" + cs.fontFamily + ";font-size:" + cs.fontSize + ";line-height:1.5}\n" +
+      "body{padding:4px}h1,h2,h3{font-family:" + hs.fontFamily + ";margin:.2em 0 .5em}a{color:var(--accent)}.small{color:var(--fg2);font-size:.9em}\n" +
+      ".panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r,18px);padding:16px}\n" +
+      "button{font:inherit;color:var(--fg);background:var(--sunk);border:1px solid var(--line);border-radius:var(--r-btn,12px);padding:6px 14px;cursor:pointer}\n" +
+      "button.main{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}\n" +
+      "input,select,textarea{font:inherit;color:var(--fg);background:var(--sunk);border:1px solid var(--field-line,var(--line));border-radius:var(--r-sm,10px);padding:6px 8px}\n";
+  }
+  function frame(p) {
+    const f = h("iframe", { class: "addonframe", title: p.name, sandbox: "allow-scripts", referrerpolicy: "no-referrer" });
+    f.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + rules() + '"><style id="addon-look">' + look() + "</style>" + BOOT + p.html;
+    A.frames.set(f, p.pass);
+    return f;
+  }
+  // an add-on's own page: its frame, or, for one with no page piece, what it does
+  function page(el, name) {
+    const r = A.r || {}, a = (r.list || []).find((x) => x.name === name), p = (r.pieces || []).find((x) => x.name === name);
+    for (const f of [...A.frames.keys()]) if (!f.isConnected) A.frames.delete(f);
+    if (!a) { el.replaceChildren(D.empty("This add-on is not there any more.")); return; }
+    const body = p ? frame(p) : h("p", {}, a.kind === "page" ? "Its page could not be read. " + (a.why_off || "") : "It has no page of its own yet. Ask for one in the chat at the top.");
+    D.frame(el, title(a), h("div", { class: "col addonpage", style: "gap:12px" }, a.says ? h("p", { class: "small" }, a.says) : null, body));
+  }
+  // each add-on that is on gets its own section button, before Settings
+  function nav(r) {
+    for (const b of [...D.el.nav.querySelectorAll('[data-sec^="' + ADDS + '"]')]) b.remove();
+    for (const k of Object.keys(D.sections)) if (k.startsWith(ADDS)) delete D.sections[k];
+    const before = D.el.nav.querySelector('[data-sec="settings"]');
+    for (const a of (r.list || []).filter(paged)) {
+      const id = ADDS + a.name;
+      D.sections[id] = { show: (el) => page(el, a.name) };
+      D.el.nav.insertBefore(h("button", { type: "button", class: "btn" + (D.section === id ? " on" : ""), "data-sec": id, on: { click: () => D.go(id) } }, title(a)), before);
+    }
+    if (A.want && D.sections[A.want]) { D.go(A.want); A.want = null; }
+    else if (D.section && D.section.startsWith(ADDS)) D.go(D.sections[D.section] ? D.section : "cards");      // drawn again as it is now
+  }
 
   async function load() {
     const r = await desk.data("additions", {});
     if (D.bad(r) || JSON.stringify(r) === A.was) return;
-    A.was = JSON.stringify(r);
+    A.was = JSON.stringify(r); A.r = r;
     let css = document.getElementById("mystyle");
     if (!css) { css = h("style", { id: "mystyle" }); document.head.append(css); }
     css.textContent = r.style || "";
-    if (!A.box) { A.box = h("div", { class: "col", style: "gap:20px" }); D.el.main.after(A.box); }
-    A.frames.clear();
-    A.box.replaceChildren(...(r.pieces || []).map((p) => {
-      const f = h("iframe", { class: "mailframe", title: p.name, sandbox: "allow-scripts", referrerpolicy: "no-referrer" });
-      f.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + RULES + '">' + p.html;
-      A.frames.set(f, p.pass);
-      return h("section", { class: "glass", "aria-label": p.name }, f);
-    }));
+    nav(r);
     if (A.list && A.list.isConnected) draw(A.list, r);
   }
   addEventListener("message", async (e) => {
@@ -30,23 +82,49 @@
     D.note(r && r.asked ? "Your page piece asked. The answer comes in the chat." : "Your page piece could not ask: " + D.why(r), !(r && r.asked));
   });
 
+  // Settings' Add-ons: the official ones, each with its switch; your own, each with its switch and Undo; and Add an add-on
   function draw(el, r) {
-    if (D.bad(r) || !Array.isArray(r.list)) { el.replaceChildren(h("p", {}, "Your additions could not be read. " + D.why(r))); return; }
-    el.replaceChildren(...(r.list.length ? r.list.map((a) => {
-      const said = h("span", { class: "small", role: "status" }), b = D.button("Undo", async () => {
+    if (D.bad(r) || !Array.isArray(r.list)) { el.replaceChildren(h("p", {}, "Your add-ons could not be read. " + D.why(r))); return; }
+    const one = (a) => {
+      const said = h("span", { class: "small", role: "status" }), i = h("input", { type: "checkbox", "aria-label": title(a) + " on" });
+      i.checked = !!a.on;
+      i.onchange = async () => {
+        const want = i.checked; i.disabled = true;
+        const x = await desk.press("addon_switch", { name: a.name, on: want });
+        i.disabled = false;
+        if (x && x.on === want) { said.textContent = want ? "On." : "Off."; load(); } else { i.checked = !want; said.textContent = "Not switched: " + D.why(x); }
+      };
+      const b = a.official || a.change == null ? null : D.button("Undo", async () => {
         b.disabled = true;
         const x = await desk.press("change_undo", { change: a.change });
         if (x && x.undone) load(); else { b.disabled = false; said.textContent = "Not undone: " + D.why(x); }
       }, "sm", "Puts back what was there before this change.");
-      return h("div", { class: "row hideline" }, h("span", { class: "grow" }, a.name + " (" + a.kind + ")", a.says ? h("p", { class: "small" }, a.says) : null,
-        a.on ? null : h("p", { class: "small" }, "Switched off: " + a.why_off)), b, said);
-    }) : [h("p", { class: "small" }, "None. Ask for one in the chat at the top.")]));
+      return h("div", { class: "row hideline" }, h("span", { class: "grow" }, title(a) + (a.official ? "" : " (" + a.kind + ")"), a.says ? h("p", { class: "small" }, a.says) : null,
+        a.on || !a.why_off ? null : h("p", { class: "small" }, "Switched off: " + a.why_off)), h("label", { class: "tick" }, i, "On"), b, said);
+    };
+    const ready = r.list.filter((a) => a.official), own = r.list.filter((a) => !a.official);
+    el.replaceChildren(
+      h("h3", {}, "Ready-made add-ons"), ...(ready.length ? ready.map(one) : [h("p", { class: "small" }, "None yet. They come with updates.")]),
+      h("h3", {}, "Your own add-ons"), ...(own.length ? own.map(one) : [h("p", { class: "small" }, "None yet.")]),
+      h("div", { class: "row" }, D.button("Add an add-on", addOne, "main", "Starts a talk with your assistant in the chat at the top about what it should do.")));
+  }
+  // the add procedure (first version): a talk in the page chat, as the main brief's "Adding an add-on" says
+  async function addOne() {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (D.chat && D.chat.say) await D.chat.say("I want to add an add-on.");
   }
   D.additions = {
     start() {
+      const want = decodeURIComponent((location.hash || "").slice(1));
+      if (want.startsWith(ADDS)) A.want = want;           // a reload on an add-on's page comes back to it once its button is there
       load();
       D.listeners.push((c) => { if (!c.card && !c.again) return; clearTimeout(A.timer); A.timer = setTimeout(load, 1500); });      // a change card was made or undone
     },
     async show(el) { A.list = el; draw(el, await desk.data("additions", {})); },
+    paint() {                                              // the look changed: every add-on page open now follows at once
+      if (!A.frames.size) return;
+      const css = look();
+      for (const f of A.frames.keys()) if (f.isConnected && f.contentWindow) f.contentWindow.postMessage({ look: css }, "*");
+    },
   };
 })();

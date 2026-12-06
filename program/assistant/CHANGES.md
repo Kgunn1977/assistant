@@ -2,6 +2,12 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.16
+- Settings has an Add-ons section: official add-ons you just turn on, your own, and an Add an add-on button that starts a talk with the assistant. An add-on uses only the Claude connection you name for it.
+- Each add-on that is on gets its own page, which changes looks with the rest.
+- All add-ons live in one Mods folder, one folder each. An update refreshes only the official ones and never touches yours.
+- Thunderbird shows every folder of a Microsoft mailbox, not only the subscribed ones.
+
 ## 0.1.15
 - Every note from the first setup run is checked as done.
 - A long draft scrolls inside its window, so Send, Edit and Drop stay in view.

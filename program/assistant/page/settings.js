@@ -143,7 +143,7 @@
     const got = await Promise.all(names.map(get)); names.forEach((n, i) => { v[n] = got[i]; });
     if (G.box !== box) return;
     G.heads = {};
-    const sec = (t, ...k) => fold(t, k), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your additions."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status(), cn = status();
+    const sec = (t, ...k) => fold(t, k), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your add-ons."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status(), cn = status();
     const mirror = (id, label) => { const from = document.getElementById(id), s = from.cloneNode(true); s.removeAttribute("id"); s.value = from.value; s.onchange = () => { from.value = s.value; from.dispatchEvent(new Event("change")); }; return row(label, "", s); };
     const job = (face, kind, said, good, done) => D.button(face, async (e) => { e.target.disabled = true; const r = await desk.press(kind, {}); e.target.disabled = false; said.textContent = good(r) ? done : "Not done: " + D.why(r); if (good(r) && (kind === "update" || kind === "restore")) comeBack(said); });
     // after an update or a put-back the assistant restarts: wait for it to go away and answer again, then load the page afresh
@@ -173,7 +173,7 @@
         sec("Contacts", cons),
         sec("Rule book", book),
         sec("Automation", row("My writing style", "I read your sent mail and learn your greetings, sign-offs and phrases.", job("Learn it again", "style", st, (r) => !!(r && r.queued != null), "Started. It goes on by itself."), st)),
-        sec("Your additions", adds),
+        sec("Add-ons", adds),
         sec("Checking and AI", tick("Check for new mail and texts", "Every 15 minutes.", "checking", v.checking),
           row("Check now", "Runs the 15-minute check at once: new mail and texts, cards that are due, and a new version of the assistant.", job("Check now", "check_now", cn, (r) => !!(r && r.started), "Started. New cards come in as they are made."), cn), field("Daily AI limit, in tokens", "Empty means no limit. When a limit is reached, background work waits until tomorrow. What you type and press still runs.", "daily_ai_limit", v.daily_ai_limit === 0 ? "" : v.daily_ai_limit, "number"),
           field("AI model", "", "ai_model", v.ai_model, "text"), secret("Claude's sign-in", "When a card says the sign-in is refused or has expired: open a command window, type claude setup-token, sign in, and paste the code here.", "claude signin", "Keep it")),

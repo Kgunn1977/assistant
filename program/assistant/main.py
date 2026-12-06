@@ -167,15 +167,16 @@ class Main:
         if getattr(self.desk, "runner", None) is None:
             return not_built("runner")
         card = None if card in (None, "") else str(card)
-        self._turn(ASKS.format(who=f"card {card}'s helper" if card else "a page piece", words=words), card, "main.help", {"card": card, "request": words})
+        only = request.get("only_connection") if isinstance(request, dict) and card is None and "only_connection" in request else None   # a page piece's: from its pass
+        self._turn(ASKS.format(who=f"card {card}'s helper" if card else "a page piece", words=words), card, "main.help", {"card": card, "request": words}, only)
         return {"asked": True}
 
-    def _turn(self, message, card, call, args):
+    def _turn(self, message, card, call, args, only=None):
         """A main session turn that no chat message of yours started."""
         with self._lock:
             if self._old_day() and not self._failed_lately():
                 line(self.desk, "runner.main", lambda: self._ask_notes())      # first in line, so this turn is in the fresh session
-            got = self.desk.runner.main(message=message, card=card, asker={"call": call, "args": args})
+            got = self.desk.runner.main(message=message, card=card, asker={"call": call, "args": args}, **({} if only is None else {"only_connection": only}))
             self._begin_day()
         return {"queued": got["queued"]}
 

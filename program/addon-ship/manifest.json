@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Assistant for Thunderbird",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "The assistant's link to Thunderbird: mail, calendars and contacts for the assistant on this computer. Talks only to 127.0.0.1.",
   "browser_specific_settings": {
     "gecko": {
@@ -52,6 +52,23 @@
           ]
         ],
         "script": "link/implementation.js"
+      }
+    },
+    "deskfolders": {
+      "schema": "assistantfolders/schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "paths": [
+          [
+            "deskfolders"
+          ]
+        ],
+        "script": "assistantfolders/implementation.js",
+        "events": [
+          "startup"
+        ]
       }
     },
     "deskops": {

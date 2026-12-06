@@ -19,6 +19,7 @@ a{color:var(--accent)}
 .desk .mrow>a{cursor:pointer}
 .mailbody{background:#fff;color:#1b1b22;border-radius:16px;padding:22px 24px;white-space:pre-wrap;overflow-wrap:anywhere}
 .mailframe{width:100%;border:0;border-radius:16px;background:#fff;min-height:200px;display:block}
+.addonframe{width:100%;border:0;background:transparent;min-height:70vh;display:block}
 .draftbox{display:grid;gap:8px}
 .draftbox .pv{white-space:pre-wrap}
 .kv{display:flex;gap:10px;font-size:14px}.kv>.lab{flex:0 0 70px}.kv>span:last-child{min-width:0;overflow-wrap:anywhere;color:var(--fg)}

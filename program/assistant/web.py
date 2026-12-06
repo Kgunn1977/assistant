@@ -58,7 +58,7 @@ PRESS_ARGS = {
     "sub_open": {"card", "sub_card"}, "send": {"draft"}, "send_text": {"conversation", "to", "body"}, "act": {"action", "yes"}, "checked_not_sent": {"draft"},
     "junk_all": set(), "draft": {"draft"}, "style": set(), "undo": {"entry"}, "rule_confirm": {"rule", "answer", "text", "categories", "card"},
     "rule_level": {"rule", "level", "permission"}, "rule_wrong": {"rule", "action"}, "rule_edit": {"rule", "change"},
-    "change_approve": {"change"}, "change_undo": {"change"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
+    "change_approve": {"change"}, "change_undo": {"change"}, "addon_switch": {"name", "on"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
     "setting": {"name", "value"}, "keep_key": {"name", "key"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "retest": set(),
     "pair_phone": {"request"}, "setup": {"step", "given"}, "password": {"old", "new"}}
 # what a thing inside an argument may hold, where the page gives a whole thing
@@ -190,6 +190,7 @@ class Web:
             "rule_edit": ("rules", lambda a, p: d.rules.edit(**a)),
             "change_approve": ("changes", lambda a, p: d.changes.apply(**a)),
             "change_undo": ("changes", lambda a, p: d.changes.undo(**a)),
+            "addon_switch": ("changes", lambda a, p: d.changes.load(switch={"name": a.get("name"), "on": a.get("on")})),
             # your own press; the junk card's ticks and Take back never count as one
             "hide": ("sort", self._hide),
             "setting": ("settings", lambda a, p: d.settings.set(name=a.get("name"), value=a.get("value"), by="page")),
@@ -517,7 +518,7 @@ class Web:
                     return True
                 return urllib.parse.urlparse(origin).netloc.lower() == (self.headers.get("Host") or "").lower()
 
-            def _file(self, name):
+            def _file(self, name, headers=None):
                 path = os.path.normpath(os.path.join(PAGE_DIR, name))
                 if not path.startswith(PAGE_DIR + os.sep) or not os.path.isfile(path):
                     return self._send(404, {"ok": False, "why": "not found"})
@@ -526,7 +527,8 @@ class Web:
                 ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
                 if ctype.startswith("text/") or ctype.endswith("javascript"):
                     ctype += "; charset=utf-8"
-                self._send(200, data, ctype)
+                # the looks' typefaces may be read by an add-on's page, whose frame has another origin (fonts ask for this); nothing else may
+                self._send(200, data, ctype, headers=headers or ({"Access-Control-Allow-Origin": "*"} if name.replace("\\", "/").startswith("fonts/") and ctype == "font/woff2" else None))
 
             # -- routes
             def do_GET(self):
@@ -557,8 +559,10 @@ class Web:
                             return self._door(method)
                         return self._link(method, path)
                     if method == "GET" and path == "/":
+                        # a frame on the page (an add-on's page, an email, a file) may never go to an outside address, even by its own script
                         return self._file("index.html" if web._signed_in(self._token()) else
-                                          "signin.html" if not web._has("accounts") or web.desk.accounts.secret(name="page password") else "first.html")
+                                          "signin.html" if not web._has("accounts") or web.desk.accounts.secret(name="page password") else "first.html",
+                                          headers={"Content-Security-Policy": "frame-src 'self' blob:"})
                     if method == "GET" and path == "/sw.js":
                         return self._file("sw.js")
                     if method == "POST" and path == "/first_password":

@@ -90,7 +90,8 @@ KIND = {  # a field's form; one not here is plain text
         "kind": {**_STR, "enum": ["page", "style", "brief", "check", "timed job", "tool", "connector"],
                  "description": "page: a piece of the page in its own frame; style: CSS for the page; brief: lines added to one of the assistant's briefs; check: a sorting "
                                 "check that can only say make a card; tool: one your sessions can use; connector: another message channel"},
-        "name": {**_STR, "description": "small letters, digits, dashes"},
+        "name": {**_STR, "description": "small letters, digits, dashes; never starting as- (kept for the official add-ons)"},
+        "connection": {**_STR, "description": "an add-on: the one Claude connector it uses, by its name in apptools list"},
         "pass": {**_LIST, "description": "with code: the door tools its program may use, like mail.find, mail.read, act.own_card, act.bring_in; leave out for none"},
         "brief": {**_STR, "enum": ["card", "card_edit", "card_check", "main", "sorting", "sent", "rule_check", "style"], "description": "kind brief: which one"},
         "every": {"description": "kind timed job: minutes (15 or more), or a time of day like \"07:30\""},

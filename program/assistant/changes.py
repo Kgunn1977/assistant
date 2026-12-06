@@ -1,8 +1,12 @@
-"""Your additions: changes and add-ons you ask for in the chat, kept apart from the program. None come with the desk.
+"""Add-ons: the official ones that come with the program, which you only switch on or off, and your own additions, asked for in the chat and kept
+apart from the program.
 
-Files: <data>\\additions\\<name>\\ (one folder each), <data>\\additions_saved\\<change>\\ and \\before-<version>\\ (the saved copies).
+Files: <data>\\Mods\\<name>\\, one folder each, official ones too (the folder was <data>\\additions\\ before 12/6; moved once, at start). An official
+add-on is named AS-<name>, is listed in assistant\\mods\\official.json, lies in the program as assistant\\mods\\AS-<name>\\ with its addon.json
+({kind, says, pass, brief, every}), and is copied into Mods only by the update (tools\\install_assistant.py put_official). Your own never starts AS-.
+<data>\\additions_saved\\<change>\\ and \\before-<version>\\ (the saved copies of your own).
 Tables: changes_change (change = {change, card, words, title, says, kind, name, pass, brief, every, state: proposed|approved|made|failed|undone, why}) and
-changes_addition (addition = {name, kind, on, pass, brief, every, says, change, why_off, last}).
+changes_addition (addition = {name, kind, on, pass, brief, every, says, change, why_off, last, connection, official}).
 The server never loads added code: a program addition runs through runner.addition, as its own process."""
 import datetime as dt
 import json
@@ -22,6 +26,29 @@ _NAME = re.compile(r"^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[a-z][a-z0-9-]{0,39}$"
 _CSS = re.compile(r"\\|@import|url\s*\(|src\s*\(|image-set\s*\(|//|</style", re.I)      # a backslash could hide any of the others
 _DONE = re.compile(r"^\W*(NOT MADE|MADE)\W*$", re.M)
 MAX = {"page": 500_000, "style": 200_000, "brief": 8_000}
+MODS, OLD = "Mods", "additions"
+PROGRAM_MODS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mods")          # the official add-ons, as the program carries them
+_OFFICIAL = re.compile(r"^AS-[A-Za-z0-9][A-Za-z0-9-]{0,39}$")
+
+
+RENAMED = "~renamed.json"                                                                # the update's note of your add-ons it moved aside
+
+
+def free_name(taken, name):
+    """A name for your add-on that no folder or record has in any letter case and that never starts AS-: as-ramp -> ramp-mine."""
+    base = re.sub(r"[^a-z0-9-]", "-", re.sub(r"^(as-)+", "", name.lower())).strip("-") or "addon"
+    base, taken = (base if base[0].isalpha() else "a" + base)[:30], {t.lower() for t in taken}
+    return next(c for c in (f"{base}-mine" + (f"-{i}" if i > 1 else "") for i in range(1, 1000)) if c not in taken)
+
+
+def official_names(folder=PROGRAM_MODS):
+    """The full list of official add-on folder names the program carries (official.json); an unreadable or odd entry counts as none."""
+    try:
+        with open(os.path.join(folder, "official.json"), encoding="utf-8") as f:
+            names = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [n for n in names if isinstance(n, str) and _OFFICIAL.match(n)] if isinstance(names, list) else []
 
 
 def _now():
@@ -33,10 +60,111 @@ class Changes:
         self.desk = desk
         self._lock = threading.RLock()
         self._passes = {}                                   # a page piece's pass, one for as long as the desk runs
-        self._dir, self._saved = os.path.join(desk.data_dir, "additions"), os.path.join(desk.data_dir, "additions_saved")
+        self._dir, self._saved = os.path.join(desk.data_dir, MODS), os.path.join(desk.data_dir, "additions_saved")
+        self._official = official_names()
         self._db = dbx.open(desk.data_dir)
         self._db.ensure("CREATE TABLE IF NOT EXISTS changes_change(change INTEGER PRIMARY KEY, name TEXT, state TEXT, card TEXT, made TEXT, data TEXT)")
         self._db.ensure("CREATE TABLE IF NOT EXISTS changes_addition(name TEXT PRIMARY KEY, kind TEXT, data TEXT)")
+        self._move_once()
+        self._moved_aside()
+
+    def _move_once(self):
+        """The additions folder of before 12/6 becomes the Mods folder, once: renamed whole, or, when the update made Mods first for an official
+        add-on, each of your folders moved into it (one already there is left, and so is the old folder then)."""
+        old = os.path.join(self.desk.data_dir, OLD)
+        if not os.path.isdir(old):
+            return
+        try:
+            if not os.path.exists(self._dir):
+                os.rename(old, self._dir)
+                return
+            for n in os.listdir(old):
+                there = [e for e in os.listdir(self._dir) if e.lower() == n.lower()]
+                if not there:
+                    os.rename(os.path.join(old, n), os.path.join(self._dir, n))
+                elif any(e in self._official or e.lower().startswith("as-") for e in there) and _NAME.match(n.lower()):
+                    new = free_name(os.listdir(self._dir) + [a["name"] for a in self._additions()], n)     # an official one has that name: yours moves aside
+                    os.rename(os.path.join(old, n), os.path.join(self._dir, new))
+                    self._rename(n, new)
+            os.rmdir(old)
+        except OSError as e:
+            self.desk.log.error("the additions folder was not all moved into Mods: %s", e)
+
+    def _moved_aside(self):
+        """Your add-ons the update moved aside for an official one (tools\\install_assistant.py, ~renamed.json): their records follow them, once."""
+        note = os.path.join(self._dir, RENAMED)
+        try:
+            with open(note, encoding="utf-8") as f:
+                moved = json.load(f)
+        except (OSError, ValueError):
+            return
+        for m in moved if isinstance(moved, list) else []:
+            if isinstance(m, dict) and isinstance(m.get("from"), str) and isinstance(m.get("to"), str) and _NAME.match(m["to"]):
+                self._rename(m["from"], m["to"])
+        try:
+            os.remove(note)
+        except OSError as e:
+            self.desk.log.error("the note of add-ons moved aside was not removed: %s", e)
+
+    def _rename(self, old, new):
+        """One of your add-ons gets a new name, folder already moved: its record, its changes and their saved copies follow, so it goes on and Undo works."""
+        with self._db.write() as con:
+            r = con.execute("SELECT kind, data FROM changes_addition WHERE name=?", (old,)).fetchone()
+            if r:
+                con.execute("DELETE FROM changes_addition WHERE name=?", (old,))
+                con.execute("INSERT OR REPLACE INTO changes_addition(name, kind, data) VALUES(?,?,?)", (new, r["kind"], dbx.safe(json.dumps({**json.loads(r["data"]), "name": new}))))
+            for c in con.execute("SELECT change, data FROM changes_change WHERE name=?", (old,)).fetchall():
+                con.execute("UPDATE changes_change SET name=?, data=? WHERE change=?", (new, dbx.safe(json.dumps({**json.loads(c["data"]), "name": new})), c["change"]))
+        for where in (os.path.join(self._saved, s) for s in (os.listdir(self._saved) if os.path.isdir(self._saved) else [])):
+            try:
+                if os.path.isdir(os.path.join(where, old)):
+                    os.rename(os.path.join(where, old), os.path.join(where, new))
+                if os.path.isfile(os.path.join(where, old + ".json")):
+                    with open(os.path.join(where, old + ".json"), encoding="utf-8") as f:
+                        was = json.load(f)
+                    with open(os.path.join(where, new + ".json"), "w", encoding="utf-8") as f:
+                        json.dump({**was, "name": new} if isinstance(was, dict) else was, f)
+                    os.remove(os.path.join(where, old + ".json"))
+            except (OSError, ValueError) as e:
+                self.desk.log.error("a saved copy of %s did not follow it to %s: %s", old, new, e)
+        self.desk.log.warning("your add-on %s is now %s: an official add-on has that name", old, new)
+
+    def _officials(self):
+        """Each listed official add-on found in Mods gets its record once, switched off until you switch it on; its kind and words come from its addon.json."""
+        known = {a["name"]: a for a in self._additions()}
+        for n in self._official:
+            try:
+                with open(os.path.join(self._dir, n, "addon.json"), encoding="utf-8") as f:
+                    m = json.load(f)
+            except (OSError, ValueError):
+                continue
+            kind = str(m.get("kind") or "").replace("_", " ") if isinstance(m, dict) else ""
+            if kind not in FILES:
+                continue
+            was = known.get(n) or {"on": False, "why_off": "", "last": "2000-01-01T00:00:00", "change": None}
+            a = {**was, "name": n, "kind": kind, "says": str(m.get("says") or ""), "pass": [t for t in m.get("pass") or [] if isinstance(t, str)],
+                 "brief": m.get("brief"), "every": m.get("every"), "connection": m.get("connection"), "official": True}
+            if a != was:
+                self._keep(n, a)
+
+    def _switch(self, switch):
+        """Your switch in Settings: an add-on on or off.  Takes: {name, on}.  Gives: {"on": bool} or {"ok": False, "why"}."""
+        name, on = str((switch or {}).get("name") or ""), (switch or {}).get("on")
+        if not isinstance(on, bool):
+            return {"ok": False, "why": "on is true or false"}
+        with self._lock:
+            self._officials()
+            a = next((a for a in self._additions() if a["name"] == name and (not a.get("official") or name in self._official)), None)
+            if a is None:
+                return {"ok": False, "why": f"there is no add-on {name}"}
+            if name in self._building():
+                return {"ok": False, "why": f"a change to {name} is being made; switch it when it is done"}
+            if not on:
+                self._stop_it(name, a["kind"])
+            self._keep(name, {**a, "on": on, "why_off": "" if on else a.get("why_off") or ""})
+        if on and a["kind"] == "connector":
+            self.load(kind="connector")
+        return {"on": on}
 
     # ------------------------------------------------------------------------------------------------------ records
     def _change(self, change):
@@ -132,7 +260,9 @@ class Changes:
         return words
 
     def _run(self, a, **more):
-        return self.desk.runner.addition(addition={k: a.get(k) for k in ("name", "kind", "pass", "every")} | {
+        mine = a.get("connection") or None                  # its one Claude connection: apptools for that one only (tools.apptools holds it there)
+        return self.desk.runner.addition(addition={k: a.get(k) for k in ("name", "kind", "every")} | {
+            "pass": [t for t in a.get("pass") or [] if not t.startswith("apptools.")] + (["apptools.list", "apptools.use"] if mine else []), "connection": mine,
             "folder": os.path.join(self._dir, a["name"]), "file": os.path.join(self._dir, a["name"], FILES[a["kind"]])}, **more)
 
     def _stop_it(self, name, kind):
@@ -146,7 +276,8 @@ class Changes:
     def propose(self, words, plan):
         """Turns what you asked into a card saying what would change, with Approve.  Takes: words (yours, from the turn's record), plan {title, says,
         kind (page, style, brief, check, timed job, tool, connector), name (small letters, digits, dashes), pass (the door tools its program may use),
-        replaces (the addition it changes), brief (for added lines: which brief), every (for a timed job: minutes, or a time of day like "07:30")}.
+        replaces (the addition it changes), brief (for added lines: which brief), every (for a timed job: minutes, or a time of day like "07:30"),
+        connection (the Claude connector it uses, the only one)}. A name starting AS- (any case) is refused: those are the official add-ons'.
         Gives: {"change", "card"} or {"ok": False, "why"}."""
         def no(why):
             return {"ok": False, "why": why}
@@ -154,17 +285,26 @@ class Changes:
             return no("a change is proposed only in a turn your own chat message started")
         if not isinstance(plan, dict):
             return no("the plan is an object: title, says, kind, name, pass, replaces")
-        p = {k: str(plan.get(k) or "").strip() for k in ("title", "says", "kind", "name", "replaces", "brief")}
+        p = {k: str(plan.get(k) or "").strip() for k in ("title", "says", "kind", "name", "replaces", "brief", "connection")}
         p["kind"], p["name"] = p["kind"].replace("_", " "), p["name"] or p["replaces"]
         tools, every = plan.get("pass") or [], plan.get("every")
         if not p["title"] or not p["says"]:
             return no("the plan needs a title and what it says")
         if p["kind"] not in FILES:
             return no("the kind is one of: " + ", ".join(FILES))
+        if p["name"].lower().startswith("as-"):
+            return no("a name starting AS- is kept for the official add-ons; pick another")
         if not _NAME.match(p["name"]):
             return no("the name is small letters, digits and dashes")
         if not isinstance(tools, list) or not all(isinstance(t, str) and re.fullmatch(r"[a-z_]+(\.[a-z_]+)?", t) for t in tools):
             return no('pass is a list of door tools, like "mail.read"')
+        if p["connection"]:                                 # only one you have hooked up to Claude
+            have = [c.get("name") for c in (self.desk.tools.apptools(request={"op": "list"}) or {}).get("connectors") or []]
+            if p["connection"] not in have:
+                return no(f"you have no Claude connection named {p['connection']}. Connect it to Claude first (in the Claude app, under its connectors), "
+                          "then ask again" + (f". The ones you have: {', '.join(have)}" if have else ""))
+        if any(t.startswith("apptools") for t in tools):
+            return no("a Claude connection is given by connection, never in the pass")
         if tools and p["kind"] not in CODE:
             return no("only an addition with a program has a pass")
         if p["kind"] == "brief" and p["brief"] not in BRIEFS:
@@ -191,6 +331,8 @@ class Changes:
             text.append(f"It runs every {every} minutes." if isinstance(every, int) else f"It runs each day at {every}.")
         if p["kind"] == "page":
             text.append("It shows in its own frame. It can ask the main session, never press for you.")
+        if p["connection"]:
+            text.append(f"It uses your Claude connection {p['connection']}, and no other.")
         if p["kind"] in CODE:
             text += ["Its pass allows: " + (", ".join(tools) or "nothing in the assistant") + ".", LIMIT]
         try:
@@ -226,7 +368,7 @@ class Changes:
                 return {"made": False, "why": f"nothing was changed, because the copy could not be saved: {e}"}
             self._state(c, "approved")
             self._stop_it(c["name"], c["kind"])
-            kept = {k: c.get(k) for k in ("title", "says", "kind", "name", "pass", "brief", "every")}
+            kept = {k: c.get(k) for k in ("title", "says", "kind", "name", "pass", "brief", "every", "connection") if k != "connection" or c.get(k)}
             try:
                 return self.desk.runner.once(brief="builder", input=f"The approved plan:\n{json.dumps(kept, indent=1)}\n\nIn the owner's words: {c['words']}\n\nFolder: {folder}\n"
                                              + self._how(c["kind"]), asker={"call": "changes.apply", "args": {"change": c["change"]}}, yours=True, card=c["card"], folder=folder)
@@ -258,7 +400,7 @@ class Changes:
             return {"made": c["state"] == "made", "why": c.get("why") or ""}
         words, why = str(done.get("words") or ""), None
         a = {"name": c["name"], "kind": c["kind"], "on": True, "pass": c["pass"], "brief": c["brief"], "every": c["every"], "says": c["says"],
-             "change": c["change"], "why_off": "", "last": _now()}
+             "change": c["change"], "why_off": "", "last": _now(), "connection": c.get("connection") or None}
         said = _DONE.findall(words)
         if not done.get("ok"):
             why = str(done.get("why") or "the run failed")
@@ -336,7 +478,7 @@ class Changes:
         where, bad = self._set(version, at), []
         if not os.path.isfile(os.path.join(where, "whole.txt")):
             return {"undone": False, "why": "no copy of your additions was saved before that version"}
-        for n in sorted(f[:-5] for f in os.listdir(where) if f.endswith(".json")):
+        for n in sorted(f[:-5] for f in os.listdir(where) if f.endswith(".json") and not f.lower().startswith("as-")):     # never an official one
             a = next((a for a in self._additions() if a["name"] == n), None)
             if a:
                 self._stop_it(n, a["kind"])
@@ -347,11 +489,14 @@ class Changes:
         return {"undone": not bad, "why": "; ".join(bad)}
 
     # --------------------------------------------------------------------------------------------------------- load
-    def load(self, kind=None, brief=None, message=None, page=False, added_tool=None, request=None, who=None):
+    def load(self, kind=None, brief=None, message=None, page=False, added_tool=None, request=None, who=None, switch=None):
         """The one plug-in place: your additions of that kind. One that fails is switched off and named ("off": [{name, why}]); with none it answers at once.
         Takes and gives: kind "connector" or "timed job" -> {"started": [names]}; kind "brief", brief -> {"lines": [text]}; kind "check", message ->
         {"checks": [{name, answer: "make a card" or None}]}; kind "tool" -> {"tools": [{name, says}]}; page=True -> {"pieces": [{name, html, pass}],
-        "style": css, "list": [{name, kind, says, on, why_off, change}]}; added_tool, request, who -> that tool's own answer."""
+        "style": css, "list": [{name, kind, says, on, why_off, change, official, connection}]} (official ones first; every one has its switch);
+        added_tool, request, who -> that tool's own answer; switch {name, on} (your switch in Settings) -> {"on": bool}."""
+        if switch is not None:
+            return self._switch(switch)
         if added_tool is not None:
             return self._tool(str(added_tool), request, who or {})
         key = "page" if page else {"connector": "started", "timed job": "started", "brief": "lines", "check": "checks", "tool": "tools"}.get(kind)
@@ -359,12 +504,15 @@ class Changes:
         if kind == "timed job":                             # the engine's look: a connector that ended by itself is started again
             self.load(kind="connector")
         try:
-            found = self._additions()
+            if self._official:
+                self._officials()
+            found = [a for a in self._additions() if not a.get("official") or a["name"] in self._official]      # one no longer listed is not run
             if not found or not key:
                 return out
             busy, off = self._building(), []
             if page:
-                out["list"] = [{k: a.get(k) for k in ("name", "kind", "says", "on", "why_off", "change")} for a in found]
+                out["list"] = sorted(({k: a.get(k) for k in ("name", "kind", "says", "on", "why_off", "change", "connection")} | {"official": bool(a.get("official"))}
+                                      for a in found), key=lambda a: (not a["official"], a["name"].lower()))
             for a in found:
                 if not a["on"] or a["name"] in busy or a["kind"] not in (("page", "style") if page else (kind,)) or kind == "brief" and a["brief"] != brief:
                     continue
@@ -390,7 +538,7 @@ class Changes:
         elif kind == "page":
             html = self._read(a)
             if a["name"] not in self._passes:               # ask only: it can ask the main session, never press
-                self._passes[a["name"]] = self.desk.tools.issue_pass(role="page", tools=["ask"])["pass"]
+                self._passes[a["name"]] = self.desk.tools.issue_pass(role="page", tools=["ask"], connection=a.get("connection") or None)["pass"]   # its asks: its connection only
             out["pieces"].append({"name": a["name"], "html": html, "pass": self._passes[a["name"]]})
         elif kind == "tool":
             out["tools"].append({"name": a["name"], "says": a.get("says") or ""})
@@ -441,7 +589,7 @@ class Changes:
         in installed.json: each install of one version saves its own set, note 24). Internal: done.
         Gives: {"queued": job}; with no additions, or by done: {"fitted": [names], "did_not": [{name, why}]}."""
         with self._lock:
-            where, all_ = self._set(version, at), self._additions()
+            where, all_ = self._set(version, at), [a for a in self._additions() if not a.get("official")]     # the update itself brings the official ones
             if done is None:
                 if self._building():
                     return {"ok": False, "why": "a change is being made; wait until it is done"}

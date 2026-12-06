@@ -1923,7 +1923,8 @@ class Cards:
     def open_note(self, content):
         """A card with no message behind it: what the caller gives is the card's matter, and its helper writes the card (note 52). Takes: content {kind
         (problem, question, junk, summary, change, allow, app_send, addition), key (one card per key while it is open; the same key gives its helper a new
-        turn), title, text, draft, buttons [{face, hover, does {call, args}}] (offered actions), lines, ticks, rule, system (a problem with the system
+        turn), title, text, draft, buttons [{face, hover, does {call, args}}] (offered actions), lines, ticks, rule, only_connection (a card an add-on
+        made: the one Claude connection its helper turns may use, "" for none; given back by record), system (a problem with the system
         itself)}.  Gives: {"card": id}."""
         x = content or {}
         kind, key = str(x.get("kind") or "question"), _s(x.get("key"), 300) or None
@@ -1944,6 +1945,8 @@ class Cards:
                  "could_not_confirm": [], "buttons": self._own(offered) + self._std("got", "remind"), "timing": "", "alert": kind == "problem", "event": None}
         extra = {"ticks": x.get("ticks"), "lines": lines, "rule": x.get("rule"), "addition": x.get("addition"), "matter": matter, "offered": offered, "words": words,
                  "top": bool(x.get("top"))}
+        if isinstance(x.get("only_connection"), str):                 # a card an add-on made: every helper turn on it holds only that add-on's connection
+            extra["only_connection"] = x["only_connection"]
         if x.get("as_is"):                                            # final words from the program (the What's new card): shown at once, no helper, not rebuilt
             words["buttons"] = self._own(offered) or self._std("got")
             extra.update(as_is=True, program=words)
@@ -2086,7 +2089,8 @@ class Cards:
             rows = self.desk.store.get(ids=[m["message"] for m in msgs]) if msgs else []
             seen = bool(c["listed"] and (c.get("shown") or c.get("program"))) and not self._unseen(msgs, c)
             out.update(messages=[self._mail(m) for m in rows or []], last_versions=vers,
-                       seen={"shown": seen, "not_shown": [] if seen else [s["sub_card"] for s in c.get("subs") or []]})
+                       seen={"shown": seen, "not_shown": [] if seen else [s["sub_card"] for s in c.get("subs") or []]},
+                       **({"only_connection": c["only_connection"]} if isinstance(c.get("only_connection"), str) else {}))     # held to an add-on's connection
         return out
 
     def _past(self, query):

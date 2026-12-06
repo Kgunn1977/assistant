@@ -92,7 +92,8 @@ ROLE_TOOLS = {
     "main": MAIN_TOOLS | APP_TOOLS,
     "apprun": {"apptools.check"},        # a connector run's hook: is this call allowed? Nothing else
     "builder": set(),                    # writes only in its additions folder (run line), never sends: no door tools
-    "addition": (CARD_TOOLS - {"look.text_link"}) | {"act.bring_in", "act.own_card"},   # further narrowed to what its pass names
+    # further narrowed to what its pass names; apptools only for the one Claude connection its record names (tools.apptools holds it to that one)
+    "addition": (CARD_TOOLS - {"look.text_link"}) | {"act.bring_in", "act.own_card"} | APP_TOOLS,
     "page": {"ask"},                     # a page piece may only ask
     "app": {"app.mark", "app.send"},     # the Claude app connector
 }
