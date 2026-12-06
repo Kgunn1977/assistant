@@ -2,6 +2,11 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.13
+- This card now shows the moment an update is in, without waiting for the cards to be rewritten.
+- Cards speak only about your matter, never about the assistant's own checks or troubles.
+- Each look has its own typefaces back, such as Starship's tall console letters. They come from this computer, not the internet.
+
 ## 0.1.12
 - Settings, Checking and AI: a Check now button runs the 15-minute check at once: new mail and texts, cards that are due, and a new version.
 

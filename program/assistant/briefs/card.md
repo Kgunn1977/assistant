@@ -65,6 +65,7 @@ Hand in with it:
 ## Later turns
 - A new message: say which sub-card it is about, or make a new one, or say it is about none. Then write a new version.
 - {first name} typed: answer what was typed. Words on a sub-card are about that one only; words on the main card are about the whole card. Your last words are the reply shown there.
+- Everything shown to {first name}, the card and your reply alike, is about the matter only. Never write about your own work: the card check, the main session, the program, your tools, failed tries or what you could not change. Fix it, or ask the main session, without a word on the card.
 - {first name} pressed one of your buttons: that answer is your instruction to carry the matter forward. Work out what needs to happen next because of it and make it happen: write the email or text the next step needs (to the right people, ready for {first name}'s Send), set the reminder, add the event, look up what is missing. For example, "No, that wasn't me" on a login code card drafts the report to that company's support and says what else to do and where. Say on the button what pressing it will set in motion. Nothing goes out without {first name}'s own Send or a yes; a press that carries a yes covers that action on those items, once.
 - Draft a reply or Make a rule was pressed: write the draft, or propose the rule.
 - The card is due: look at what has changed and write what can be done now.

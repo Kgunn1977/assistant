@@ -1188,7 +1188,7 @@ class Setup:
                 lines += [f"{v}: " + x[2:].strip() for x in body.splitlines() if x.startswith("- ")]
         if lines:
             line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
-                "kind": "summary", "key": f"changes-{now}", "top": True, "title": f"What's new in version {now}",
+                "kind": "summary", "key": f"changes-{now}", "top": True, "as_is": True, "title": f"What's new in version {now}",
                 "text": f"You had version {was}. What changed since then:", "lines": lines}))
 
     def _note(self, key, title, text):

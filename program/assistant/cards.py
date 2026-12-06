@@ -1730,7 +1730,7 @@ class Cards:
             if not version or (r is not None and r["value"] == version):
                 return {"rebuilding": []}
             ids = [str(x["id"]) for x in con.execute("SELECT id FROM cards WHERE status IN ('open','waiting') ORDER BY id").fetchall()
-                   if self._shows(self._get(con, x["id"]))]
+                   if self._shows(self._get(con, x["id"])) and not self._get(con, x["id"]).get("as_is")]
             con.executemany("INSERT OR REPLACE INTO cards_state(name, value) VALUES(?,?)", [("rebuilt_for", version), ("rebuild_left", json.dumps(ids))])
             count = self._count_card(con, ids) if ids else None
         self.desk.log.info("version %s: %d cards to write again", version, len(ids))
@@ -1943,6 +1943,23 @@ class Cards:
                  "could_not_confirm": [], "buttons": self._own(offered) + self._std("got", "remind"), "timing": "", "alert": kind == "problem", "event": None}
         extra = {"ticks": x.get("ticks"), "lines": lines, "rule": x.get("rule"), "addition": x.get("addition"), "matter": matter, "offered": offered, "words": words,
                  "top": bool(x.get("top"))}
+        if x.get("as_is"):                                            # final words from the program (the What's new card): shown at once, no helper, not rebuilt
+            words["buttons"] = self._own(offered) or self._std("got")
+            extra.update(as_is=True, program=words)
+            with self._db.write() as con:
+                r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND note_key=?", (key,)).fetchone() if key else None
+                if r:
+                    c = self._get(con, r["id"])
+                    c.update(**extra)
+                    self._put(con, c)
+                    return {"card": c["id"]}
+                data = {"about": None, "sender": "Your assistant", "date": _iso(), "title": title, "covers": [], "shown": 0, "fails": 0, "own_sent": False, "questions": [],
+                        "due": False, "note": kind, **extra}
+                n = con.execute("INSERT INTO cards(status, note_key, listed, made, find, data) VALUES('open',?,1,?,?,?)",
+                                (key, _iso(), f"your assistant {title}".lower(), dbx.safe(json.dumps(data, default=str)))).lastrowid
+                self._add(con, n, "made", None, title)
+            self._show(n, "list")
+            return {"card": n}
         with self._db.write() as con:
             r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND note_key=?", (key,)).fetchone() if key else None
             if r:                                                     # an update from the program: one new turn with the new matter

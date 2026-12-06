@@ -26,6 +26,7 @@ import uuid
 from assistant import dbx
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")    # the page installs as an app on an Android phone
+mimetypes.add_type("font/woff2", ".woff2")                          # the looks' typefaces, served from this computer
 PAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "page")
 COOKIE = "desk_session"
 TRIES = 5
