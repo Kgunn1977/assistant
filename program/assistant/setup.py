@@ -1144,8 +1144,31 @@ class Setup:
             self._save()
             if now:                                               # decision 101: once per new version, the open and waiting cards written again
                 line(self.desk, "cards.rebuild", lambda: self.desk.cards.rebuild(version=now))
+            self.ready()                                          # the ready card closes once its version is in, or one comes for a newer one
         except Exception as e:  # noqa: BLE001 - the desk runs either way
             self.desk.log.error("after the start: %s: %s", type(e).__name__, e)
+
+    def ready(self):
+        """At every 15-minute look and at each start: a newer version on this computer gets one card at the top saying it is ready, with Update; the
+        card closes itself once no newer version is waiting (it was put in).  Gives: {"ready": version} or {"ready": None}."""
+        here = self._installed()
+        new = self._newer(here) if here else None
+        if new is None:
+            if self._st.get("ready_for"):
+                line(self.desk, "cards.close_note", lambda: self.desk.cards.close_note(
+                    key="update-ready", reason="The update is in.", evidence="version " + str(here.get("version") if here else "")))
+                self._st["ready_for"] = ""
+                self._save()
+            return {"ready": None}
+        if self._st.get("ready_for") != new["version"]:                # one card per version, written once
+            line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
+                "kind": "question", "key": "update-ready", "top": True, "title": f"Version {new['version']} of your assistant is ready",
+                "text": f"Version {new['version']} is on this computer. This assistant runs version {here.get('version')}. Update puts it in; the page reloads by itself.",
+                "buttons": [{"face": "Update", "hover": f"Puts in version {new['version']}. The assistant restarts and the page reloads.",
+                             "does": {"call": "setup.update", "args": {}}}]}))
+            self._st["ready_for"] = new["version"]
+            self._save()
+        return {"ready": new["version"]}
 
     def _note(self, key, title, text):
         """A card about an update, opened at the top (decision 102). A new add-on version makes none: Thunderbird updates the add-on itself."""

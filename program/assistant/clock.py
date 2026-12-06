@@ -150,6 +150,8 @@ class Clock:
                         wanted.append(("addon", "Thunderbird is not linked to the assistant", said))
             line(self.desk, "cards.wake", lambda: self.desk.cards.wake())
             ran.append("cards.wake")
+            line(self.desk, "setup.ready", lambda: self.desk.setup.ready())                  # a newer version waiting: its card on top
+            ran.append("setup.ready")
             line(self.desk, "notify.consider", lambda: self.desk.notify.consider())          # alerts held in quiet hours
             texts = line(self.desk, "texts.status", lambda: self.desk.texts.status())
             ran.append("texts.status")
