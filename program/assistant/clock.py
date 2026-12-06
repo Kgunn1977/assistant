@@ -22,7 +22,7 @@ _FAILED = object()
 INTERVAL = 900                      # seconds between ticks
 FIRST_TICK = 5                      # seconds after start() before the first tick
 PENDING = "update_pending.json"
-NIGHTLY_STEPS = ("summary", "new_day", "month", "card_button")
+NIGHTLY_STEPS = ("summary", "new_day", "month")
 
 
 def _when(v):
@@ -38,7 +38,7 @@ class Clock:
         self._now = now or time.time
         self._file = os.path.join(desk.data_dir, "clock_state.json")
         self._st = {"nightly_done": None, "nightly_steps": {"date": None, "done": []}, "noted": [], "unlinked": 0, "texts_down": 0, "tb_seen": None, "tb_tested": None,
-                    "card_week": None, "to_index": []}
+                    "to_index": []}
         self._save_lock = threading.Lock()      # the tick and an arriving text both save
         try:
             with open(self._file, encoding="utf-8") as f:
@@ -302,8 +302,7 @@ class Clock:
 
     # --------------------------------------------------------------------------------------------------- nightly
     def nightly(self, date=None):
-        """Once a day: the morning list of what rules did quietly, a fresh main session, the 30-day compare of mail, and (once a week while the Card
-        button is on) the question whether to turn it off. A step that failed is done again at the next tick; steps already done today are not. The
+        """Once a day: the morning list of what rules did quietly, a fresh main session, and the 30-day compare of mail. A step that failed is done again at the next tick; steps already done today are not. The
         compare counts as done once every mailbox was compared; while checking is off it does not run, and it is taken up when checking is on again.
         Takes: date (YYYY-MM-DD; none = today). Gives: {"date", "done": [steps], "failed": [steps]}."""
         today = date or dt.date.fromtimestamp(self._now()).isoformat()
@@ -327,25 +326,9 @@ class Clock:
         step("summary", "main.summary", lambda: self.desk.main.summary())
         step("new_day", "main.new_day", lambda: self.desk.main.new_day())
         step("month", "collect.check_month", lambda: self.desk.collect.check_month())
-        step("card_button", "cards.open_note", lambda: self._card_button_note(today))
         self._st["nightly_steps"] = {"date": today, "done": sorted(done)}
         self._save()
         return {"date": today, "done": sorted(done), "failed": failed}
-
-    def _card_button_note(self, today):
-        if not line(self.desk, "settings.get", lambda: self.desk.settings.get("card_button"), False):
-            return True
-        week = "%d-W%02d" % dt.date.fromisoformat(today).isocalendar()[:2]
-        if self._st["card_week"] == week:
-            return True
-        card = line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
-            "kind": "question", "key": "card-button-" + week, "title": "Keep the Card button?",
-            "text": "The Card button is on. Do you want to turn it off?",
-            "buttons": [{"face": "Turn it off", "does": {"call": "settings.set", "args": {"name": "card_button", "value": False}}}]}), default=_FAILED)
-        if card is _FAILED:
-            raise RuntimeError("the Card button question was not made")
-        self._st["card_week"] = week
-        return True
 
     def _save(self):
         with self._save_lock:

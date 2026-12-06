@@ -28,7 +28,7 @@ from assistant.index import line
 SCHEMA = ("CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL);"
           "CREATE TABLE IF NOT EXISTS rules_once (name TEXT PRIMARY KEY)")                    # the one-time fixes done on this data
 PRESS_FIX = "card presses in use (decision 105)"
-SEND_FIX = "bare sends filled (decision 108)"
+SEND_FIX = "bare sends filled, repeats counted once (decision 108)"
 YES_IN_A_ROW, GOOD_ONES = 5, 10
 MAY_ACT = {"mark_read", "mark_unread", "flag", "unflag", "move", "trash", "send", "hide"}       # what a rule can do by itself here; the rest it suggests
 NEEDS = {"send", "trash"}                                                                # these need their own permission as well
@@ -223,7 +223,7 @@ class Rules:
                     continue
                 said = " ".join(str(r.get(k) or "") for k in ("when", "do", "because", "unless"))
                 words = re.findall(r"'([^']+)'|\"([^\"]+)\"|“([^”]+)”|‘([^’]+)’", said)
-                words = ["".join(w).strip() for w in words if "".join(w).strip()]
+                words = list(dict.fromkeys("".join(w).strip() for w in words if "".join(w).strip()))   # the same words quoted twice are one
                 to = {_who(s) for s in r["categories"]["senders"]} or {a.lower().strip(".") for a in _ADDRESS.findall(said)}
                 if len(words) != 1 or len(to) != 1:
                     continue

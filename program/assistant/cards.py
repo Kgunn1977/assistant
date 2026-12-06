@@ -1729,7 +1729,7 @@ class Cards:
             if not version or (r is not None and r["value"] == version):
                 return {"rebuilding": []}
             ids = [str(x["id"]) for x in con.execute("SELECT id FROM cards WHERE status IN ('open','waiting') ORDER BY id").fetchall()
-                   if self._get(con, x["id"]).get("shown")]
+                   if self._shows(self._get(con, x["id"]))]
             con.executemany("INSERT OR REPLACE INTO cards_state(name, value) VALUES(?,?)", [("rebuilt_for", version), ("rebuild_left", json.dumps(ids))])
             count = self._count_card(con, ids) if ids else None
         self.desk.log.info("version %s: %d cards to write again", version, len(ids))
@@ -1792,6 +1792,11 @@ class Cards:
         else:
             self.close(card=state["card"], reason="done", evidence=f"{state['rebuilt']} rebuilt, {state['kept']} kept their old version")
 
+    @staticmethod
+    def _shows(c):
+        """Does the card show something to write again: a helper's version, or the program's own words (a program-made or failed card)?"""
+        return bool(c and (c.get("shown") or c.get("program")))
+
     def _rebuild_next(self):
         """Every card left to write again after an update, handed to the runner together; the runner runs them as it runs new cards, up to five at
         once, one turn at a time per card (decision 101). Later calls (a card's version shown, failed and kept, cards.wake) find nothing left."""
@@ -1803,12 +1808,12 @@ class Cards:
                 return None
             for card in left:
                 c = self._get(con, card)
-                if c is None or c["status"] == "closed" or not c.get("shown") or c.get("rebuilding"):
+                if c is None or c["status"] == "closed" or not self._shows(c) or c.get("rebuilding"):
                     continue
                 c["rebuilding"] = True
                 self._put(con, c)
                 self._add(con, c["id"], "rebuild")
-                turns.append(self._turn(con, c["id"], "rebuild", yours=False, messages=[], start=self._version(con, c["id"])["n"], message=REBUILD))
+                turns.append(self._turn(con, c["id"], "rebuild", yours=False, messages=[], start=(self._version(con, c["id"]) or {"n": 0})["n"], message=REBUILD))
             con.execute("UPDATE cards_state SET value=? WHERE name='rebuild_left'", (json.dumps([]),))
         for turn in turns:
             self._send(turn)

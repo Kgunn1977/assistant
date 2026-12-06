@@ -207,10 +207,7 @@
     const who = D.parseFrom(hd.sent && hd.to ? hd.to : hd.from);
     const title = (hd.sent && hd.to ? "To " : "") + who.name;
     const open = (e) => { e.preventDefault(); (opts.open || openMessage)(hd); };
-    const kids = [];
-    if (opts.card !== false && cardsOn()) {
-      kids.push(h("button", { type: "button", class: "btn", title: "I make a card from this email.", on: { click: () => makeCard(hd) } }, "Card"));
-    }
+    const kids = [];                                 // no Card button on a row: it is on the opened email only (decision 113)
     kids.push(h("a", { href: "#mail", on: { click: open } }, D.avatar(who.name),
       h("span", { class: "grow" }, h("b", {}, title + (hd.read === false ? ", unread" : "")), h("span", { class: "s" }, hd.subject || "(no subject)")),
       h("span", { class: "small" }, D.when(hd.date))));
@@ -222,7 +219,7 @@
     const y = window.scrollY;
     const f = M.folder;
     const unread = M.headers.filter((x) => x.read === false).length;
-    const rows = M.headers.map((hd) => mailRow(hd, { card: !noCard() }));
+    const rows = M.headers.map((hd) => mailRow(hd));
     const nodes = [h("h3", {}, f.label + (M.mailbox ? ", " + M.mailbox : ""), unread ? h("span", { class: "small", style: "font-weight:400" }, " " + unread + " unread shown") : null)];
     if (!rows.length) nodes.push(D.empty("Nothing in " + f.label + "."));
     nodes.push(...rows);
@@ -410,7 +407,7 @@
       M.headers = r.headers || [];
       M.next = r.next == null ? null : r.next;
       renderList();
-      holder.replaceChildren(...(M.headers.length ? M.headers.map((hd) => mailRow(hd, { card: false })) : [D.empty("No saved drafts.")]));
+      holder.replaceChildren(...(M.headers.length ? M.headers.map((hd) => mailRow(hd)) : [D.empty("No saved drafts.")]));
     });
   }
   function drawDrafts() {

@@ -42,7 +42,8 @@ Hand in with it:
 - Answers come first. Boil what you gathered down to simple questions for {first name}: one question makes one card; several in the matter make a sub-card each.
 - For each question, write your own list of the answers that fit it. Each answer is a button.
 - Then check each answer against the standard buttons, and use a standard one only where it does exactly the same thing, because {first name} knows their words at a glance. A standard button never stands in for an answer; Background is never an answer button. The standard ones: Got it, Hide these, Mark as spam, Unsubscribe, Remind me, Wait for reply, Draft a reply, Add to calendar, Make a rule.
-- For example, "Did you give Autosync access to your Gmail?" gets "Yes, that was me" (it does what Got it does) and "No, that wasn't me" (it opens the place to take the access away), not Got it, Remind me and Hide these.
+- Got it means "I have seen this", never yes. It is never an answer to a question; it belongs only on a card with nothing to answer, or above sub-cards when it has something to close.
+- For example, "Did you give Autosync access to your Gmail?" gets "Yes, that was me" (closes the card) and "No, that wasn't me" (opens the place to take the access away), and no Got it, Remind me or Hide these.
 - The program does the standard buttons and has their hover words; give only the name.
 - Every button acts on this card's matter and records a decision. Nothing that merely happens to be possible.
 - Your own button promises only what you can do with your tools, or can ask the main session for. No button offers Trash or Archive, or a move that amounts to either.
@@ -55,7 +56,7 @@ Hand in with it:
 - Say on each button what pressing it will do. Every question gets a button for each answer that fits it, so it can be answered by a press, whether or not an offered action does it.
 
 ## Sub-cards
-- Two or more things {first name} must decide or answer separately: make each a sub-card with a name, one question, its own answer buttons (Got it among them only where it is one of the answers), and its own event details if it has a date. A detail of the same answer is not one. When one message {first name} sent holds several promises or questions, each is one.
+- Two or more things {first name} must decide or answer separately: make each a sub-card with a name, one question, its own answer buttons (never Got it), and its own event details if it has a date. A detail of the same answer is not one. When one message {first name} sent holds several promises or questions, each is one.
 - With sub-cards, the buttons above them are only Make a rule, Hide these, Mark as spam, Unsubscribe (never on a sub-card), and Got it when it has something to close or there is a new message.
 - The program makes an invite's two sub-cards, Calendar and Reply, with their buttons. Do not make others for the same thing.
 - Name an existing sub-card by its id. One you leave out stays as it is.

@@ -116,6 +116,25 @@ var DeskCards = (function () {
       el("button", { type: "button", class: "btn", "data-filter": f[0], "aria-pressed": String(f[0] === filter), on: { click: () => setFilter(f[0]) } }, f[1])));
     const filterPick = el("select", {}, FILTERS.map((f) => el("option", { value: f[0] }, f[1])));     // the same choices as a list, on a phone
     filterPick.value = filter; filterPick.onchange = () => setFilter(filterPick.value);
+    // decision 114: the area buttons under the status buttons, All first, then one per area with cards; every area on until a press turns it off
+    let areasOff = new Set();
+    try { areasOff = new Set(JSON.parse(keep("areas_off") || "[]")); } catch (e) { /* none remembered */ }
+    const areaOf = (c) => str(c.area) || "No area", areaRow = el("div", { class: "cfil careas", role: "group", "aria-label": "Which areas" });
+    const areaPick = el("select", { multiple: true, size: 3, "aria-label": "Areas shown" });      // the same choice on a phone
+    areaPick.onchange = () => { areasOff = new Set([...areaPick.options].filter((o) => !o.selected).map((o) => o.value)); areasSaved(); };
+    let areaKey = null;
+    function areasSaved() { keep("areas_off", JSON.stringify([...areasOff])); areaKey = null; arrange(true); }
+    function drawAreas() {
+      const names = [...new Set([...views.values()].filter((v) => !v.absent).map((v) => areaOf(v.card)))].sort((a, b) => (a === "No area") - (b === "No area") || a.localeCompare(b));
+      const key = JSON.stringify([names, [...areasOff]]);
+      if (key === areaKey) return;
+      areaKey = key;
+      const press = (a) => { if (a == null) areasOff.clear(); else if (areasOff.has(a)) areasOff.delete(a); else areasOff.add(a); areasSaved(); };
+      areaRow.replaceChildren(el("button", { type: "button", class: "btn", "aria-pressed": String(!names.some((a) => areasOff.has(a))), on: { click: () => press(null) } }, "All"),
+        ...names.map((a) => el("button", { type: "button", class: "btn", "aria-pressed": String(!areasOff.has(a)), on: { click: () => press(a) } }, a)));
+      areaPick.replaceChildren(...names.map((a) => el("option", { value: a, selected: !areasOff.has(a) }, a)));
+      [...areaPick.options].forEach((o) => { o.selected = !areasOff.has(o.value); });
+    }
     const sortBy = el("select", {}, SORTS.map((s) => el("option", { value: s[0] }, s[1]))), kinds = el("input", { type: "checkbox" }), areas = el("input", { type: "checkbox" });
     const feed = el("div", { class: "feed", id: "feed" });
     let pages = 0, hasOlder = false;
@@ -124,8 +143,8 @@ var DeskCards = (function () {
     const reader = el("div", { class: "reader", id: "reader", hidden: true, role: "dialog", "aria-labelledby": "rd-h" }, el("div", { class: "rd-in" }, el("div", { class: "rd-bar" }, rdBack, rdH), rdBody));
     const root = el("div", { id: "deskcards", class: "deskroot" },
       el("div", { class: "wrap" }, pinbar, el("section", { "aria-labelledby": "fd-h", id: "sec-feed", style: "margin-top:14px" },
-        el("div", { class: "sec-h" }, el("h2", { id: "fd-h" }, "Cards"), count), filters,
-        el("div", { class: "csort" }, el("label", { class: "cfil-pick" }, "Show", filterPick), el("label", {}, "Sort by", sortBy), el("label", {}, kinds, "Group by kind"), el("label", {}, areas, "Group by area")), banner, line, feed, olderBtn)), reader);
+        el("div", { class: "sec-h" }, el("h2", { id: "fd-h" }, "Cards"), count), filters, areaRow,
+        el("div", { class: "csort" }, el("label", { class: "cfil-pick" }, "Show", filterPick), el("label", { class: "cfil-pick" }, "Areas", areaPick), el("label", {}, "Sort by", sortBy), el("label", {}, kinds, "Group by kind"), el("label", {}, areas, "Group by area")), banner, line, feed, olderBtn)), reader);
     const pick = (sel, choices) => { const v = choices.find((c) => c != null && [...sel.options].some((o) => o.value === c)); sel.value = v; };
     function applyStyle() {
       root.setAttribute("data-look", look.value);
@@ -141,6 +160,9 @@ var DeskCards = (function () {
     // ------------------------------------------------------------------------------- which cards, in what order
     // Someday, importance and a due date have no field of their own in the card's shape; only these four functions read them.
     function belongs(c) {
+      return !areasOff.has(areaOf(c)) && byStatus(c);
+    }
+    function byStatus(c) {
       if (c.status === "closed") return filter === "done";
       if (filter === "all") return true;
       if (c.status === "open") return filter === "needs";
@@ -174,6 +196,7 @@ var DeskCards = (function () {
     }
     // anew: he asked for another list. Otherwise a card already shown keeps its place, also when it has left the list.
     function arrange(anew) {
+      drawAreas();
       if (anew) {
         closeFan();
         views.forEach((v, k) => {
