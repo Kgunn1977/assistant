@@ -8,7 +8,7 @@ a{color:var(--accent)}
 .note{min-height:1.4em;font-size:14px;color:var(--fg2)}
 .note.bad{color:var(--warn)}
 .note:empty{display:none}
-.workbar{position:sticky;top:0;z-index:5;padding:10px 16px;font-size:14px;color:var(--fg);border-left:4px solid var(--accent)}
+.workbar{position:sticky;top:0;z-index:5;padding:10px 16px;font-size:14px;color:var(--fg)}
 .workbar[hidden]{display:none}
 .pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .empty{padding:28px 8px;color:var(--fg2);font-size:15px}

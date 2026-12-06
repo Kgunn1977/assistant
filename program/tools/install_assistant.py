@@ -3,7 +3,7 @@ The plugin's /assistant:setup runs it.
 
   python tools\\install_assistant.py [--to <folder>] [--port 8770] [--plugin <the plugin's folder>] [--open] [--no-icon] [--no-start]
 
-With no --to: ClaudeOS\\Assistant\\Assistant in the Documents folder. --plugin: the mail connector there is told where the program is (config.json, no
+With no --to: the install the plugin's config.json names, else Assistant\\Assistant in the user's own folder (outside OneDrive). --plugin: the mail connector there is told where the program is (config.json, no
 keys in it). The folder then holds the program (assistant, addon-ship, textlink, tools), the starter and its icon, installed.json and data\\. Nothing of
 the build goes with it: no build guard, no data, no tests. Over an old install: the program there is stopped, the whole folder (program and data) is
 copied to "<folder> copies\\<time>" and the copy is compared with it, only then is the program changed; the data stays. The new one is started; when it
@@ -1218,8 +1218,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.no_links:
         START_MORE[:] = ["--no-links"]
-    if not a.to:
-        a.to = os.path.join(_folder("MyDocuments"), "ClaudeOS", NEW, NEW)
+    if not a.to:                                                                   # the install there is, else the user's own folder: OneDrive may hold Documents
+        a.to = _json(os.path.join(a.plugin, "config.json")).get("desk_home") if a.plugin else None
+        a.to = a.to or os.path.join(os.path.expanduser("~"), NEW, NEW)
     to = os.path.abspath(a.to)
     try:
         if trace(to):                                                              # every mode looks first

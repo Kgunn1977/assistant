@@ -96,7 +96,7 @@ They installed the Claude app and signed in with a paid plan, saved this file, o
   4. With their OK, makes the folder, its `Files` folder, the progress note and the short note Claude reads (below), and writes the step 1 answer and the folder into the progress note. The `Assistant` and `Assistant copies` folders are made by the assistant's installer in step 14; do not make them now.
   5. Shows them what each part is for:
      - **Assistant:** the program and everything it knows. Nothing in it needs opening by hand. (It appears in step 14.)
-     - **Assistant copies:** the copies kept before each update. (It appears with the first update.)
+     - **Assistant copies:** the install's log and the copies kept before each update. (It appears in step 14.)
      - **Files:** what Claude makes for them.
      - **CLAUDE.md:** a short note Claude reads each time, saying what this folder is and how to help with the assistant.
      - **Setup progress.txt:** where this setup keeps its place.

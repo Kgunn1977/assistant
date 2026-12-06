@@ -34,8 +34,6 @@ div#deskcards[data-look="glass"] .cwhat{background:var(--sunk);border-radius:16p
 .desk[data-look="glass"] .panes .bar .btn.main{background:var(--surface);border-color:var(--line)}
 .desk[data-look="glass"] .note{border-radius:18px;background:rgba(20,16,40,.78);color:#fff;-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur)}
 /* Workshop */
-.desk[data-look="workshop"] .mrow.mrow{border-left-color:var(--accent);box-shadow:inset 5px 0 0 var(--accent)}
-div#deskcards[data-look="workshop"] .hcard.hcard{border-left-color:var(--accent);box-shadow:inset 5px 0 0 var(--accent)}
 .desk[data-look="workshop"] .tag{background:var(--fg);color:var(--surface);border-color:transparent;border-radius:2px}
 div#deskcards[data-look="workshop"] .tag.ar, div#deskcards[data-look="workshop"] .tag.due{background:var(--fg);color:var(--surface);border-color:transparent;border-radius:2px}
 .desk[data-look="workshop"] .tag.need{background:var(--crit);color:var(--surface)}
@@ -388,11 +386,11 @@ div#deskcards[data-look="grid"] .cwhat{background:var(--sunk);border-color:var(-
 .desk[data-look="haze"]{background:var(--city);background-attachment:fixed}
 .desk[data-look="haze"] .deskbar, .desk[data-look="haze"] nav[aria-label=Sections]{background:color-mix(in srgb,var(--bg) 55%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:none}
 .desk[data-look="haze"] nav[aria-label=Sections]{border-bottom-color:var(--soft)}
-.desk[data-look="haze"] .cmd, .desk[data-look="haze"] .glass:has(>.chatlog), .desk[data-look="haze"] .mrow, .desk[data-look="haze"] .panes>.main, .desk[data-look="haze"] .set, .desk[data-look="haze"] .sets section.glass, .desk[data-look="haze"] .src li, .desk[data-look="haze"] .workbar, .desk[data-look="haze"] :is(.panes>.side,.glass.today), .desk[data-look="haze"] details{border-color:transparent;border-left-color:var(--line);background:var(--surface);-webkit-backdrop-filter:var(--smoke);backdrop-filter:var(--smoke)}
-div#deskcards[data-look="haze"] .bgl li, div#deskcards[data-look="haze"] .dwin, div#deskcards[data-look="haze"] .hcard, div#deskcards[data-look="haze"] .mail-msg{border-color:transparent;border-left-color:var(--line);background:var(--surface);-webkit-backdrop-filter:var(--smoke);backdrop-filter:var(--smoke)}
+.desk[data-look="haze"] .cmd, .desk[data-look="haze"] .glass:has(>.chatlog), .desk[data-look="haze"] .mrow, .desk[data-look="haze"] .panes>.main, .desk[data-look="haze"] .set, .desk[data-look="haze"] .sets section.glass, .desk[data-look="haze"] .src li, .desk[data-look="haze"] .workbar, .desk[data-look="haze"] :is(.panes>.side,.glass.today), .desk[data-look="haze"] details{border-color:transparent;background:var(--surface);-webkit-backdrop-filter:var(--smoke);backdrop-filter:var(--smoke)}
+div#deskcards[data-look="haze"] .bgl li, div#deskcards[data-look="haze"] .dwin, div#deskcards[data-look="haze"] .hcard, div#deskcards[data-look="haze"] .mail-msg{border-color:transparent;background:var(--surface);-webkit-backdrop-filter:var(--smoke);backdrop-filter:var(--smoke)}
 .desk[data-look="haze"] .cmd, .desk[data-look="haze"] .panes>.main, .desk[data-look="haze"] .sets section.glass{background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
-.desk[data-look="haze"] .mrow.new{border-left-color:var(--crit);box-shadow:none}
-div#deskcards[data-look="haze"] .hcard:has(.tag.due:not([hidden])){border-left-color:var(--crit);box-shadow:none}
+.desk[data-look="haze"] .mrow.new{box-shadow:none}
+div#deskcards[data-look="haze"] .hcard:has(.tag.due:not([hidden])){box-shadow:none}
 div#deskcards[data-look="haze"] .scard[data-state=open]{opacity:.75}
 div#deskcards[data-look="haze"] .ctitle{text-shadow:0 1px 8px rgba(0,0,0,.5)}
 div#deskcards[data-look="haze"][data-theme="light"] .ctitle{text-shadow:none}

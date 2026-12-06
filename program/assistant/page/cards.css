@@ -371,7 +371,7 @@ div#deskcards #pinbar .mast h1{flex:1 1 0;font-size:1.2rem}
 /* notes 32, 38: each waiting draft is its own email window under the chat window, holding only the email */
 #deskcards .dwin{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}#deskcards .dwin:empty{display:none}
 #deskcards .dwin .pv{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--surface);font-size:.92rem}
-#deskcards .dwin .pv .pvt{font-family:ui-monospace,Consolas,monospace;font-size:.85rem}
+#deskcards .dwin .pv .pvt{font-family:ui-monospace,Consolas,monospace;font-size:.85rem;max-height:45vh;overflow:auto}/* note 32: a long draft scrolls in its window, so Send, Edit and Drop stay just below it */
 #deskcards .hform{display:flex;gap:8px}
 #deskcards .hform input{flex:1;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;font:inherit}
 #deskcards .hcard .ctitle{font-size:16px;font-weight:700}

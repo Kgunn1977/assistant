@@ -2,6 +2,12 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 1.0.0
+- Version 1.0: every note from the first setup run is checked as done.
+- A long draft scrolls inside its window, so Send, Edit and Drop stay in view.
+- No look draws a line down the left of the sections any more (Starship keeps its console corners).
+- A new install goes in your own user folder when no folder is named, outside OneDrive.
+
 ## 0.1.14
 - The card saying a new version is ready shows at once with its Update button.
 - Fixed: a card's own button for an action the assistant offered could be refused, leaving the card without it.
