@@ -145,7 +145,20 @@
     G.heads = {};
     const sec = (t, ...k) => fold(t, k), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your additions."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status();
     const mirror = (id, label) => { const from = document.getElementById(id), s = from.cloneNode(true); s.removeAttribute("id"); s.value = from.value; s.onchange = () => { from.value = s.value; from.dispatchEvent(new Event("change")); }; return row(label, "", s); };
-    const job = (face, kind, said, good, done) => D.button(face, async (e) => { e.target.disabled = true; const r = await desk.press(kind, {}); e.target.disabled = false; said.textContent = good(r) ? done : "Not done: " + D.why(r); });
+    const job = (face, kind, said, good, done) => D.button(face, async (e) => { e.target.disabled = true; const r = await desk.press(kind, {}); e.target.disabled = false; said.textContent = good(r) ? done : "Not done: " + D.why(r); if (good(r) && (kind === "update" || kind === "restore")) comeBack(said); });
+    // after an update or a put-back the assistant restarts: wait for it to go away and answer again, then load the page afresh
+    const comeBack = (said) => {
+      const until = Date.now() + 180000; let gone = false;
+      const look = async () => {
+        let up = false;
+        try { up = (await fetch("/sw.js", { cache: "no-store" })).ok; } catch (_) { up = false; }
+        if (!up) gone = true;
+        if (gone && up) return location.reload();
+        if (Date.now() > until) { said.textContent = "Please reload this page."; return; }
+        setTimeout(look, 2000);
+      };
+      setTimeout(look, 2000);
+    };
     box.replaceChildren(
       h("div", { class: "col", style: "gap:16px" },
         sec("You", field("First name", "", "first_name", v.first_name, "text"), field("Last name", "", "last_name", v.last_name, "text"), areasEditor(v.areas), field("About me", "What I should know about you when I write cards and drafts.", "about_me", v.about_me, "long"),

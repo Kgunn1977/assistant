@@ -899,7 +899,8 @@ class Cards:
             yes = b.get("yes") if isinstance(b.get("yes"), dict) and b["yes"].get("type") and b["yes"].get("items") else None
             buttons.append({"button": f"own{k + 1}", "kind": "own", "name": None, "face": face, "hover": _s(b.get("hover"), 400), **rules,
                             "hear_back": b.get("hear_back") is True, "yes": {k2: yes[k2] for k2 in ("type", "items")} if yes else None})
-        return buttons if "got" in seen else buttons + std("got")
+        # Got it is added only where nothing is answered: never beside answers, which close the card themselves (decision 115)
+        return buttons if "got" in seen or any(b["kind"] == "own" for b in buttons) else buttons + std("got")
 
     def _take_parts(self, con, c, v):
         """The sub-cards of a version that passed. One left out stays as it is; one you closed or set waiting opens only for a message you had not been shown."""
