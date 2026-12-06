@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.11
+- The looks are back in full on every tab: each one's colors, borders and shapes, with Starship as a full Star Trek style console. The layout does not move.
+
 ## 0.1.10
 - After an update, this card shows what changed. It stays until you press Got it.
 - The area buttons on Cards are now one Areas button. It opens a tick list with All first and each area's card count, and it never wraps.

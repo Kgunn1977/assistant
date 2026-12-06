@@ -150,6 +150,10 @@ const D = {
     const a = await desk.press("setting", { name: "style", value: look }), b = await desk.press("setting", { name: "theme", value: theme || "auto" });
     if (!(a && a.saved && b && b.saved)) D.note("The look is changed here, but the assistant did not save it: " + D.why(a && a.saved ? b : a), true);
   },
+  // the look's own extra colors that looks.css uses on every tab (--lk-shadow and --lk-edge are the look's --shadow and --edge)
+  LOOK_VARS: ["--c1", "--c2", "--c3", "--c4", "--c1-ink", "--c3-ink", "--a-ink", "--crit", "--crit-soft", "--dk", "--shade", "--lit", "--hi", "--lo", "--glass-blur", "--glass-edge",
+    "--glass-field", "--console-ink", "--frost", "--frosted", "--tonal-fg", "--glow", "--case", "--case-edge", "--case-ink", "--case-n", "--title", "--field-bg",
+    "--neon", "--neon-hot", "--bay", "--clear", "--floor", "--city", "--smoke", "--today", "--cut", "--lk-shadow", "--lk-edge"],
   // The look's own colors, letters and ground, as the card page has them, put on the whole desk. Glass is assistant.css as accepted.
   paint() {
     const root = D.el.root, from = document.getElementById("deskcards"); if (!from) return;
@@ -158,6 +162,8 @@ const D = {
     const light = t === "light" || (t !== "dark" && window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches);
     root.removeAttribute("style");
     root.className = "desk" + (light ? " light" : "") + (look === "glass" ? "" : " looked");
+    root.setAttribute("data-look", look); root.setAttribute("data-theme", light ? "light" : "dark");      // looks.css styles every tab by these
+    for (const n of D.LOOK_VARS) { const v = get(n === "--lk-shadow" ? "--shadow" : n === "--lk-edge" ? "--edge" : n); if (v) set(n, v); }
     if (look !== "glass") {
       for (const [to, n] of [["--bg", "--bg"], ["--surface", "--surface"], ["--sunk", "--sunk"], ["--line", "--line"], ["--soft", "--line-soft"], ["--field-line", "--field-line"],
         ["--fg", "--fg"], ["--fg2", "--fg-2"], ["--fg3", "--fg-3"], ["--accent", "--accent"], ["--accent-fg", "--accent-fg"], ["--accent-soft", "--accent-soft"], ["--accent-line", "--accent"],
