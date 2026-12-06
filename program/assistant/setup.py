@@ -1164,7 +1164,7 @@ class Setup:
             return {"ready": None}
         if self._st.get("ready_for") != new["version"]:                # one card per version, written once
             line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
-                "kind": "question", "key": "update-ready", "top": True, "title": f"Version {new['version']} of your assistant is ready",
+                "kind": "question", "key": "update-ready", "top": True, "as_is": True, "title": f"Version {new['version']} of your assistant is ready",
                 "text": f"Version {new['version']} is on this computer. This assistant runs version {here.get('version')}. Update puts it in; the page reloads by itself.",
                 "buttons": [{"face": "Update", "hover": f"Puts in version {new['version']}. The assistant restarts and the page reloads.",
                              "does": {"call": "setup.update", "args": {}}}]}))

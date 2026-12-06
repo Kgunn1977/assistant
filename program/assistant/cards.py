@@ -848,8 +848,9 @@ class Cards:
         for k, b in enumerate(given):
             if isinstance(b, dict) and b.get("offered") is not None:
                 n = int(b["offered"]) if str(b["offered"]).strip().isdigit() else 0
-                if not 1 <= n <= len(offered) or b.get("name"):
-                    return "an offered action is named by its number in the matter's offered list, on a button of your own"
+                if not 1 <= n <= len(offered):
+                    return f"offered is a number from 1 to {len(offered)}, the action's place in the matter's offered list" if offered else "this card has no offered actions"
+                given[k] = b = {**b, "name": None, "kind": "own"}                   # a button with an offered action is always your own: a name on it is dropped
                 picks[f"own{k + 1}"] = offered[n - 1]["does"]
         buttons = self._clean_buttons(given, STD, self._std, any(m["unsub"] for m in msgs))
         if isinstance(buttons, str):

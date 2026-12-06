@@ -2,6 +2,10 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.14
+- The card saying a new version is ready shows at once with its Update button.
+- Fixed: a card's own button for an action the assistant offered could be refused, leaving the card without it.
+
 ## 0.1.13
 - This card now shows the moment an update is in, without waiting for the cards to be rewritten.
 - Cards speak only about your matter, never about the assistant's own checks or troubles.
