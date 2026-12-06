@@ -56,9 +56,7 @@
     if (m.attachments && m.attachments.length && m.body) kids[0].append(h("div", { class: "small" }, "With " + m.attachments.map((a) => a.name || "a file").join(", ")));
     for (const a of m.attachments || []) if (PICTURE.test(a.mime || "")) kids.push(picture(m, a));
     if (D.settings.card_button !== false) {
-      kids.push(h("button", { type: "button", class: "btn", title: "I make a card from this text.", on: { click: async () => {
-        D.cardMade(await desk.press("open_card", { channel: "text", message_id: m.message_id, thread: m.thread }));
-      } } }, "Card"));
+      kids.push(D.cardButton("text:" + m.message_id, "I make a card from this text.", () => ({ channel: "text", message_id: m.message_id, thread: m.thread })));
     }
     return h("div", { class: "bub" + (outgoing(m) ? " me" : ""), title: D.when(m.date, true) }, kids);
   }

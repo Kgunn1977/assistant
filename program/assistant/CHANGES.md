@@ -2,6 +2,11 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.20
+- After an update, cards are written again only when the update changes how cards are written.
+- A Card button reads Building until its card is started, and you can press Card on several messages one after another.
+- Each text you send yourself gets its own card.
+
 ## 0.1.19
 - No changes: this version proves a new version reaches you from GitHub by itself.
 

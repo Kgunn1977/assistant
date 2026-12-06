@@ -228,10 +228,6 @@
     if (M.view === "list") window.scrollTo(0, y);
   }
 
-  async function makeCard(hd) {
-    D.cardMade(await desk.press("open_card", item(hd)));
-  }
-
   // ------------------------------------------------------------------------------------------- an opened message
   async function openMessage(hd) {
     M.opened = hd;
@@ -271,7 +267,7 @@
       h("select", { on: { change: (e) => { const p = e.target.value; e.target.selectedIndex = 0; if (p) act("move", { folder: p }, "Moved."); } } },
         h("option", { value: "" }, "Move to a folder"), targets.map((f) => h("option", { value: f.path }, f.label)))) : null;
     const buttons = [];
-    if (!noCard() && cardsOn()) buttons.push(h("button", { type: "button", class: "btn own", title: "Opens the card this email is on. With no card yet, I make one.", on: { click: () => makeCard(hd) } }, "Card"));
+    if (!noCard() && cardsOn()) buttons.push(D.cardButton("mail:" + hd.mailbox + ":" + hd.message_id, "Opens the card this email is on. With no card yet, I make one.", () => item(hd), "own"));
     buttons.push(h("button", { type: "button", class: "btn", on: { click: () => reply("reply") } }, "Reply"),
       h("button", { type: "button", class: "btn", on: { click: () => reply("reply_all") } }, "Reply all"),
       h("button", { type: "button", class: "btn", on: { click: () => reply("forward") } }, "Forward"));

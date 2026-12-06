@@ -13,6 +13,7 @@ looks whether the card was really handed in. Until a first version passes its ch
 import base64
 import datetime as dt
 import email.utils
+import hashlib
 import json
 import os
 import re
@@ -21,6 +22,8 @@ import uuid
 
 from assistant import dbx
 from assistant.index import line
+
+NOTE = "#note:"             # a note to yourself is a card of its own: its thread is the conversation, this, and the text's id
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cards (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL, channel TEXT, thread TEXT, note_key TEXT,
@@ -42,6 +45,8 @@ CREATE TABLE IF NOT EXISTS cards_state (name TEXT PRIMARY KEY, value TEXT NOT NU
 TAGS = {"need": "Needs your OK", "q": "Question", "fyi": "For you to know"}
 NOTE_TAGS = {"question": ("q", "Question"), "junk": ("q", "Question"), "problem": ("need", "Problem"), "summary": ("fyi", "Summary"), "change": ("need", "Change"),
              "allow": ("need", "Needs your OK"), "app_send": ("need", "Needs your OK")}
+CARD_FORMAT = 1                      # raise by one when a change in this program changes how a card is written or shown
+CARD_BRIEFS = ("card.md", "card_check.md", "card_edit.md", "writing.md")    # the briefs that write a card; a change in any of them rebuilds the cards
 STD = {"got": ("Got it", "Closes this card. Nothing is sent."),
        "hide": ("Hide these", "No more cards for mail like this. It still arrives in your mailbox."),
        "spam": ("Mark as spam", "Hides mail like this from the assistant."),
@@ -514,8 +519,9 @@ class Cards:
         mids = {m["message_id"] for m in rows}
         inv = self._invite(rows)
         turn, done = None, False
+        alone = self._note_to_self(first)
         with self._db.write() as con:
-            r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND channel=? AND thread=?", (first["channel"], first["thread"])).fetchone() or \
+            r = (None if alone else con.execute("SELECT id FROM cards WHERE status<>'closed' AND channel=? AND thread=?", (first["channel"], first["thread"])).fetchone()) or \
                 (con.execute("SELECT id FROM cards WHERE status<>'closed' AND json_extract(data,'$.invite.uid')=?", (inv["uid"],)).fetchone() if inv and inv.get("uid") else None) or \
                 con.execute("SELECT c.id FROM cards c JOIN cards_msgs m ON m.card=c.id WHERE c.status<>'closed' AND m.message_id=? AND m.channel=?",
                             (first["message_id"], first["channel"])).fetchone()
@@ -528,7 +534,7 @@ class Cards:
             else:
                 made = True
                 last = con.execute("SELECT id FROM cards WHERE channel=? AND thread=? ORDER BY id DESC LIMIT 1", (first["channel"], first["thread"])).fetchone()
-                old = str(old_card) if old_card is not None else str(last["id"]) if last else None
+                old = str(old_card) if old_card is not None else str(last["id"]) if last and not alone else None
                 who = first["from_key"] if first["direction"] == "in" else "You to " + ", ".join(_name(t) for t in first["to_keys"][:3])
                 own = bool(why or wait)
                 until = _when((wait or {}).get("until")) if wait else None
@@ -536,7 +542,7 @@ class Cards:
                         "title": first["subject"] or _s(first["body"], 80), "covers": [first["id"]] if yours else [], "shown": 0, "fails": 0, "own_sent": own,
                         "why": why, "old_card": old, "whose": (wait or {}).get("whose"), "questions": [], "due": False}
                 card = con.execute("INSERT INTO cards(status, channel, thread, listed, until, made, find, data) VALUES(?,?,?,?,?,?,?,?)", (
-                    "waiting" if wait else "open", first["channel"], dbx.safe(first["thread"]), int(yours),
+                    "waiting" if wait else "open", first["channel"], dbx.safe(first["thread"] + NOTE + first["message_id"] if alone else first["thread"]), int(yours),
                     ((wait or {}).get("until") if until else _working_days(2)) if wait else None, _iso(), "", dbx.safe(json.dumps(data)))).lastrowid
                 for m in rows:
                     self._keep_msg(con, card, m)
@@ -555,6 +561,15 @@ class Cards:
         if turn:
             self._send(turn)
         return {"card": str(card), "made": made}
+
+    def _note_to_self(self, m):
+        """A text in your notes to yourself (a conversation named with your own first and last name, holding only texts you sent): each gets its
+        own card, never another one's."""
+        me = " ".join(str(line(self.desk, "settings.get", lambda: self.desk.settings.get(k)) or "").strip() for k in ("first_name", "last_name")).strip()  # noqa: B023 - called at once
+        if m["channel"] != "text" or m["direction"] != "out" or not me or " ".join(str(m["subject"] or "").split()).lower() != " ".join(me.split()).lower():
+            return False
+        conv = line(self.desk, "store.get", lambda: self.desk.store.get(channel="text", thread=m["thread"])) or []
+        return bool(conv) and all(x["direction"] == "out" for x in conv)
 
     # ------------------------------------------------------------------------------------------------------ invites
     def _invite(self, rows):
@@ -1724,21 +1739,48 @@ class Cards:
         """Decision 101: right after an update, every open and waiting card is written again by its own helper from what it was built out of, with
         nothing searched; only its wording and buttons change, and what you already did on it stays. Once per version, all at once through the runner
         (up to five at a time, as new cards are), in the background; a card whose new version fails keeps the one it had. Closed cards are left.
-        Takes: version (the program's version as installed).  Gives: {"rebuilding": [card ids]}, empty when this version had its rebuild."""
-        version = str(version or "")
+        Only when something that writes cards changed since the last rebuild (the card briefs or CARD_FORMAT), never for a version alone.
+        Takes: version (the program's version as installed).  Gives: {"rebuilding": [card ids]}, empty when nothing that writes cards changed."""
+        version, mark = str(version or ""), self._card_mark()
         with self._db.write() as con:
             r = con.execute("SELECT value FROM cards_state WHERE name='rebuilt_for'").fetchone()
-            if not version or (r is not None and r["value"] == version):
+            if r is not None and re.fullmatch(r"\d+(\.\d+)*", r["value"]):      # kept by a version before this rule: its cards are as written now
+                con.execute("INSERT OR REPLACE INTO cards_state(name, value) VALUES('rebuilt_for',?)", (mark,))
                 return {"rebuilding": []}
-            ids = [str(x["id"]) for x in con.execute("SELECT id FROM cards WHERE status IN ('open','waiting') ORDER BY id").fetchall()
+            if not version or (r is not None and r["value"] == mark):
+                return {"rebuilding": []}
+            ids = [str(x["id"]) for x in con.execute("SELECT id FROM cards WHERE status IN ('open','waiting') AND COALESCE(note_key,'')<>'rebuild-count' ORDER BY id").fetchall()
                    if self._shows(self._get(con, x["id"])) and not self._get(con, x["id"]).get("as_is")]
-            con.executemany("INSERT OR REPLACE INTO cards_state(name, value) VALUES(?,?)", [("rebuilt_for", version), ("rebuild_left", json.dumps(ids))])
+            con.executemany("INSERT OR REPLACE INTO cards_state(name, value) VALUES(?,?)", [("rebuilt_for", mark), ("rebuild_left", json.dumps(ids))])
             count = self._count_card(con, ids) if ids else None
         self.desk.log.info("version %s: %d cards to write again", version, len(ids))
         if count:
             self._show(count, "list")
         self._rebuild_next()
         return {"rebuilding": ids}
+
+    @staticmethod
+    def _card_mark():
+        """What writes cards, as one mark: CARD_FORMAT, the card briefs' contents, and the card words kept in code (the standard buttons, the run
+        messages, how a card's pieces are put together and checked). A brief that cannot be read counts as changed."""
+        import inspect
+        from assistant import runner
+        h = hashlib.sha256(str(CARD_FORMAT).encode())
+        def code(f):
+            try:
+                return inspect.getsource(f)
+            except (OSError, TypeError):
+                return f.__name__ + "|missing"
+        for part in (repr(STD), repr(PART), repr(runner.KINDS), code(Cards._pieces), code(Cards._to_check), code(runner.Runner._brief),
+                     code(runner.Runner._message)):
+            h.update(part.replace("\r\n", "\n").encode())
+        for name in CARD_BRIEFS:
+            try:
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "briefs", name), "rb") as f:
+                    h.update(name.encode() + b"|" + f.read().replace(b"\r\n", b"\n"))
+            except OSError:
+                h.update(name.encode() + b"|missing")
+        return "cards-" + h.hexdigest()[:16]
 
     def _count_card(self, con, ids):
         """Decision 103: the one top card that counts down the cards written again after an update, in the program's own words; it is never shown
@@ -2006,7 +2048,7 @@ class Cards:
             return {"ok": False, "why": "this card is closed" if c else "no such card"}
         if source == "text":
             got = None
-            for m in reversed(self.desk.store.get(channel="text", thread=c["thread"]) or []) if c["thread"] else []:
+            for m in reversed(self.desk.store.get(channel="text", thread=c["thread"].split(NOTE)[0]) or []) if c["thread"] else []:
                 a = next((a for a in m["attachments"] if str(file) in (str(a["id"]), str(a["name"]))), None)
                 if a:
                     got = self.desk.texts.file(text=m["id"], file=a["id"])

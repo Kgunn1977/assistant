@@ -108,6 +108,23 @@ const D = {
     D.note("");
     D.el.note.append(r.made === false ? "It is on a card already. " : "A card is being written. ", D.button("Show the card", () => D.openCard(r.card), "sm"));
   },
+  // a Card button: reads Building from the press until the assistant answers, even when the list is drawn again; other Card buttons can be pressed meanwhile
+  building: new Set(),
+  cardButton(key, title, args, cls) {
+    const b = h("button", { type: "button", class: "btn" + (cls ? " " + cls : ""), title, "data-card-key": key }, "Card");
+    const look = (on) => { b.disabled = on; b.textContent = on ? "Building" : "Card"; };
+    look(D.building.has(key));
+    b.addEventListener("click", async () => {
+      if (D.building.has(key)) return;
+      D.building.add(key);
+      look(true);
+      const r = await desk.press("open_card", args());
+      D.building.delete(key);
+      for (const x of document.querySelectorAll("button[data-card-key]")) if (x.dataset.cardKey === key) { x.disabled = false; x.textContent = "Card"; }
+      D.cardMade(r);
+    });
+    return b;
+  },
   openCard(id) { D.go("cards"); return D.cards && D.cards.open(id); },
   // why no draft was made, in el; with sending off, the button that turns it on is right there
   noDraft(el, r) {
