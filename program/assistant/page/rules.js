@@ -1,13 +1,15 @@
-// The Rule book, a section of Settings: rules waiting for a yes or no, the rules in use with raise, lower, edit and delete, and the retired and refused ones.
+// The Rule book, a section of Settings: rules waiting for a yes or no; every rule in use or switched off, folded to its name, with its switch, name, raise,
+// lower, edit and delete; and the refused ones. A deleted rule is gone outright (decision 159).
 "use strict";
 (function () {
   const LEVELS = { 1: "Level 1, suggests", 2: "Level 2, acts and tells", 3: "Level 3, acts quietly" };
   const WORDS = [["when", "When"], ["do", "Do this"], ["because", "Because"], ["unless", "Unless"]];
-  const R = { box: null, said: new Map() };          // said: the last answer to a press on each rule, shown again after the redraw
+  const R = { box: null, said: new Map(), open: new Set() };          // said: the last answer to a press on each rule, shown again after the redraw; open: rules unfolded
   const ACTS = /^(mark_read|mark_unread|flag|unflag|move|trash|send|hide)$/;           // what a rule can do by itself (rules.py MAY_ACT); the rest only suggests
 
   const channel = (c) => (!c || c === "email" ? "Email" : c === "text" ? "Texts" : String(c).replace("addition:", ""));
   const groupOf = (r) => { const c = r.categories || {}, s = (c.subjects || [])[0]; return (s && (s.name || s)) || (c.senders || [])[0] || (c.domains || [])[0] || "Everything else"; };
+  const titleOf = (r) => { const t = String(r.name || "").trim() || sentence(r); return t.length > 90 ? t.slice(0, 87).replace(/\s+\S*$/, "") + "..." : t; };
   const sentence = (r) => "When " + String(r.when || "").replace(/^when\s+/i, "").replace(/[.\s]+$/, "") + ", " + String(r.do || "").replace(/^./, (x) => x.toLowerCase()).replace(/[.\s]+$/, "") + ".";
   // what the desk answered, in plain words; only its own word for it counts as done
   function said(r, done) {
@@ -32,7 +34,7 @@
   // A button made by the program says which call it is: {face, does: {call, args}}. Only these calls, each through its own press.
   const DOES = { "rules.confirm": "rule_confirm", "rules.set_level": "rule_level", "rules.check": "rule_check", "rules.edit": "rule_edit", "rules.wrong": "rule_wrong", "main.reserved": "reserved_allow",
     "changes.apply": "change_approve", "changes.undo": "change_undo", "setup.style": "style", "setup.retest": "retest", "setup.restore": "restore", "sort.new_mail": "junk_all" };
-  const STATES = { in_use: "The rule is in use.", proposed: "The rule still waits.", refused: "Refused. I do not use it.", retired: "Retired." };
+  const STATES = { in_use: "The rule is in use.", off: "Switched off.", proposed: "The rule still waits.", refused: "Refused. I do not use it.", deleted: "Deleted." };
   // gives [done or not, the words for it]
   D.did = function (r) {
     if (!r || D.bad(r) || ["saved", "done", "allowed", "made", "undone", "started", "deleted", "restored", "updating"].some((k) => r[k] === false)) return [false, "Not done: " + D.why(r)];
@@ -85,17 +87,41 @@
       if (level > 1) press("Lower to " + (level - 1), "rule_level", { rule: r.rule, level: level - 1 }, "Lowered.", level === 2 ? "I only suggest it from then on." : "I do it and tell you each morning.");
       buttons.push(D.button("Edit", (e) => { e.target.disabled = true; place.append(wordForm(r, (text) => desk.press("rule_edit", { rule: r.rule, change: { text } }))); }));
     }
-    if (r.state === "retired") press("Put it back", "rule_edit", { rule: r.rule, change: { put_back: true } }, "It is back.");
     const del = D.button("Delete", () => { del.replaceWith(press("Yes, delete it", "rule_edit", { rule: r.rule, change: { delete: true } }, "Deleted.")); });
     buttons.push(del);
-    const p = r.permission;
-    return h("div", { class: "glass col" }, h("div", { class: "row" }, h("span", { class: "tag plain" }, r.state === "in_use" ? LEVELS[level] : r.state === "retired" ? "Retired, not used" : "Refused, not used"), h("span", { class: "tag" }, channel(r.channel || (r.categories || {}).channel))),
+    const p = r.permission, live = r.state === "in_use" || r.state === "off";
+    // its switch, in the folded line: off keeps the rule but never uses it
+    const sw = live ? h("input", { type: "checkbox", "aria-label": titleOf(r) + " on" }) : null;
+    if (sw) {
+      sw.checked = r.state === "in_use";
+      sw.onchange = async () => {
+        const want = sw.checked; sw.disabled = true;
+        const x = await desk.press("rule_edit", { rule: r.rule, change: { on: want } });
+        sw.disabled = false;
+        if (x && x.state === (want ? "in_use" : "off")) { R.said.set(r.rule, want ? "On." : "Off: kept, but not used."); load(); }
+        else { sw.checked = !want; note.textContent = "Not switched: " + D.why(x); }
+      };
+    }
+    // its own name, his words
+    const nm = h("input", { type: "text", class: "grow", maxlength: 80, "aria-label": "Rule name", placeholder: "A short name for this rule" });
+    nm.value = r.name || "";
+    const nb = D.button("Save name", async () => {
+      nb.disabled = true; const x = await desk.press("rule_edit", { rule: r.rule, change: { name: nm.value.trim() } });
+      note.textContent = x && "named" in x ? "Name saved." : "Not saved: " + D.why(x); R.said.set(r.rule, note.textContent); nb.disabled = false; if (x && "named" in x) load();
+    }, "sm");
+    const body = h("div", { class: "col" }, h("div", { class: "row" }, h("span", { class: "tag plain" }, r.state === "in_use" ? LEVELS[level] : r.state === "off" ? "Switched off, not used" : "Refused, not used"), h("span", { class: "tag" }, channel(r.channel || (r.categories || {}).channel))),
+      live ? h("div", { class: "row" }, h("label", { class: "small" }, "Name"), nm, nb) : null,
       h("h3", {}, sentence(r)), h("p", { class: "small" }, [r.because && "Because " + String(r.because).replace(/^because\s+/i, "").replace(/[.\s]+$/, "") + ".", r.unless && "Unless " + String(r.unless).replace(/^unless\s+/i, "").replace(/[.\s]+$/, "") + ".", "Up " + (r.up || 0) + ", down " + (r.down || 0) + "."].filter(Boolean).join(" ")),
       p ? h("p", { class: "small" }, h("b", {}, p.kind === "trash" ? "May trash." : "May send: "), p.kind === "trash" ? "" : (p.to || []).join(", ") + (p.words ? ". Its words: " + p.words : "")) : null,
       r.state === "in_use" && r.question ? h("div", { class: "sunk col" }, h("div", { class: "pre" }, r.question.text || r.question.title || ""), D.programButtons(r.question.buttons || [], r))
         : r.change ? h("p", { class: "small" }, r.check && r.check.state === "failed" ? "The check of your new words failed. Its card has Try again." : "Your new words are being checked.") : null,
       r.ask_drop ? h("div", { class: "row" }, "It has more downs than ups. Drop it?", D.programButtons([{ face: "Drop it", does: { call: "rules.edit", args: { rule: r.rule, change: { delete: true } } } }, { face: "Keep it", does: { call: "rules.edit", args: { rule: r.rule, change: { keep: true } } } }], r)) : null,
       h("div", { class: "row" }, buttons), place, note);
+    const fold = h("details", { class: "fold glass" }, h("summary", { class: "row" }, h("b", { class: "grow" }, titleOf(r)), r.state === "off" ? h("span", { class: "tag plain" }, "Off") : null,
+      sw ? h("label", { class: "tick" }, sw, "On") : null), body);
+    fold.open = R.open.has(String(r.rule));
+    fold.addEventListener("toggle", () => { if (fold.open) R.open.add(String(r.rule)); else R.open.delete(String(r.rule)); });
+    return fold;
   }
   // a rule that sends or trashes needs its own permission, with the exact words it will send shown in full
   function permission(r, level, place) {
@@ -111,10 +137,10 @@
   async function load() {
     const box = R.box, r = await desk.data("rules", { book: true });
     if (box !== R.box || !box.isConnected) return;
-    if (box.contains(document.activeElement) && document.activeElement.matches("textarea")) return;          // he is typing
+    if (box.contains(document.activeElement) && document.activeElement.matches("textarea, input[type=text]")) return;          // he is typing
     if (D.bad(r) || !Array.isArray(r.rules)) { box.replaceChildren(D.empty("The rules could not be read. " + D.why(r))); return; }
     const of = (...s) => r.rules.filter((x) => s.includes(x.state)), groups = new Map();
-    of("in_use").forEach((x) => { const g = String(groupOf(x)); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(x); });
+    of("in_use", "off").forEach((x) => { const g = String(groupOf(x)); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(x); });
     const more = (title, list) => (list.length ? h("details", {}, h("summary", {}, title + " (" + list.length + ")"), h("div", { class: "col" }, list.map(ruleView))) : null);
     box.replaceChildren(...[
       ...of("proposed").map((x) => D.ruleAsk(x)),
@@ -123,13 +149,13 @@
         h("div", { class: "sunk" }, h("b", {}, LEVELS[2]), h("p", {}, "I do it and tell you each morning.")), h("div", { class: "sunk" }, h("b", {}, LEVELS[3]), h("p", {}, "I do it. The morning summary lists it."))),
         h("p", {}, "Only you can raise a level. If you say an action was wrong, that rule goes back to level 1.")),
       ...[...groups].map(([g, list]) => h("section", { class: "col" }, h("h2", {}, g), list.map(ruleView))),
-      more("Retired", of("retired")), more("Refused", of("refused", "dropped"))].filter(Boolean));
+      more("Refused", of("refused", "dropped"))].filter(Boolean));
   }
 
   // decision 106: the Rule book is drawn inside its Settings section; its old address (#rules) and every way to it open that section
   D.ruleBook = {
     show(el) { R.box = h("div", { class: "col", style: "gap:16px" }, D.empty("Reading the rules.")); el.replaceChildren(R.box, ...(D.additions && D.additions.lines ? [D.additions.lines()] : [])); load(); },
-    changed(all) { if (R.box && R.box.isConnected && all.some((c) => c.rules || c.card != null || c.again) && !R.box.querySelector("textarea")) load(); },
+    changed(all) { if (R.box && R.box.isConnected && all.some((c) => c.rules || c.card != null || c.again) && !R.box.querySelector("textarea") && !(R.box.contains(document.activeElement) && document.activeElement.matches("input[type=text]"))) load(); },
   };
   D.sections.rules = { show() { D.sections.settings.open("Rule book"); } };
 })();

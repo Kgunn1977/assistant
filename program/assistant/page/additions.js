@@ -106,7 +106,8 @@
     };
     if (lines) {
       const mine = r.list.filter((a) => a.kind === "brief");
-      el.replaceChildren(h("h3", {}, "Your added instructions"), ...(mine.length ? mine.map(one) : [h("p", { class: "small" }, "None. How things should be done is kept as rules now.")]));
+      el.hidden = !mine.length;                                // shown apart from the rules, and only while there are any (decision 159)
+      el.replaceChildren(h("h2", {}, "Your added instructions"), h("p", { class: "small" }, "Older instructions added to the assistant before rules could do this. They are not rules: each is on until you undo it."), ...mine.map(one));
       return;
     }
     const ready = r.list.filter((a) => a.official), own = r.list.filter((a) => !a.official && a.kind !== "brief");
@@ -128,7 +129,7 @@
       D.listeners.push((c) => { if (!c.card && !c.again) return; clearTimeout(A.timer); A.timer = setTimeout(load, 1500); });      // a change card was made or undone
     },
     async show(el) { A.list = el; draw(el, await desk.data("additions", {})); },
-    lines() { const el = h("div", { class: "col" }, D.empty("Reading your added instructions.")); A.lines = el; desk.data("additions", {}).then((r) => draw(el, r, true)); return el; },      // for the Rule book
+    lines() { const el = h("section", { class: "glass col" }, D.empty("Reading your added instructions.")); A.lines = el; desk.data("additions", {}).then((r) => draw(el, r, true)); return el; },      // for the Rule book
     paint() {                                              // the look changed: every add-on page open now follows at once
       if (!A.frames.size) return;
       const css = look();

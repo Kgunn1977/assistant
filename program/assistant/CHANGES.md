@@ -2,6 +2,11 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.23
+- Every rule now starts folded to its name, with an On switch, so a long list stays short. Switch a rule off to stop it without losing it.
+- Each rule has a name you can change.
+- Deleting a rule removes it completely. Rules are no longer kept as retired; any retired ones are deleted by this update.
+
 ## 0.1.22
 - The chat now finds the apps you have connected to Claude, such as Ramp and Slack, the first time you ask, instead of saying it sees none.
 

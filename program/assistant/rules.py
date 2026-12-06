@@ -1,7 +1,8 @@
 """Rules (map part "rules"): one list, up and down counts, a level on each (1 suggests, 2 acts and tells, 3 acts quietly).
 
 A rule: {rule (number), channel ("email", "text", "addition:<name>"), when, do, because, unless, categories {senders, domains, subjects [{name, words}]},
-does {type, folder; for a send also what, to, subject, words} or None, state (proposed, in_use, retired, refused), level, permission, up, down, events,
+does {type, folder; for a send also what, to, subject, words} or None, name (his own short name for it, "" until given), state (proposed, in_use, off
+(switched off by him: kept, never used), refused), level, permission, up, down, events,
 yes_row, good, offered, offer_card, uses, check, change, question, asked_on, drop_kept, rev}.
 does.type: mark_read, mark_unread, flag, unflag, move, trash, send, event_add, contact_add, unsubscribe, hide, spam, remind, wait, draft, close.
 permission: {"kind": "trash"} or {"kind": "send", "what" (email, reply, reply_all, forward, text, event), "to" [addresses, or a text's conversation],
@@ -29,6 +30,8 @@ SCHEMA = ("CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMEN
           "CREATE TABLE IF NOT EXISTS rules_once (name TEXT PRIMARY KEY)")                    # the one-time fixes done on this data
 PRESS_FIX = "card presses in use (decision 105)"
 SEND_FIX = "bare sends filled, repeats counted once (decision 108)"
+RETIRED_GONE = "retired rules deleted (decision 159)"
+HIDE_PRESS = ("you pressed Hide these, Email address", "you pressed Hide these, Subject")      # cards.py's words on a rule whose press made a hide entry
 YES_IN_A_ROW, GOOD_ONES = 5, 10
 MAY_ACT = {"mark_read", "mark_unread", "flag", "unflag", "move", "trash", "send", "hide"}       # what a rule can do by itself here; the rest it suggests
 NEEDS = {"send", "trash"}                                                                # these need their own permission as well
@@ -65,8 +68,8 @@ def _edit_words(a):
     if a.get("done") is not None:
         return "checked"
     change = a.get("change") if isinstance(a.get("change"), dict) else {}
-    return next((w for k, w in (("delete", "deleted"), ("put_back", "put back"), ("keep", "kept"), ("drop_check", "check dropped"))
-                 if change.get(k)), "edited")
+    return next((w for k, w in (("delete", "deleted"), ("on", "switched"), ("name", "named"), ("keep", "kept"), ("drop_check", "check dropped"))
+                 if change.get(k) or (k in ("on", "name") and k in change and not change.get("text"))), "edited")
 
 
 def _recorded(what):
@@ -143,7 +146,9 @@ def _does(v):
 def _text(t):
     """The four words and what it does, from what was given; only what was given."""
     t = {"do": t} if isinstance(t, str) else t if isinstance(t, dict) else {}
-    out = {k: str(t[k] or "").strip() for k in ("when", "do", "because", "unless") if k in t}
+    out = {k: str(t[k] or "").strip() for k in ("when", "do", "because", "unless", "name") if k in t}
+    if "name" in out:
+        out["name"] = out["name"][:80]
     if "does" in t:
         out["does"] = _does(t["does"])
     return out
@@ -209,6 +214,20 @@ class Rules:
         self._lock = threading.RLock()            # never held while another part is called
         self._unasked = self._press_rules_in_use()
         self._fill_bare_sends()
+        self._retired_gone()
+
+    def _retired_gone(self):
+        """Once, on the first start of this version: every retired rule is deleted outright; a rule is in use, off, waiting or refused, never kept
+        retired (decision 159)."""
+        with self._lock, self._db.write() as con:
+            if con.execute("SELECT 1 FROM rules_once WHERE name=?", (RETIRED_GONE,)).fetchone():
+                return
+            con.execute("INSERT INTO rules_once(name) VALUES(?)", (RETIRED_GONE,))
+            gone = [x["id"] for x in con.execute("SELECT * FROM rules").fetchall() if json.loads(x["doc"]).get("state") == "retired"]
+            for n in gone:
+                con.execute("DELETE FROM rules WHERE id=?", (n,))
+        for n in gone:
+            self.desk.log.info("rule %s: retired, deleted outright (decision 159)", n)
 
     def _fill_bare_sends(self):
         """Once, on the first start of this version: a send rule saved with only its type is filled from its own words, when they hold the exact
@@ -286,6 +305,31 @@ class Rules:
                 with self._db.write() as con:
                     con.execute("UPDATE rules SET doc=? WHERE id=?", (dbx.safe(json.dumps(r)), r["rule"]))
 
+    def _hide_entry(self, r, on):
+        """A hide rule's own hide entry (the one its Hide these press made: its sender, and its subject words if any) is put back when the rule is
+        switched on, and taken off when it is switched off or deleted, unless another hide rule in use is for the same entry (decision 159)."""
+        own = lambda x: (x.get("does") or {}).get("type") == "hide" and str(x.get("because") or "") in HIDE_PRESS     # a This kind rule has no entry
+        if not r or not own(r) or getattr(self.desk, "sort", None) is None:
+            return
+        c = r.get("categories") or {}
+        sender = (c.get("senders") or [None])[0]
+        words = ((c.get("subjects") or [{}])[0].get("words") or [None])[0]
+        if not sender:
+            return
+        same = lambda x: (x.get("categories") or {}).get("senders", [None])[:1] == [sender] and \
+            (((x.get("categories") or {}).get("subjects") or [{}])[0].get("words") or [None])[0] == words
+        if on:
+            line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(sender=sender, by="subject" if words else "address", words=words, why="hide",
+                                                                             by_press=True))
+            return
+        if any(x["rule"] != r["rule"] and x["state"] == "in_use" and own(x) and same(x) for x in self._all()):
+            return
+        from assistant.sort import sender_key
+        got = line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(list=True)) or {}
+        for e in got.get("entries") or []:
+            if e.get("sender") == sender_key(sender) and (e.get("words") or None) == (words or None):
+                line(self.desk, "sort.add_hide", lambda n=e["entry"]: self.desk.sort.add_hide(remove=n))
+
     def _delete(self, rule):
         with self._lock, self._db.write() as con:
             con.execute("DELETE FROM rules WHERE id=?", (_id(rule),))
@@ -306,7 +350,7 @@ class Rules:
             p = {**p, "draft": {"kind": p["what"], "to": [] if talk else to, "conversation": talk, "subject": p.get("subject") or None,
                                 "body": p.get("words"), "event": p.get("event")}}
             p["draft"] = {k: v for k, v in p["draft"].items() if v is not None}
-        return {**{k: r[k] for k in ("rule", "channel", "when", "do", "because", "unless", "does", "categories", "level", "up", "down", "state")},
+        return {**{k: r[k] for k in ("rule", "channel", "when", "do", "because", "unless", "does", "categories", "level", "up", "down", "state")}, "name": r.get("name") or "",
                 "permission": p, "strength": r["up"] - r["down"]}
 
     # -------------------------------------------------------------------------------------------------------- find
@@ -348,7 +392,7 @@ class Rules:
         if done is not None:
             return self._checked(rule, done)
         c, channel = _categories(categories)
-        r = {"when": "", "do": "", "because": "", "unless": "", "does": None, **_text(text), "categories": c, "channel": channel}
+        r = {"when": "", "do": "", "because": "", "unless": "", "does": None, "name": "", **_text(text), "categories": c, "channel": channel}
         why = _bad(r)
         if why:
             return {"received": False, "why": why}
@@ -635,7 +679,7 @@ class Rules:
     @_recorded(lambda a, out: f"confirmed: {a.get('answer')}")
     def confirm(self, rule=None, answer=None, text=None, categories=None, card=None):
         """Your answer on a proposed rule or a clash.  Takes: rule, answer (yes, no; on a clash keep_new, keep_old; change, with text and categories as in
-        rules.propose, only what changes), card (the one the button is on).  Gives: {"state": in_use, proposed, refused or retired, "rule"}, for change
+        rules.propose, only what changes), card (the one the button is on).  Gives: {"state": in_use, off, proposed, refused or deleted, "rule"}, for change
         also {"queued": job}; or {"ok": False, "why"}. Pressed again it answers the state as it is."""
         rule, now = _id(rule), self._one(rule)
         if now is None:
@@ -665,20 +709,30 @@ class Rules:
             if answer in ("yes", "keep_new"):
                 if edit:
                     self._take_change(r)
-                r["state"] = "in_use"
+                r["state"] = "off" if r["state"] == "off" else "in_use"
             elif edit:
                 r["change"] = None
                 if r["state"] == "proposed":
                     r["state"] = "refused"
             else:
-                r["state"] = "retired" if r["state"] == "in_use" else "refused"      # a press's rule already in use, on a clash (decision 105)
-            state = r["state"]
+                r["state"] = "deleted" if r["state"] in ("in_use", "off") else "refused"      # a press's rule already in use, on a clash (decision 105):
+            state = r["state"]                                                               # deleted outright, never kept retired (decision 159)
+        if state == "deleted":
+            self._delete(rule)
+            self._hide_entry(now, on=False)
+            line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(retag=True))
         if answer == "keep_new":
             for n in q["with"]:
                 with self._change(n) as o:
-                    if o and o["state"] in ("in_use", "proposed"):
+                    if o and o["state"] in ("in_use", "off", "proposed"):
                         ended.append(dict(o))
-                        o.update(state="retired" if o["state"] == "in_use" else "refused", question=None, asked_on=[], change=None, check=None, rev=o["rev"] + 1)
+                        o.update(state="deleted" if o["state"] in ("in_use", "off") else "refused", question=None, asked_on=[], change=None, check=None, rev=o["rev"] + 1)
+            for o in ended:
+                if o["state"] in ("in_use", "off"):
+                    self._delete(o["rule"])
+                    self._hide_entry(o, on=False)
+            if any(o["state"] in ("in_use", "off") for o in ended) and state != "in_use":
+                line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(retag=True))
         if raise_it:                                             # This kind, by his own press: in use at level 2 (D57)
             self.set_level(rule=rule, level=2)
         if state == "in_use":
@@ -864,8 +918,9 @@ class Rules:
     @_recorded(lambda a, out: _edit_words(a))
     def edit(self, rule=None, change=None, done=None):
         """Your edits and deletions from the Rule book, and your wording for change it.  Takes: rule, change: {"text", "categories"} (as in rules.propose;
-        only what changes), {"delete": True}, {"put_back": True} (a retired rule, its old words), {"keep": True} (a marked rule stays, not asked again), or
-        {"drop_check": True} (the card of its failed check was closed).  Gives: {"queued": job}, {"deleted": True}, {"kept": True}, {"dropped": True or
+        only what changes), {"delete": True} (gone from the system outright), {"name": words} (its name only, no check), {"on": True or False} (switched on
+        or off; an off rule is kept but never used), {"keep": True} (a marked rule stays, not asked again), or
+        {"drop_check": True} (the card of its failed check was closed).  Gives: {"queued": job}, {"deleted": True}, {"named": name}, {"state": in_use or off}, {"kept": True}, {"dropped": True or
         False}, or {"ok": False, "why"}.  Internal: done (the check's answer): {"saved": True} or rules.resolve's answer."""
         if done is not None:
             return self._edited(rule, done)
@@ -873,9 +928,32 @@ class Rules:
         if change.get("delete"):
             r = self._one(rule)
             self._delete(rule)
-            if r and r["state"] == "in_use":
+            if r and r["state"] in ("in_use", "off"):
+                self._hide_entry(r, on=False)
                 line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(retag=True))
             return {"deleted": True}
+        if "name" in change and not (change.get("text") or change.get("categories")):
+            with self._change(rule) as r:
+                if r is None:
+                    return dict(GONE)
+                r["name"], r["rev"] = _text({"name": change["name"]})["name"], r["rev"] + 1
+                if r["change"]:
+                    r["change"]["name"] = r["name"]
+                return {"named": r["name"]}
+        if "on" in change:
+            with self._change(rule) as r:
+                if r is None:
+                    return dict(GONE)
+                if r["state"] not in ("in_use", "off"):
+                    return {"ok": False, "why": "Only a rule in use can be switched on or off."}
+                was, r["state"], r["rev"] = r["state"], ("in_use" if change["on"] else "off"), r["rev"] + 1
+                state, now = r["state"], dict(r)
+            if state != was:
+                self._hide_entry(now, on=state == "in_use")              # its own hide entry goes off and comes back with it
+            line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(retag=True))
+            if state == "in_use":
+                self._on_open_cards(rule)
+            return {"state": state}
         with self._change(rule) as r:
             if r is None:
                 return dict(GONE)
@@ -891,12 +969,11 @@ class Rules:
                 gone = None
                 if r["state"] == "refused":
                     return {"ok": False, "why": "You refused this rule. Make a rule on a card asks for it again."}
-                if change.get("put_back") and r["state"] != "retired":
-                    return {"ok": False, "why": "Only a retired rule is put back."}
-                if not change.get("put_back") and not (change.get("text") or change.get("categories")):
+                if not (change.get("text") or change.get("categories")):
                     return {"ok": False, "why": "Say what it should be changed to."}
                 base = {**r, **(r["change"] or {})}
-                new = {**{k: base[k] for k in ("when", "do", "because", "unless", "does", "categories", "channel")}, **_text(change.get("text"))}
+                new = {**{k: base[k] for k in ("when", "do", "because", "unless", "does", "categories", "channel")}, "name": base.get("name") or "",
+                       **_text(change.get("text")), **({"name": _text({"name": change["name"]})["name"]} if "name" in change else {})}
                 if isinstance(change.get("categories"), dict):
                     c, channel = _categories({**new["categories"], **change["categories"]}, new["channel"])
                     new.update(categories=c, channel=channel)
@@ -916,7 +993,7 @@ class Rules:
     def _take_change(r):
         """The new wording comes into use: level 1, no permission to send or trash, its counts over (D57)."""
         r.update(r["change"])
-        r.update(change=None, level=1, permission=None, state="in_use")
+        r.update(change=None, level=1, permission=None, state="off" if r["state"] == "off" else "in_use")
         Rules._recount(r)
 
     def _edited(self, rule, done):
