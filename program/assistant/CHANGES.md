@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.25
+- While your connected apps are being checked, the chat says so plainly, without old errors or advice to restart.
+
 ## 0.1.24
 - The lookup of the apps connected to your Claude app, and every use of them, works again with the newest Claude.
 
