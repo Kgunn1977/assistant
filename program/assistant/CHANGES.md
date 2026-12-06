@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.19
+- No changes: this version proves a new version reaches you from GitHub by itself.
+
 ## 0.1.18
 - Every 15-minute check, Check now and Update ask GitHub for a newer version and fetch it, so the card saying a new version is ready comes by itself. Settings, Updates says when GitHub was last checked.
 
