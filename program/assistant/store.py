@@ -134,18 +134,20 @@ class Store:
             con.execute("CREATE INDEX IF NOT EXISTS messages_hand_on ON messages(id) WHERE hand_on=1")
         self._handing, self._handing_lock, self._left_at = set(), threading.Lock(), None
 
-    def save(self, messages):
+    def save(self, messages, update=False):
         """Stores messages once each, with their words stripped clean; new texts go on to the clock.
         Takes: messages, a list of {channel ("email" when not given, "text", "addition:<name>", "card"), mailbox,
         message_id (the Message-ID, or the text's or addition's own id), thread, folder, date (ms or iso; unreadable: now), direction
         ("in"/"out"), from_key, to_keys (list), subject, body (words, html allowed), in_reply_to, refs, list_unsubscribe,
         list_unsubscribe_post, state, card, hand_on (mail: True keeps it on the list of what is left to hand on, until marked
         "handed"), attachments [{name, mime, size, saved_path, data_b64}]}. A text already held takes the pictures and files
-        that came later. An empty list only asks what is left.
-        Gives: {"new": [ids stored now], "known": [ids already stored]}, and "held": {id: words} for what an addition's channel held already; for an empty list also "left": [messages saved with hand_on, state
+        that came later. update (True: an add-on's message that comes again different is updated; only what an add-on brings in). An
+        empty list only asks what is left.
+        Gives: {"new": [ids stored now], "known": [ids already stored]}, and "held": {id: words} for what an addition's channel held already,
+        "changed": [ids] for an addition's message whose words, thread, people or subject came again different and were updated; for an empty list also "left": [messages saved with hand_on, state
         still new, not yet handed on], oldest first."""
         now = dt.datetime.now().isoformat(sep=" ", timespec="seconds")
-        new, known, held, texts, reworded = [], [], {}, False, []
+        new, known, held, texts, reworded, changed = [], [], {}, False, [], []
         with self._db.write() as con:
             for m in messages:
                 key = (dbx.safe(m.get("channel") or "email"), dbx.safe(str(m.get("mailbox") or "").lower()),
@@ -153,11 +155,20 @@ class Store:
                 if not key[2]:
                     raise ValueError("a message needs its own id")
                 texts = texts or key[0] == "text"
-                old = con.execute("SELECT id, body FROM messages WHERE channel=? AND mailbox=? AND message_id=?", key).fetchone()
+                old = con.execute("SELECT id, body, thread, from_key, to_keys, subject FROM messages WHERE channel=? AND mailbox=? AND message_id=?",
+                                  key).fetchone()
                 if old:
                     known.append(old["id"])
                     if key[0].startswith("addition:"):
                         held[old["id"]] = old["body"]
+                        now_is = (_clean(dbx.safe(m.get("body"))), dbx.safe(m.get("thread") or key[2]), dbx.safe(m.get("from_key")),
+                                  json.dumps([dbx.safe(t) for t in m.get("to_keys") or []]), dbx.safe(m.get("subject")))
+                        as_text = tuple(None if v is None else str(v) for v in now_is)                # as the columns keep them
+                        was = tuple(None if v is None else str(v) for v in (old["body"], old["thread"], old["from_key"], old["to_keys"], old["subject"]))
+                        if update and as_text != was:                   # edited in its app, or
+                            con.execute("UPDATE messages SET body=?, thread=?, from_key=?, to_keys=?, subject=? WHERE id=?",   # read better (decision 168)
+                                        (*now_is, old["id"]))
+                            changed.append(old["id"])
                     if key[0] == "text" and m.get("attachments") and self._late_files(con, old, m, now):
                         reworded.append(old["id"])
                     continue
@@ -184,7 +195,7 @@ class Store:
                     self._add_file(con, cur.lastrowid, a, now)
                 new.append(cur.lastrowid)
         self._hand_texts(texts, reworded)
-        out = {"new": new, "known": known, **({"held": held} if held else {})}
+        out = {"new": new, "known": known, **({"held": held} if held else {}), **({"changed": changed} if changed else {})}
         if not messages:
             out["left"] = sorted(self._rows("hand_on=1 AND state='new' AND channel<>'text'", ()), key=lambda m: m["id"])
         return out

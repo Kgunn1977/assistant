@@ -411,11 +411,30 @@ class Changes:
         more = ""
         if c.get("connection"):                                 # what its connection can do, so the add-on can reach all of it (decision 163)
             more = "\n\nIts connection's tools (reads: looked up freely; acts: only after the owner's Allow):\n" + self._tool_list(c["connection"])
+            seen = self._samples(c["name"])
+            if seen:                                            # what its reads really gave, so what reads them fits it (decision 168)
+                more += ("\n\nWhat its connection really gave it lately, one answer each, each cut at 4,000 characters. Read these exactly as they "
+                         "are; never guess at other forms:\n" + "\n\n".join(f"--- answer {i} ---\n{w}" for i, w in enumerate(seen, 1)))
         if faults:
             more += "\n\nThe page was built and judged. Fix each of these in it, change nothing else, and end with MADE:\n" + str(faults)[:6000]
         return self.desk.runner.once(brief="builder", input=f"The approved plan:\n{json.dumps(kept, indent=1)}\n\nIn the owner's words: {c['words']}\n\nFolder: {folder}\n"
                                      + self._how(c["kind"], bool(c.get("connection"))) + more,
                                      asker={"call": "changes.apply", "args": {"change": c["change"]}}, yours=True, card=c["card"], folder=folder)
+
+    def _samples(self, name, most=6):
+        """Up to most of the add-on's kept answers that came back whole, unlike each other (by their start), newest first."""
+        with self._db.read() as con:
+            rows = con.execute("SELECT words FROM changes_answer WHERE addition=? AND state='answered' AND ok=1 ORDER BY id DESC LIMIT 60",
+                               (str(name),)).fetchall()
+        out, starts = [], set()
+        for r in rows:
+            w = str(r["words"] or "")
+            if w.strip() and w[:60] not in starts:
+                starts.add(w[:60])
+                out.append(w[:4000])
+            if len(out) >= most:
+                break
+        return out
 
     def _tool_list(self, connection):
         """One line for each tool of that connection, as the connector list keeps them."""

@@ -458,7 +458,12 @@ class Index:
             kind, sent = "added", m["sent"] or 0
         else:
             i, sent = row["id"], row["sent"]
-            if m["words"] and (row["state"] == 1 or m["channel"] != "mail"):     # the header (or a text's placeholder) came first; the words arrive later
+            if m["channel"].startswith("addition:"):            # an add-on's message comes again as it is now: all of it (decision 168)
+                c.execute("DELETE FROM fts WHERE rowid=?", (i,))
+                c.execute("INSERT INTO fts(rowid, sender, recips, subject, words) VALUES(?,?,?,?,?)",
+                          (i, m["sender"] or "", m["recips"] or "", m["subject"] or "", m["words"] or ""))
+                c.execute("UPDATE msgs SET state=0, sender=?, recips=?, subject=?, thread=? WHERE id=?", (m["sender"], m["recips"], m["subject"], m["thread"], i))
+            elif m["words"] and (row["state"] == 1 or m["channel"] != "mail"):     # the header (or a text's placeholder) came first; the words arrive later
                 c.execute("DELETE FROM fts WHERE rowid=?", (i,))
                 c.execute("INSERT INTO fts(rowid, sender, recips, subject, words) VALUES(?,?,?,?,?)",
                           (i, m["sender"] or "", m["recips"] or "", m["subject"] or "", m["words"]))

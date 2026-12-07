@@ -2,6 +2,10 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.31
+- A card made from a Slack or other app message opens that message straight from your saved messages.
+- A message edited in its app is updated in your saved messages and search.
+
 ## 0.1.30
 - An add-on that keeps an app's messages now reads them with exact lookups instead of open-ended questions, so it gets every message and uses far less of your AI allowance.
 

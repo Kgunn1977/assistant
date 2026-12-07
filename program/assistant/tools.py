@@ -472,6 +472,15 @@ class Tools:
                                                 date_from=request.get("date_from"), date_to=request.get("date_to"),
                                                 message_id=request.get("message_id"), folder=request.get("folder"), cap=50)
             if op == "read":
+                mb = str(request.get("mailbox") or "").lower()
+                if mb and request.get("message_id") and self._has("store"):                   # a message an add-on brought in is read from the store, as texts are (decision 168)
+                    kept = [m for m in self.desk.store.get(mailbox=mb, message_id=request.get("message_id"), channel="addition:" + mb) or []]
+                    if kept:
+                        m = kept[-1]
+                        return {"ok": True, "channel": m.get("channel"), "from": m.get("from_key"), "to": m.get("to_keys"), "subject": m.get("subject"),
+                                "date": m.get("date"), "direction": m.get("direction"), "thread": m.get("thread"), "message_id": m.get("message_id"),
+                                "attachments": [{"name": a.get("name"), "mime": a.get("mime"), "size": a.get("size")} for a in m.get("attachments") or []],
+                                "text": _lean(str(m.get("body") or ""))}
                 got = self.desk.mailsvc.read(mailbox=request.get("mailbox"), message_id=request.get("message_id"),
                                              date=request.get("date"))
                 # its words are enough for a run: the page's html is three times as long, and is paid for again at every step of the turn
@@ -638,9 +647,11 @@ class Tools:
             return {"ok": True, "known": True, "why": "the assistant sent this one"}
         if not self._has("store"):
             return {"ok": False, "not_built": "store"}
-        got = self.desk.store.save(messages=[m]) or {}
+        got = self.desk.store.save(messages=[m], update=True) or {}
+        if got.get("changed") and self._has("index"):            # edited in its app: searched as it is now (decision 168)
+            self.desk.index.add(messages=[m])
         if not got.get("new"):
-            return {"ok": True, "known": True}
+            return {"ok": True, "known": True, **({"changed": True} if got.get("changed") else {})}
         if self._has("index"):
             self.desk.index.add(messages=[m])
         added = {}
