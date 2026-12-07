@@ -1,10 +1,34 @@
 // Add-ons: Settings' Add-ons section (the official ones and your own, each with its switch; your own keep Undo; Add an add-on starts the talk in the
 // chat), your style sheet, loaded last, and each add-on's own page, reached from the section buttons. A page piece sits in its own frame with another
-// origin and can only ask: parent.postMessage({ask: "words"}, "*"). The words go to the main session and the answer shows in the chat. It never presses.
+// origin. It can ask: parent.postMessage({ask: "words"}, "*"); the words go to the main session and the answer shows in the chat. One with a Claude
+// connection also gets that connection's answers back in the page (decision 163): postMessage({use: "what to look up or do", ask: "its own id"}) starts
+// a connector run, answered in the frame as {queued: {ask}} and then {answer: {ask, state, ok, words, at}}; postMessage({last: "id"}) gives the answer
+// kept for that id at once (state null when there is none). Anything that acts waits for your Allow on a card first. It never presses.
 // The frame takes the page's look (its colors and letters) and follows it the moment the look changes: only this page can send it a look.
 "use strict";
 (function () {
-  const A = { was: "", r: null, frames: new Map(), timer: null, list: null, lines: null, want: null, faces: null };
+  const A = { was: "", r: null, frames: new Map(), conn: new Map(), timer: null, list: null, lines: null, want: null, faces: null };
+  const door = async (f, tool, args) => { try { return await (await fetch("/door", { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Pass": A.frames.get(f) }, body: JSON.stringify({ tool, args }) })).json(); } catch (x) { return null; } };
+  const tell = (f, data) => { if (f.isConnected && f.contentWindow) f.contentWindow.postMessage(data, "*"); };
+  // an ask's answer, looked for until it comes: every 2 s for 5 minutes, then every 15 s for an hour (an Allow may wait for him)
+  // one that waits for an Allow is told so (state allow), and followed on until the Allow's run answers
+  const following = new Set();
+  async function follow(f, ask) {
+    const key = A.frames.get(f) + " " + ask;
+    if (following.has(key)) return;
+    following.add(key);
+    const start = Date.now();
+    let told = "";
+    try {
+      while (f.isConnected && Date.now() - start < 3600e3) {
+        await new Promise((ok) => setTimeout(ok, Date.now() - start < 300e3 ? 2000 : 15000));
+        const r = await door(f, "apptools", { op: "answer", ask });
+        if (r && r.state === "answered") { tell(f, { answer: Object.assign({ ask }, r) }); return; }
+        if (r && r.state === "allow") { if (told !== r.at) { told = r.at; tell(f, { answer: Object.assign({ ask }, r) }); } continue; }
+        if (!r || r.state == null || r.refused) { tell(f, { answer: { ask, state: "failed", ok: false, words: "It could not be followed: " + D.why(r) } }); return; }
+      }
+    } finally { following.delete(key); }
+  }
   const ADDS = "addon:";
   // no outside address; only the looks' own font files, from the assistant itself
   const rules = () => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src " + location.origin + "/page/fonts/";
@@ -39,7 +63,7 @@
   function frame(p) {
     const f = h("iframe", { class: "addonframe", title: p.name, sandbox: "allow-scripts", referrerpolicy: "no-referrer" });
     f.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + rules() + '"><style id="addon-look">' + look() + "</style>" + BOOT + p.html;
-    A.frames.set(f, p.pass);
+    A.frames.set(f, p.pass); A.conn.set(f, p.connection || null);
     return f;
   }
   // an add-on's own page: its frame, or, for one with no page piece, what it does
@@ -76,8 +100,24 @@
     if (A.lines && A.lines.isConnected) draw(A.lines, r, true);
   }
   addEventListener("message", async (e) => {
-    const f = [...A.frames.keys()].find((x) => x.contentWindow === e.source), words = e.data && e.data.ask;
-    if (!f || typeof words !== "string" || !words.trim()) return;
+    const f = [...A.frames.keys()].find((x) => x.contentWindow === e.source), d = e.data || {};
+    if (!f) return;
+    if (typeof d.use === "string") {                                             // its connection, answered in the page
+      if (!d.use.trim() || !A.conn.get(f)) { tell(f, { answer: { ask: String(d.ask || ""), state: "failed", ok: false, words: "This add-on has no Claude connection to use." } }); return; }
+      const ask = String(d.ask || "").slice(0, 80) || String(Date.now());
+      const r = await door(f, "apptools", { op: "use", connector: A.conn.get(f), task: d.use.slice(0, 4000), ask });
+      if (r && r.queued != null) { tell(f, { queued: { ask: r.ask } }); follow(f, r.ask); }
+      else tell(f, { answer: { ask, state: "failed", ok: false, words: "It could not be asked: " + D.why(r) } });
+      return;
+    }
+    if (typeof d.last === "string" && A.conn.get(f)) {
+      const r = await door(f, "apptools", { op: "answer", ask: d.last.slice(0, 80) });
+      tell(f, { answer: Object.assign({ ask: d.last }, r || { state: null }) });
+      if (r && (r.state === "waiting" || r.state === "allow")) follow(f, d.last);
+      return;
+    }
+    const words = d.ask;
+    if (typeof words !== "string" || !words.trim()) return;
     let r;
     try { r = await (await fetch("/door", { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Pass": A.frames.get(f) }, body: JSON.stringify({ tool: "ask", args: { request: words.slice(0, 4000) } }) })).json(); } catch (x) { r = null; }
     D.note(r && r.asked ? "Your page piece asked. The answer comes in the chat." : "Your page piece could not ask: " + D.why(r), !(r && r.asked));

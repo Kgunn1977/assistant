@@ -31,7 +31,27 @@ PROGRAM_MODS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mods") 
 _OFFICIAL = re.compile(r"^AS-[A-Za-z0-9][A-Za-z0-9-]{0,39}$")
 
 
-RENAMED = "~renamed.json"                                                                # the update's note of your add-ons it moved aside
+RENAMED = "~renamed.json"
+ANSWERS_KEPT = 200                                       # an add-on's newest answers kept; older ones go
+CONNECTION_PASS = ["apptools.list", "apptools.use", "apptools.answer"]           # what any add-on with a connection gets by itself (decision 163)
+CODE_CONNECTION_PASS = CONNECTION_PASS + ["act.bring_in", "act.own_card"]       # and its program, to bring the connection's messages in as cards                                                                # the update's note of your add-ons it moved aside
+
+
+def _tail(words, most=3000):
+    """The end of the builder's words, cut at a line's start, never inside a word."""
+    words = str(words or "")
+    if len(words) <= most:
+        return words
+    end = words[-most:]
+    return (end.split("\n", 1)[-1] if "\n" in end else end.split(" ", 1)[-1]).strip()
+
+
+def _cut(words, most):
+    """The start of some words, cut at a space, never inside a word."""
+    words = str(words or "")
+    if len(words) <= most:
+        return words
+    return words[:most].rsplit(" ", 1)[0].rstrip() + " ..."
 
 
 def free_name(taken, name):
@@ -65,6 +85,9 @@ class Changes:
         self._db = dbx.open(desk.data_dir)
         self._db.ensure("CREATE TABLE IF NOT EXISTS changes_change(change INTEGER PRIMARY KEY, name TEXT, state TEXT, card TEXT, made TEXT, data TEXT)")
         self._db.ensure("CREATE TABLE IF NOT EXISTS changes_addition(name TEXT PRIMARY KEY, kind TEXT, data TEXT)")
+        # an add-on's own questions to its Claude connection, and their answers: they come back to that add-on, never to the chat (decision 163)
+        self._db.ensure("CREATE TABLE IF NOT EXISTS changes_answer(id INTEGER PRIMARY KEY AUTOINCREMENT, addition TEXT NOT NULL, ask TEXT NOT NULL, "
+                        "token TEXT NOT NULL, state TEXT NOT NULL, ok INTEGER, words TEXT, at TEXT NOT NULL)")
         self._move_once()
         self._moved_aside()
 
@@ -303,10 +326,13 @@ class Changes:
             if p["connection"] not in have:
                 return no(f"you have no Claude connection named {p['connection']}. Connect it to Claude first (in the Claude app, under its connectors), "
                           "then ask again" + (f". The ones you have: {', '.join(have)}" if have else ""))
-        if any(t.startswith("apptools") for t in tools):
+        if any(t.startswith("apptools") for t in tools) and not p["connection"]:
             return no("a Claude connection is given by connection, never in the pass")
+        tools = [t for t in tools if not t.startswith("apptools")]        # a connection's own tools are given with it, never asked for
         if tools and p["kind"] not in CODE:
             return no("only an addition with a program has a pass")
+        if p["connection"] and p["kind"] in CODE:               # its program can use its connection and bring what it finds in (decision 163)
+            tools = list(dict.fromkeys(tools + CODE_CONNECTION_PASS))
         if p["kind"] == "brief" and not p["replaces"]:          # how things are done is a rule; only add-ons change the program (decision 155)
             return no("added instruction lines are no longer made: what should be done a certain way is a rule; propose it as one")
         if p["kind"] == "brief" and p["brief"] not in BRIEFS:
@@ -348,13 +374,15 @@ class Changes:
         return {"change": n, "card": card}
 
     # -------------------------------------------------------------------------------------------------------- apply
-    def apply(self, change, done=None):
+    def apply(self, change, done=None, check=None):
         """After your Approve: a copy is saved first, then a builder run that may write only in that addition's folder makes the change.  Takes: change.
         Internal: done (the builder run's answer).  Gives: {"queued": job}; by done {"made": True} or {"made": False, "why"}; a second Approve: its state."""
         with self._lock:
             c = self._change(change)
             if c is None:
                 return {"made": False, "why": "there is no such change"}
+            if done is not None and check == "layout":
+                return self._layout_checked(c, done)
             if done is not None:
                 return self._built(c, done)
             if c["state"] != "proposed":
@@ -370,17 +398,64 @@ class Changes:
                 return {"made": False, "why": f"nothing was changed, because the copy could not be saved: {e}"}
             self._state(c, "approved")
             self._stop_it(c["name"], c["kind"])
-            kept = {k: c.get(k) for k in ("title", "says", "kind", "name", "pass", "brief", "every", "connection") if k != "connection" or c.get(k)}
             try:
-                return self.desk.runner.once(brief="builder", input=f"The approved plan:\n{json.dumps(kept, indent=1)}\n\nIn the owner's words: {c['words']}\n\nFolder: {folder}\n"
-                                             + self._how(c["kind"]), asker={"call": "changes.apply", "args": {"change": c["change"]}}, yours=True, card=c["card"], folder=folder)
+                return self._build(c)
             except Exception as e:  # noqa: BLE001
                 self.undo(change=c["change"])
                 return {"made": False, "why": f"the builder could not be started: {e}"}
 
+    def _build(self, c, faults=None):
+        """The builder run for an approved change; faults: the layout check's, for its one fitting again."""
+        folder = os.path.join(self._dir, c["name"])
+        kept = {k: c.get(k) for k in ("title", "says", "kind", "name", "pass", "brief", "every", "connection") if k != "connection" or c.get(k)}
+        more = ""
+        if c.get("connection"):                                 # what its connection can do, so the add-on can reach all of it (decision 163)
+            more = "\n\nIts connection's tools (reads: looked up freely; acts: only after the owner's Allow):\n" + self._tool_list(c["connection"])
+        if faults:
+            more += "\n\nThe page was built and judged. Fix each of these in it, change nothing else, and end with MADE:\n" + str(faults)[:6000]
+        return self.desk.runner.once(brief="builder", input=f"The approved plan:\n{json.dumps(kept, indent=1)}\n\nIn the owner's words: {c['words']}\n\nFolder: {folder}\n"
+                                     + self._how(c["kind"], bool(c.get("connection"))) + more,
+                                     asker={"call": "changes.apply", "args": {"change": c["change"]}}, yours=True, card=c["card"], folder=folder)
+
+    def _tool_list(self, connection):
+        """One line for each tool of that connection, as the connector list keeps them."""
+        got = line(self.desk, "tools.apptools", lambda: self.desk.tools.apptools(request={"op": "list"}), default={}) or {}
+        mine = next((x for x in got.get("connectors") or [] if x.get("name") == connection), None) or {}
+        return "\n".join(f"- {t['name']} ({t['marks']})" for t in mine.get("tools") or []) or "- (none listed yet)"
+
+    def _mark(self, c, **kv):
+        with self._db.write() as con:
+            data = json.loads(con.execute("SELECT data FROM changes_change WHERE change=?", (c["change"],)).fetchone()["data"])
+            data.update(kv)
+            con.execute("UPDATE changes_change SET data=? WHERE change=?", (dbx.safe(json.dumps(data)), c["change"]))
+        c.update(kv)
+
+    def _layout_checked(self, c, done):
+        """The layout check's answer on a built page: a pass makes it; faults go back to the builder once, and what it makes then is kept."""
+        if c["state"] != "approved":
+            return {"made": c["state"] == "made", "why": c.get("why") or ""}
+        said = str(done.get("words") or "").strip()
+        if done.get("ok") and not re.sub(r"[^a-z ]", "", said.lower()).strip().startswith("pass") and not c.get("refit"):
+            self._mark(c, refit=True, layout_faults=said[:6000])
+            line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Its layout was judged and is being fitted again: " + _cut(said, 1500)))
+            try:
+                return self._build(c, faults=said)
+            except Exception as e:  # noqa: BLE001 - kept as first built
+                self.desk.log.warning("change %s: the layout could not be fitted again: %s", c["change"], e)
+                return self._finish(c, c.get("built_words") or "", "its layout fell short and could not be fitted again: " + _cut(said, 1200))
+        return self._finish(c, c.get("built_words") or "", None if done.get("ok") else "its layout could not be judged: " + _cut(done.get("why"), 300))
+
     @staticmethod
-    def _how(kind):
-        how = {"page": "One whole page piece, with its style and script inside the file and no outside addresses.",
+    def _how(kind, connection=False):
+        page = ("One whole page piece, with its style and script inside the file and no outside addresses." + (
+            " It gets its connection's data itself: parent.postMessage({use: \"what to look up or do, in plain words, and the exact form to answer in, "
+            "such as JSON with these fields\", ask: \"an id of its own\"}, \"*\"); it hears back window message events, first {queued: {ask}}, then "
+            "{answer: {ask, state, ok, words, at}}, state answered, or allow when an action waits for the owner's Allow on a card (a second answer for the same ask comes once it is allowed and done), with words the connector's answer (when it asked for JSON, only that JSON: parse it, and show the "
+            "words when they do not parse). postMessage({last: \"id\"}) gives the last answer kept for that id at once, so the page shows it while a "
+            "fresh one comes. A look-up takes a few seconds; show that it is coming. Anything that acts (send, change, approve, pay) is asked the same "
+            "way and waits for the owner's Allow on a card; say so where the button is. It also has a box where the owner can ask for anything else "
+            "its connection can do, in plain words, and see the answer, so every tool listed below is within reach." if connection else ""))
+        how = {"page": page,
                "style": "CSS only: no url(), no import, no address, no backslash, no // anywhere.", "brief": "Plain lines, under 8,000 characters."}.get(kind) or (
             "Python 3.12, standard library only. Its pass is in the environment as DESK_PASS, the door's address as DESK_DOOR, its own key, if the owner kept one, "
             "as DESK_KEY. The call is in door_mcp.py (_door), in the assistant's program folder " + os.path.dirname(os.path.abspath(__file__)) + ". It ends with an error when it fails."
@@ -390,7 +465,10 @@ class Changes:
                "connector": " It runs until it is stopped. It brings a message in at the door with act, bring_in: message {message_id, thread, date, from_key, body, direction "
                             "(in, or out for the owner's own)}. A send the owner approved comes as one JSON line on standard input, {\"send\": {id, to, body, files, "
                             "conversation}}; it answers with one JSON line on standard output, flushed: {\"answer\": that id, \"sent\": true or false, \"why\", "
-                            "\"id\": the message's own id}. It sends nothing else."}[kind])
+                            "\"id\": the message's own id}. It sends nothing else."}[kind]
+            + (" Its connection is reached at the door as apptools, op use, {connector: its name, task: what to do in plain words and the exact form to "
+               "answer in, ask: an id of its own}; it gives {queued, ask}, and apptools, op answer, {ask} gives {state: waiting or answered, ok, words}: "
+               "ask again every few seconds until it is answered (state allow: it waits for the owner's Allow; keep asking). Anything that acts waits for the owner's Allow first, so its answer can take long." if connection else ""))
         return f"Write its one starting file there as {FILES[kind]}. {how}\nEnd with a line of its own: MADE, or NOT MADE."
 
     def _built(self, c, done):
@@ -407,7 +485,7 @@ class Changes:
         if not done.get("ok"):
             why = str(done.get("why") or "the run failed")
         elif not said or said[-1] != "MADE":
-            why = _DONE.sub("", words).strip()[-1500:] or "the builder did not say it was made"
+            why = _tail(_DONE.sub("", words).strip()) or "the builder did not say it was made"
         elif not os.path.isfile(os.path.join(self._dir, c["name"], FILES[c["kind"]])):
             why = "its file is not there"
         elif c["kind"] in MAX:
@@ -419,9 +497,24 @@ class Changes:
             self.undo(change=c["change"])
             self._told(self._change(c["change"]), why)
             return {"made": False, "why": why}
+        if c["kind"] == "page" and c.get("connection") and not c.get("refit") and not c.get("layout_asked"):     # judged before it is made (decision 163)
+            self._mark(c, layout_asked=True, built_words=words[-6000:])
+            try:
+                html = self._read(a)
+                return self.desk.runner.once(brief="addon_check", input=f"What the owner asked for: {c['words']}\n\nThe plan: {c['says']}\n\nIts connection: "
+                                             f"{c['connection']}, with these tools:\n{self._tool_list(c['connection'])}\n\nThe page:\n{html}",
+                                             asker={"call": "changes.apply", "args": {"change": c["change"], "check": "layout"}}, yours=True, card=c["card"])
+            except Exception as e:  # noqa: BLE001 - made as built, and said
+                return self._finish(c, words, f"its layout could not be judged: {e}")
+        return self._finish(c, words, None)
+
+    def _finish(self, c, words, note):
+        """The change is made: its record kept, its card told and closed, a connector started."""
+        a = {"name": c["name"], "kind": c["kind"], "on": True, "pass": c["pass"], "brief": c["brief"], "every": c["every"], "says": c["says"],
+             "change": c["change"], "why_off": "", "last": _now(), "connection": c.get("connection") or None}
         self._keep(c["name"], a)
         self._state(c, "made")
-        line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Made. " + _DONE.sub("", words).strip()[-1500:]))
+        line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Made. " + _tail(_DONE.sub("", words).strip()) + (f" ({note})" if note else "")))
         line(self.desk, "cards.close", lambda: self.desk.cards.close(card=c["card"], reason="made", evidence="your Approve, and the change was made"))
         if c["kind"] == "connector":
             self.load(kind="connector")
@@ -430,10 +523,10 @@ class Changes:
     def _told(self, c, why):
         with self._db.write() as con:
             data = json.loads(con.execute("SELECT data FROM changes_change WHERE change=?", (c["change"],)).fetchone()["data"])
-            data.update(told=True, why=str(why or "")[:1500])
+            data.update(told=True, why=_cut(why, 3000))
             con.execute("UPDATE changes_change SET data=? WHERE change=?", (dbx.safe(json.dumps(data)), c["change"]))
         if why:
-            line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Not made: " + str(why)[:1500]))
+            line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Not made: " + _cut(why, 3000)))
 
     # --------------------------------------------------------------------------------------------------------- undo
     def undo(self, change=None, fitted_before=None, at=None):
@@ -491,6 +584,36 @@ class Changes:
         return {"undone": not bad, "why": "; ".join(bad)}
 
     # --------------------------------------------------------------------------------------------------------- load
+    # ---------------------------------------------------------------------------------------------- answers
+    def app_asked(self, addition, ask, token):
+        """An add-on asks its connection (tools.apptools, op use): kept waiting under the add-on's own ask id before the run is queued, so no answer
+        comes before it; token is this ask's own, so a slower earlier run under the same id never overwrites it.  Gives: {"ask": id}."""
+        with self._db.write() as con:
+            con.execute("DELETE FROM changes_answer WHERE addition=? AND ask=?", (str(addition), str(ask)))
+            con.execute("INSERT INTO changes_answer(addition, ask, token, state, at) VALUES(?,?,?,'waiting',?)", (str(addition), str(ask), str(token), _now()))
+            con.execute("DELETE FROM changes_answer WHERE addition=? AND id NOT IN (SELECT id FROM changes_answer WHERE addition=? ORDER BY id DESC LIMIT ?)",
+                        (str(addition), str(addition), ANSWERS_KEPT))
+        return {"ask": str(ask)}
+
+    def app_answer(self, addition=None, ask=None, token=None, done=None):
+        """The runner's asker for an add-on's connector run: its answer is kept for that add-on's ask. One that waits for the owner's Allow is
+        kept as state allow, and its Allow run's ending answers the same ask later.  Gives: {"kept": bool}."""
+        done = done if isinstance(done, dict) else {}
+        state = "allow" if done.get("allow") else "answered"
+        with self._db.write() as con:
+            n = con.execute("UPDATE changes_answer SET state=?, ok=?, words=?, at=? WHERE addition=? AND ask=? AND token=?",
+                            (state, int(bool(done.get("ok"))), dbx.safe(str(done.get("words") if done.get("ok") else done.get("why") or "it failed")[:200_000]),
+                             _now(), str(addition), str(ask), str(token))).rowcount
+        return {"kept": bool(n)}
+
+    def answer(self, addition, ask):
+        """One of the add-on's own asks.  Gives: {"state": waiting, allow (waits for the owner's Allow) or answered, "ok", "words"} or {"state": None}."""
+        with self._db.read() as con:
+            r = con.execute("SELECT * FROM changes_answer WHERE addition=? AND ask=?", (str(addition), str(ask))).fetchone()
+        if r is None:
+            return {"state": None}
+        return {"state": r["state"], "ok": None if r["ok"] is None else bool(r["ok"]), "words": r["words"], "at": r["at"]}
+
     def load(self, kind=None, brief=None, message=None, page=False, added_tool=None, request=None, who=None, switch=None):
         """The one plug-in place: your additions of that kind. One that fails is switched off and named ("off": [{name, why}]); with none it answers at once.
         Takes and gives: kind "connector" or "timed job" -> {"started": [names]}; kind "brief", brief -> {"lines": [text]}; kind "check", message ->
@@ -540,8 +663,9 @@ class Changes:
         elif kind == "page":
             html = self._read(a)
             if a["name"] not in self._passes:               # ask only: it can ask the main session, never press
-                self._passes[a["name"]] = self.desk.tools.issue_pass(role="page", tools=["ask"], connection=a.get("connection") or None)["pass"]   # its asks: its connection only
-            out["pieces"].append({"name": a["name"], "html": html, "pass": self._passes[a["name"]]})
+                self._passes[a["name"]] = self.desk.tools.issue_pass(role="page", card=a["name"], connection=a.get("connection") or None,
+                                                                     tools=["ask"] + (CONNECTION_PASS if a.get("connection") else []))["pass"]   # its connection only
+            out["pieces"].append({"name": a["name"], "html": html, "pass": self._passes[a["name"]], "connection": a.get("connection") or None})
         elif kind == "tool":
             out["tools"].append({"name": a["name"], "says": a.get("says") or ""})
         elif kind != "timed job" or self._due(a):

@@ -93,8 +93,8 @@ ROLE_TOOLS = {
     "apprun": {"apptools.check"},        # a connector run's hook: is this call allowed? Nothing else
     "builder": set(),                    # writes only in its additions folder (run line), never sends: no door tools
     # further narrowed to what its pass names; apptools only for the one Claude connection its record names (tools.apptools holds it to that one)
-    "addition": (CARD_TOOLS - {"look.text_link"}) | {"act.bring_in", "act.own_card"} | APP_TOOLS,
-    "page": {"ask"},                     # a page piece may only ask
+    "addition": (CARD_TOOLS - {"look.text_link"}) | {"act.bring_in", "act.own_card"} | APP_TOOLS | {"apptools.answer"},
+    "page": {"ask"} | APP_TOOLS | {"apptools.answer"},     # a page piece asks, and with a connection uses it and reads its own answers (decision 163)
     "app": {"app.mark", "app.send"},     # the Claude app connector
 }
 
@@ -338,7 +338,7 @@ class Gate:
         tools = ROLE_TOOLS.get(role)
         if tools is None:
             return {"allowed": False, "why": f"no such role: {role}"}
-        if role == "addition":
+        if role in ("addition", "page"):
             ok = tool in set(named or []) and tool in tools
             return {"allowed": ok, "why": "" if ok else "an addition may use only what its pass names, never more than a card"}
         if tool.startswith("added."):

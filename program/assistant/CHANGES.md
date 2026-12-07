@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.26
+- An add-on for a connected app now shows that app's own items on its page, can reach everything the app's connection can do, and is checked for being useful before it is made. Anything it would send or change still waits for your Allow.
+
 ## 0.1.25
 - While your connected apps are being checked, the chat says so plainly, without old errors or advice to restart.
 

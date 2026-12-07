@@ -34,7 +34,7 @@ OPS = {
     "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card"],
     "main": ["ask_card", "reserved", "propose_change", "open_card", "close_card"],
     "app": ["mark", "send"],
-    "apptools": ["list", "use", "check"],
+    "apptools": ["list", "use", "check", "answer"],
 }
 CHANGES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
            "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove"}
@@ -221,7 +221,8 @@ class Tools:
         out = self._serve(request, token, seen)
         request = request if isinstance(request, dict) else {}
         args = request.get("args") if isinstance(request.get("args"), dict) else {}
-        short = {k: (len(v) if isinstance(v, (list, dict)) else v) for k, v in out.items()} if isinstance(out, dict) else out
+        short = {k: (len(v) if isinstance(v, (list, dict)) else f"({len(v)} characters)" if isinstance(v, str) and len(v) > 300 else v)
+                 for k, v in out.items()} if isinstance(out, dict) else out          # long words (a connection's answer) never whole in the log
         self.desk.log.info("record %s %s", "tool", {
             "role": seen.get("role"), "card": seen.get("card"),
             "tool": f"{request.get('tool')} {args.get('op') or args.get('name') or ''}".strip(),
@@ -281,7 +282,7 @@ class Tools:
             args.pop("only_connection", None)                       # never from the request
             if p["role"] == "page":                                 # a page piece's ask: the turn it starts may use only its add-on's connection
                 args["only_connection"] = p.get("connection") or ""
-            return self.ask(card=p["card"], request=args)
+            return self.ask(card=None if p["role"] == "page" else p["card"], request=args)      # a page piece's pass names its add-on, never a card
         if tool == "main":
             if args["op"] in ("propose_change", "open_card", "close_card"):      # only in a turn your own chat message started
                 if not str(p["turn"].get("message_id") or "").startswith("chat:"):
@@ -393,14 +394,21 @@ class Tools:
                                                           for t, v in ((c or {}).get("tools") or {}).items()]}
                                 for name, c in (kept.get("connectors") or {}).items()], "left_out": kept.get("left_out") or []}
         run = run or {}
-        held = run.get("role") == "addition" or "only_connection" in (run.get("turn") or {})     # an add-on, or a turn a page piece's ask started
-        mine = (run.get("connection") if run.get("role") == "addition" else (run.get("turn") or {}).get("only_connection")) or None
+        own = run.get("role") in ("addition", "page")                  # an add-on's program or its page: its own connection, its answers back to it
+        held = own or "only_connection" in (run.get("turn") or {})     # or a turn a page piece's ask started
+        mine = (run.get("connection") if own else (run.get("turn") or {}).get("only_connection")) or None
         if held:
             if not mine:
                 return _refused("this add-on names no Claude connection")
             shown = {"connectors": [c for c in shown["connectors"] if c["name"] == mine], "left_out": []}
             if op == "use" and request.get("connector") != mine:
                 return _refused(f"this add-on may use only its own connection, {mine}")
+        if op == "answer":                                      # an add-on's own ask, by its id: waiting, or its answer (decision 163)
+            if not own:
+                return _refused("answer is only for an add-on's own asks")
+            if not self._has("changes"):
+                return {"ok": False, "not_built": "changes"}
+            return self.desk.changes.answer(addition=run.get("card"), ask=str(request.get("ask") or ""))
         if op == "list":
             path = os.path.join(self.desk.data_dir, "app_tools.json")
             old = not os.path.isfile(path) or time.time() - os.path.getmtime(path) > APP_STALE_S
@@ -415,8 +423,17 @@ class Tools:
         if not self._has("runner"):
             return {"ok": False, "not_built": "runner"}
         turn = who.get("turn") or {}
-        if run.get("role") == "addition":                         # an add-on's answer shows in the chat, as a page piece's does
-            asker = {"call": "main.chat", "args": {"message_id": f"addition:{who.get('card')}:{secrets.token_hex(8)}", "card": None}}
+        if own:                                                 # an add-on's answer comes back to it, under its own ask id (decision 163)
+            if not self._has("changes"):
+                return {"ok": False, "not_built": "changes"}
+            ask, token = str(request.get("ask") or "")[:80] or secrets.token_hex(8), secrets.token_hex(8)
+            self.desk.changes.app_asked(addition=run.get("card"), ask=ask, token=token)          # kept first, so no answer comes before it
+            asker = {"call": "changes.app_answer", "args": {"addition": run.get("card"), "ask": ask, "token": token}}
+            got = self.desk.runner.apprun(connector=request["connector"], task=request.get("task"), asker=asker)
+            if isinstance(got, dict) and "queued" in got:
+                return {"queued": got["queued"], "ask": ask}
+            self.desk.changes.app_answer(**asker["args"], done={"ok": False, "why": (got or {}).get("why") if isinstance(got, dict) else "it could not be asked"})
+            return got
         else:
             asker = ({"call": "main.chat", "args": {"message_id": turn.get("message_id"), "card": who.get("card")}} if who.get("role") == "main"
                      else {"call": "cards.say", "args": {"card": who.get("card")}})      # the runner's asker shape: its answer comes back as a turn

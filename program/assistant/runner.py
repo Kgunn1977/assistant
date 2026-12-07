@@ -56,9 +56,9 @@ APP_LOOK_FAILED_S = 3600                            # and after a failed look, a
 LOOK_S = 5                                  # how often the queue looks by itself: the add-on's link, a new sign-in, a new day
 ASKERS = ("cards.press", "cards.say", "cards.judge", "sort.batch", "sort.sent", "rules.propose", "rules.edit", "main.help", "main.chat", "main.card_replied",
           "main.open_page", "main.new_day", "changes.apply", "changes.reapply", "setup.style", "setup.first_run", "runner._judged",
-          "runner._looked")
+          "runner._looked", "changes.app_answer")
 CARD_JOBS = ("card_edit", "card_check")     # the single runs that belong to a card: its words edited, then the card judged
-ONCE = {"card_edit": "sorting", "card_check": "sorting","sorting": "sorting", "sent": "sorting", "rule_check": "sorting", "style": "sorting", "area_name": "sorting", "tool_check": "sorting", "builder": "builder"}   # brief: role
+ONCE = {"card_edit": "sorting", "card_check": "sorting","sorting": "sorting", "sent": "sorting", "rule_check": "sorting", "style": "sorting", "area_name": "sorting", "tool_check": "sorting", "addon_check": "sorting", "builder": "builder"}   # brief: role
 FIELDS = {"sorting": 3, "sent": 5, "rule_check": 3}                # how many fields an answer's line has; " | " after that is words
 KINDS = {"write": "Write this card.", "new_message": "A new message arrived.", "button": "{first name} pressed one of your buttons.",
          "words": "{first name} typed this.", "main_question": "A question from the main session.", "due": "The card is due.", "reopen": "The card was reopened.",
@@ -69,7 +69,7 @@ NEVER = "Bash,PowerShell,Write,Edit,NotebookEdit,WebFetch"
 DOOR = {"card": ("look", "mail", "act", "ask", "added", "apptools"), "main": ("look", "mail", "act", "main", "added", "apptools")}
 # connector runs (note 49): his Claude app's connectors and servers, on the assistant's own normal sign-in
 APP_HOME = ".assistant-app"                     # in his Windows user folder: the connector runs' own Claude folder and sign-in
-APP_ATTACH_S = 30                               # the prompt is held this long, so the connectors have attached (P6)
+APP_ATTACH_S = 5                                # the prompt is held this long, so the connectors have attached (P6; 5 s since decision 163)
 APP_LEAST = (2, 1, 295)                         # the Claude Code that knows a hook's "onFailure": "block"
 HOOK_S = 20                                     # the hook's own time limit, past its 10-second wait for the door
 ALLOW_MOST = 20000                              # letters of an Allow's text
@@ -491,7 +491,8 @@ class Runner:
             return self._app_ended(job, done)
         hand = job.pop("handback", None)
         if done["ok"] and hand:
-            return {**done, "words": ((done["words"] or "") + "\n\n" + self._app_wait(job, hand)).strip()}
+            said = self._app_wait(job, hand)
+            return {**done, "words": ((done["words"] or "") + "\n\n" + said).strip(), **({"allow": True} if said.startswith("An action waits") else {})}
         return done
 
     def _app_wait(self, job, hand):
@@ -539,7 +540,7 @@ class Runner:
             if to and to[-1] is not None:
                 line(self.desk, "cards.note", lambda: self.desk.cards.note(card=to[-1], line=out["words"] or out["why"]))
             return out
-        if card is not None and ((job["asker"] or {}).get("call") == "main.chat" or str(card) != str(was)):     # on an allow card: a line there too
+        if card is not None and ((job["asker"] or {}).get("call") in ("main.chat", "changes.app_answer") or str(card) != str(was)):     # on an allow card: a line there too
             line(self.desk, "cards.note", lambda: self.desk.cards.note(card=card, line=out["words"] or out["why"]))
         return out
 
@@ -690,6 +691,10 @@ class Runner:
             allowed = sorted(t for t, m in ((known.get(connector) or {}).get("tools") or {}).items() if m == "reads" and t not in off)
             disallowed = [t for t in marks if _tool_parts(t)[0] != connector] + list(off)
         present = connector in known if str(connector).startswith("claude_ai_") else connector in servers
+        if connector:                                           # one connector's run carries only that one: every other server is left out whole, so
+            others = (set(known) | set(servers) | set(found)) - {connector}       # the run is not paid for their tools' lists (decision 163)
+            disallowed += ["mcp__" + n for n in others]
+            servers = {connector: servers[connector]} if connector in servers else {}
         return {"servers": servers, "allowed": allowed, "disallowed": sorted(set(disallowed)), "off": off, "marks": marks, "present": present}
 
     def _app_dir(self):
@@ -1026,7 +1031,8 @@ class Runner:
                 "main.open_page": lambda a: self.desk.main.open_page(**a), "main.new_day": lambda a: self.desk.main.new_day(**a),
                 "changes.apply": lambda a: self.desk.changes.apply(**a), "changes.reapply": lambda a: self.desk.changes.reapply(**a),
                 "setup.style": lambda a: self.desk.setup.style(**a), "setup.first_run": lambda a: self.desk.setup.first_run(**a),
-                "runner._judged": lambda a: self._judged(**a), "runner._looked": lambda a: self._looked(**a)}
+                "runner._judged": lambda a: self._judged(**a), "runner._looked": lambda a: self._looked(**a),
+                "changes.app_answer": lambda a: self.desk.changes.app_answer(**a)}
 
     def _hold(self, kind, mark):
         """Every run waits; one job tries again after HOLD_S. Gives: True when it was not so already."""
@@ -1066,7 +1072,7 @@ class Runner:
         sid = None if new or not key else self._session(key)
         resume = sid is not None
         sid = sid or str(uuid.uuid4())
-        model = self.desk.settings.get("ai_model") or "opus"
+        model = (self.desk.settings.get("connector_model") or "haiku") if app else (self.desk.settings.get("ai_model") or "opus")    # decision 163
         added = line(self.desk, "changes.load", lambda: self.desk.changes.load(kind="brief", brief=job["brief"]), default={})
         brief = self._brief(job, fill, (added or {}).get("lines") if isinstance(added, dict) else None)
         message = self._message(job, fill, before)
@@ -1505,7 +1511,8 @@ class Runner:
 
     def _added_start(self, a):
         """Its own process: no window, no setting of the desk or of Claude, no store path; its pass, and its own key if one is kept, in its environment."""
-        given = self.desk.tools.issue_pass(role="addition", card=a["name"], turn={"yours": False}, tools=a.get("pass") or [], connection=a.get("connection"))["pass"]
+        named = list(dict.fromkeys((a.get("pass") or []) + (["apptools.list", "apptools.use", "apptools.answer"] if a.get("connection") else [])))   # one made before decision 163 too
+        given = self.desk.tools.issue_pass(role="addition", card=a["name"], turn={"yours": False}, tools=named, connection=a.get("connection"))["pass"]
         live = {"name": a["name"], "kind": a["kind"], "pass": given, "said": "", "over": threading.Event(), "asked": {}, "lock": threading.Lock()}
         try:
             key = self.desk.accounts.secret(name="addition:" + a["name"])
