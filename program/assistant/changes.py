@@ -484,8 +484,7 @@ class Changes:
                 self._told(c, done.get("why"))
             return {"made": c["state"] == "made", "why": c.get("why") or ""}
         words, why = str(done.get("words") or ""), None
-        a = {"name": c["name"], "kind": c["kind"], "on": True, "pass": c["pass"], "brief": c["brief"], "every": c["every"], "says": c["says"],
-             "change": c["change"], "why_off": "", "last": _now(), "connection": c.get("connection") or None}
+        a = {"name": c["name"], "kind": c["kind"]}                  # what reading its built file needs
         said = _DONE.findall(words)
         if not done.get("ok"):
             why = str(done.get("why") or "the run failed")
@@ -516,7 +515,8 @@ class Changes:
     def _finish(self, c, words, note):
         """The change is made: its record kept, its card told and closed, a connector started."""
         a = {"name": c["name"], "kind": c["kind"], "on": True, "pass": c["pass"], "brief": c["brief"], "every": c["every"], "says": c["says"],
-             "change": c["change"], "why_off": "", "last": _now(), "connection": c.get("connection") or None}
+             "change": c["change"], "why_off": "", "connection": c.get("connection") or None,
+             "last": "2000-01-01T00:00:00" if c["kind"] == "timed job" and isinstance(c["every"], int) else _now()}   # one on an interval runs at the next look; a daily one at its time
         self._keep(c["name"], a)
         self._state(c, "made")
         line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Made. " + _tail(_DONE.sub("", words).strip()) + (f" ({note})" if note else "")))
