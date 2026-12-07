@@ -234,6 +234,8 @@
   // ---------- the operations ----------
   function makeOps(ctl) {
     const { stop, queues } = ctl;
+    // decision 171: a date as the door gives it, ms (a number or all digits) or a day like 2026-12-01; Number alone made a day NaN
+    const msOf = (x) => (typeof x === "number" || /^\s*\d+\s*$/.test(String(x)) ? Number(x) : new Date(x).getTime());
     const wantNum = (x, dflt) => (Number.isFinite(Number(x)) && x !== null && x !== "" ? Number(x) : dflt);
     async function pagesQ(q, job, cap, maxQ) {
       const s = Date.now(), msgs = []; let cut = false;
@@ -247,6 +249,16 @@
         res = await T(messenger.messages.continueList(res.id), maxQ);
       }
       return { msgs, cut };
+    }
+    // decision 171: one folder listed by date gives its newest mail first, whatever order Thunderbird lists it in: each try reads a span back from
+    // the top date whole (a week, a month, a year, ten years, then all), and the first span that holds cap messages or more is sorted and cut
+    async function newestOf(q, cap, job, shownAt) {      // shownAt: the top date, some of whose mail was shown already: only older mail counts
+      const top = q.toDate ? q.toDate.getTime() : Date.now() + DAY;
+      for (const days of [7, 31, 366, 3660, 0]) {
+        const c = await pagesQ(days ? Object.assign({}, q, { fromDate: new Date(top - days * DAY) }) : q, job, 1000000, 60000);
+        const n = shownAt == null ? c.msgs.length : c.msgs.filter((m) => new Date(m.date).getTime() < shownAt).length;
+        if (c.cut || n >= cap || !days) return c;
+      }
     }
     // Messages Thunderbird keeps with no date at all (1970): a list by dates leaves them out, so they are asked for on their own and added. For the
     // index's many weeks one list is used for 10 minutes.
@@ -297,8 +309,16 @@
       async version() { return { version: VERSION, build_guard: guardOn() }; },
       async accounts() {
         const m = await loadBoxes(true);
+        // decision 171: each IMAP mailbox's folder setting, Microsoft ones (by host name) switched to show every folder and read back.
+        // all_folders: true / false (only subscribed ones) / null (not IMAP, or not known); folders_why when it could not be done
+        let lines = [], folderStep = "";
+        try { const r = await T(messenger.deskfolders.showAll(), 30000); lines = Array.isArray(r) ? r : []; if (!Array.isArray(r)) folderStep = "it gave no answer"; }
+        catch (e) { lines = []; folderStep = safeErr(e); }
+        const lineOf = (b) => lines.find((l) => l.account === String(b.account.id)) || null;
         return { mailboxes: [...m.values()].map((b) => ({ mailbox: b.email, account_id: b.account.id, name: b.name, kind: b.kind, identities: b.identities,
-          folders: b.ctx.folders.filter((f) => !f.isVirtual && !f.isUnified && !f.isTag).map((f) => ({ path: String(f.path), name: String(f.name || ""), role: roleOfFolder(f, b.ctx.idRole), counts: b.kept.has(f.id) })) })) };
+          microsoft: !!(lineOf(b) && lineOf(b).microsoft), all_folders: lineOf(b) && lineOf(b).now !== null ? !lineOf(b).now : null,
+          folders_why: (lineOf(b) && lineOf(b).why) || "",
+          folders: b.ctx.folders.filter((f) => !f.isVirtual && !f.isUnified && !f.isTag).map((f) => ({ path: String(f.path), name: String(f.name || ""), role: roleOfFolder(f, b.ctx.idRole), counts: b.kept.has(f.id) })) })), folder_step: folderStep ? { ok: false, why: folderStep } : { ok: true } };
       },
       // New since the saved point, in the folders that count; and changes against the snapshot of the last look (P19). The point's date moves only to
       // where every counted folder's refresh had finished (P27).
@@ -362,11 +382,16 @@
         const b = await box(job.a), a = job.args || {}, own = await ownAddrs(), q = {};
         const f = a.folder ? folderBy(b, a.folder) : null; if (f) q.folderId = f.id; else q.accountId = b.account.id;
         if (a.sender) q.author = String(a.sender); if (a.recipient) q.recipients = String(a.recipient); if (a.subject) q.subject = String(a.subject).replace(/^(\s*re:\s*)+/i, "") || String(a.subject);      // Thunderbird keeps a subject without its "Re:"
-        if (a.message_id) q.headerMessageId = stripId(a.message_id); if (a.from) q.fromDate = new Date(a.from); if (a.to) q.toDate = new Date(a.to);
-        if (Object.keys(q).length < 2) throw new Error("refused: nothing to search by");
-        const c = await pagesQ(q, job, Math.min(wantNum(a.cap, 500), 5000), 60000);
+        if (a.message_id) q.headerMessageId = stripId(a.message_id); const to = a.to ? msOf(a.to) : null;
+        if (a.from) q.fromDate = new Date(msOf(a.from)); if (a.to) q.toDate = new Date(to + (a.after ? 1 : 0));      // after: that date's own too
+        if (!q.folderId && Object.keys(q).length < 2) throw new Error("refused: nothing to search by");      // one folder by date is a list; the whole mailbox needs a filter
+        const cap = Math.min(wantNum(a.cap, 500), 5000), list = q.folderId && !q.fromDate && Object.keys(q).every((k) => k === "folderId" || k === "toDate");
+        const c = list ? await newestOf(q, cap, job, a.after ? to : null) : await pagesQ(q, job, cap, 60000);
         let l = c.msgs; if (a.counted_only) l = l.filter((m) => m.folder && b.kept.has(m.folder.id));
-        return { messages: group(b, await dated(b, l), own).sort((x, y) => y.date - x.date).map(out), more: c.cut };
+        // newest first, then by key, one fixed order; after: the key of the last one shown at the top date, so the next page starts just past it
+        let got = group(b, await dated(b, l), own).sort((x, y) => y.date - x.date || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0));
+        if (a.after && a.to) got = got.filter((g) => g.date < to || (g.date === to && g.key > String(a.after)));
+        return { messages: (list ? got.slice(0, cap) : got).map(out), more: c.cut || (list && got.length > cap) };
       },
       // One whole email, made safe to show; found by mailbox, Message-ID and date.
       async read(job) {
@@ -611,7 +636,7 @@
     queues = makeQueues(CAP, runJob);
     for (;;) {
       // hello, then the two standing requests until the link is lost; then again
-      try { await call("/hello", { version: VERSION, run_id: RUN_ID, build_guard: guardOn() }, 10000); } catch (e) { await sleep(5000); continue; }
+      try { await call("/hello", { version: VERSION, run_id: RUN_ID, build_guard: guardOn(), folders: folderLines }, 10000); } catch (e) { await sleep(5000); continue; }
       const mine = ++session; let lost = false;
       const poll = async (lane) => {
         let bad = 0;
@@ -674,7 +699,17 @@
     }
   }
 
+  // Microsoft mailboxes show every folder: at start and when an account is made; what was found goes to the assistant with the next hello (decision 171)
+  let folderLines = null;
+  const showAll = async () => {
+    try { const r = await T(messenger.deskfolders.showAll(), 30000); folderLines = Array.isArray(r) ? r : { error: String((r && r.error) || r) }; }
+    catch (e) { folderLines = { error: safeErr(e) }; }
+    console.log("assistant-ops: folders: " + JSON.stringify(folderLines));
+  };
+  try { messenger.accounts.onCreated.addListener(() => { showAll(); }); } catch (e) { /* no such event in this Thunderbird: the server listener still catches it */ }
+
   (async () => {
+    await showAll();
     CFG = await loadKeys();
     if (!CFG || !CFG.link_url) { window.assistantLink = "no config"; console.log("assistant-ops: no link/config.json, the assistant link is off"); return; }
     if (!CFG.link_token) { window.assistantLink = "no keys"; console.log("assistant-ops: the assistant link has no keys (none in the add-on and none kept in Thunderbird), so it is off"); return; }

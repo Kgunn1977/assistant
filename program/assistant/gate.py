@@ -87,7 +87,7 @@ MAIN_TOOLS = (CARD_TOOLS - {"ask", "act.write", "act.close", "act.sub_close", "a
     "main.open_card", "main.close_card"}
 APP_TOOLS = {"apptools.list", "apptools.use"}      # his Claude app's tools: card helpers and the main session only (note 49)
 ROLE_TOOLS = {
-    "card": CARD_TOOLS | APP_TOOLS,
+    "card": CARD_TOOLS | APP_TOOLS | {"act.build_list"},     # an add-on's card only: changes.revise refuses any other card (decision 181)
     "sorting": set(),                    # nothing but its answer
     "main": MAIN_TOOLS | APP_TOOLS,
     "apprun": {"apptools.check"},        # a connector run's hook: is this call allowed? Nothing else

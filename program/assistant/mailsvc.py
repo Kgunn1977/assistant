@@ -294,12 +294,14 @@ class Mailsvc:
                 errors[m] = str(e)
         return {"messages": out, "errors": errors}
 
-    def search(self, mailbox, sender=None, recipient=None, subject=None, date_from=None, date_to=None, message_id=None, folder=None, cap=500):
+    def search(self, mailbox, sender=None, recipient=None, subject=None, date_from=None, date_to=None, message_id=None, folder=None, cap=500, after_key=None):
         """Thunderbird's own search in one mailbox, in any folder (Trash, Junk and Drafts included; by recipient: P28). folder: a role (inbox, sent,
         drafts, junk, trash, archive) or a folder path; none means the whole mailbox. "Did he write to X, or was this sent?" is asked of the whole
         mailbox, with his address as sender (or by the "sent" of what comes): mail he sent may lie in a folder that does not have the sent role. Result: {"messages": [message as in fetch_new, without reply
-        lines], "more": bool}"""
-        args = {"sender": sender, "recipient": recipient, "subject": subject, "from": date_from, "to": date_to, "message_id": message_id, "folder": folder, "cap": cap}
+        lines], "more": bool}. after_key (with date_to, a folder listed page by page): the key of the last message shown, so mail of that same date
+        after it comes next and none is skipped."""
+        args = {"sender": sender, "recipient": recipient, "subject": subject, "from": date_from, "to": date_to, "message_id": message_id, "folder": folder, "cap": cap,
+                "after": after_key}
         return self._call("search", {k: v for k, v in args.items() if v is not None}, "page", mailbox)
 
     def read(self, mailbox, message_id, date, pictures=False):
@@ -421,6 +423,8 @@ class Mailsvc:
                 return _reply(400, {"error": "body"}, origin)
             if p == "/hello":
                 self._link.new_hello({"version": str(d.get("version", ""))[:20], "build_guard": bool(d.get("build_guard")), "run_id": str(d.get("run_id", ""))[:40]})
+                if d.get("folders") is not None:                  # what the add-on did to Microsoft mailboxes' folder setting (decision 171): keys and hosts only
+                    self.desk.log.info("mail add-on %s folders: %s", str(d.get("version", ""))[:20], json.dumps(d["folders"])[:2000])
                 return _reply(200, {"ok": True}, origin)
             if not self._link.hello:
                 return _reply(409, {"error": "say hello first"}, origin)

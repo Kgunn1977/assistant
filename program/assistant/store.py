@@ -140,7 +140,8 @@ class Store:
         message_id (the Message-ID, or the text's or addition's own id), thread, folder, date (ms or iso; unreadable: now), direction
         ("in"/"out"), from_key, to_keys (list), subject, body (words, html allowed), in_reply_to, refs, list_unsubscribe,
         list_unsubscribe_post, state, card, hand_on (mail: True keeps it on the list of what is left to hand on, until marked
-        "handed"), attachments [{name, mime, size, saved_path, data_b64}]}. A text already held takes the pictures and files
+        "handed"), filed (mail stored "handled" as filed by the daily compare: it never stands in for a copy of the same email in another
+        mailbox, decision 172), attachments [{name, mime, size, saved_path, data_b64}]}. A text already held takes the pictures and files
         that came later. update (True: an add-on's message that comes again different is updated; only what an add-on brings in). An
         empty list only asks what is left.
         Gives: {"new": [ids stored now], "known": [ids already stored]}, and "held": {id: words} for what an addition's channel held already,
@@ -179,18 +180,20 @@ class Store:
                        "direction": m.get("direction") or "in"}
                 hand_on = state == "new" and (key[0] == "text" or bool(m.get("hand_on")))
                 if key[0] == "email" and hand_on and any(_same_email(row, r) for r in con.execute(
-                        "SELECT date, from_key, subject, direction FROM messages WHERE message_id=? AND channel='email' AND mailbox<>?",
+                        "SELECT date, from_key, subject, direction FROM messages WHERE message_id=? AND channel='email' AND mailbox<>?"
+                        " AND coalesce(why, '')<>'filed'",                # a copy kept as filed (decision 172) was never handed on
                         (key[2], key[1])).fetchall()):
                     state, hand_on = "sorted", False          # the same email in another of his mailboxes: that one is handed on
                 cur = con.execute(
                     "INSERT INTO messages(channel, mailbox, message_id, thread, folder, date, direction, from_key, to_keys,"
                     " subject, body, in_reply_to, refs, list_unsubscribe, list_unsubscribe_post, state, state_at, card,"
-                    " ingested_at, hand_on) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    " ingested_at, hand_on, why) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (*key, dbx.safe(m.get("thread") or key[2]), dbx.safe(m.get("folder")), row["date"],
                      row["direction"], row["from_key"],
                      json.dumps([dbx.safe(t) for t in m.get("to_keys") or []]), row["subject"], _clean(dbx.safe(m.get("body"))),
                      dbx.safe(m.get("in_reply_to")), dbx.safe(m.get("refs")), dbx.safe(m.get("list_unsubscribe")),
-                     dbx.safe(m.get("list_unsubscribe_post")), state, now, m.get("card"), now, int(hand_on)))
+                     dbx.safe(m.get("list_unsubscribe_post")), state, now, m.get("card"), now, int(hand_on),
+                     "filed" if m.get("filed") and state == "handled" else None))
                 for a in m.get("attachments") or []:
                     self._add_file(con, cur.lastrowid, a, now)
                 new.append(cur.lastrowid)
@@ -321,7 +324,8 @@ class Store:
             col, val = MARKS[state]
             sql, extra = f"UPDATE messages SET {col}=? WHERE id=?", (val,)
         elif state in STATES:
-            sql, extra = "UPDATE messages SET state=?, why=?, state_at=? WHERE id=?", (state, why if state == "hidden" else None, now)
+            sql, extra = ("UPDATE messages SET state=?, why=CASE WHEN ?=0 AND why='filed' THEN why ELSE ? END, state_at=? WHERE id=?",   # a filed copy
+                          (state, int(state == "hidden"), why if state == "hidden" else None, now))                            # stays filed (decision 172)
         elif state == "unhidden":
             sql, extra = "UPDATE messages SET state='sorted', why=NULL, state_at=? WHERE id=? AND state='hidden'", (now,)
         elif state == "folder" and folder:

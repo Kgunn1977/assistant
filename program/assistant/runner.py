@@ -1285,9 +1285,10 @@ class Runner:
                         calls[str(c["tool_use_id"])]["result"] = ("failed: " if c.get("is_error") else "ok: ") + said[:300]
                         results.append({"tool": calls[str(c["tool_use_id"])]["tool"], "input": calls[str(c["tool_use_id"])]["input"],
                                         "text": said, "error": bool(c.get("is_error"))})     # whole, for an exact read; never logged
-        # a run that ended says it all; one that was stopped has only what its messages said
+        # decision 174: only this run's calls count (each message once, by its id). The result's totals cover the whole session, so they are taken
+        # only for a run with no session before it, where they are this run's own; one that was stopped has only what its messages said
         models = res.get("modelUsage") if isinstance(res.get("modelUsage"), dict) else {}
-        tokens = max(_tokens(res.get("usage")), sum(used.values()), sum(
+        tokens = sum(used.values()) if resume else max(_tokens(res.get("usage")), sum(used.values()), sum(
             _sum(u, "inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens") for u in models.values()))
         got = {"tokens": tokens, "acted": acted, "calls": list(calls.values()), "offered": offered, "results": results}
         if late:

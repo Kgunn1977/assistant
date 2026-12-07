@@ -5,7 +5,24 @@
   const get = async (n) => { const v = await desk.data("setting", { name: n }); return v && typeof v === "object" && v.ok === false ? undefined : v; };
 
   function row(title, about, ...v) { return h("div", { class: "set", "data-name": title }, h("span", { class: "n" }, title), h("div", { class: "v" }, v, about ? h("p", { class: "small" }, about) : null)); }
+  // decision 175: a row that holds a list that can grow long: its name on top, the list folded shut until its name is pressed, as the sections fold
+  function listRow(title, about, ...v) {
+    const body = h("div", { class: "v", hidden: true }, v, about ? h("p", { class: "small" }, about) : null);
+    const head = h("button", { type: "button", class: "foldhead n", "aria-expanded": "false" }, title);
+    head.addEventListener("click", () => { body.hidden = !body.hidden; head.setAttribute("aria-expanded", String(!body.hidden)); });
+    return h("div", { class: "set listrow", "data-name": title }, head, body);
+  }
   function status() { return h("span", { class: "small", role: "status" }); }
+  // decision 178: the notes the chat carries from one session to the next, cleared after a second press that says what it does
+  function clearNotes() {
+    const said = status(), box = h("span", { class: "row" });
+    const ask = () => box.replaceChildren(h("span", {}, "Clear the notes your assistant carries between chat sessions? This cannot be undone. "),
+      D.button("Clear them", async (e) => { e.target.disabled = true; const r = await desk.press("clear_notes", {}); box.replaceChildren(first, said); said.textContent = r && r.notes === "" ? "The notes are cleared." : "Not cleared: " + D.why(r); }, "sm"),
+      D.button("Keep them", () => box.replaceChildren(first, said), "sm"));
+    const first = D.button("Clear notes", ask);
+    box.append(first, said);
+    return box;
+  }
   async function save(name, value, said, word) {
     said.textContent = "Saving.";
     const r = await desk.press("setting", { name, value });
@@ -84,7 +101,7 @@
         if (!on.length) { i.checked = true; said2.textContent = "At least one stays on."; return; }
         if (!(await save(name, on.length === boxes.length ? [] : on, said2))) i.checked = !i.checked;
       }; return i; }), said2 = status();
-      return row(words, "", boxes.map((b, n) => h("label", { class: "tick" }, b, live[n].name)), said2);
+      return listRow(words, "", boxes.map((b, n) => h("label", { class: "tick" }, b, live[n].name)), said2);
     };
     el.replaceChildren(row("New events go on", "", w.length ? pick : "There is no calendar you can write to.", said), list("calendars_to_show", show, "Show in Calendar"), list("calendars_in_today", today, "Show in Today"));
   }
@@ -139,11 +156,11 @@
     const box = G.box = h("div", { class: "sets" }, D.empty("Reading your settings."));
     D.frame(el, "Settings", box);
     const names = ["first_name", "last_name", "areas", "about_me", "email_domains", "priority_senders", "load_email_pictures", "mark_read_when_opened", "sending_on", "rule_send_cap", "card_button", "look_back_days", "report_back",
-      "checking", "daily_ai_limit", "ai_model", "phone_alerts", "quiet_hours"], v = {};
+      "checking", "daily_session", "daily_ai_limit", "ai_model", "phone_alerts", "quiet_hours"], v = {};
     const got = await Promise.all(names.map(get)); names.forEach((n, i) => { v[n] = got[i]; });
     if (G.box !== box) return;
     G.heads = {};
-    const sec = (t, ...k) => fold(t, k), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your add-ons."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status(), cn = status();
+    const sec = (t, ...k) => fold(t, k), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your add-ons."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status(), cn = status(), ns = status();
     const ver = h("div", {}, "Reading the version."), logBox = h("div", { class: "col", style: "gap:10px;display:none" });
     const mirror = (id, label) => { const from = document.getElementById(id), s = from.cloneNode(true); s.removeAttribute("id"); s.value = from.value; s.onchange = () => { from.value = s.value; from.dispatchEvent(new Event("change")); }; return row(label, "", s); };
     const job = (face, kind, said, good, done) => D.button(face, async (e) => { e.target.disabled = true; const r = await desk.press(kind, {}); e.target.disabled = false; said.textContent = good(r) ? done : "Not done: " + D.why(r); if (good(r) && (kind === "update" || kind === "restore")) comeBack(said); });
@@ -163,8 +180,8 @@
     box.replaceChildren(
       h("div", { class: "col", style: "gap:16px" },
         sec("You", field("First name", "", "first_name", v.first_name, "text"), field("Last name", "", "last_name", v.last_name, "text"), areasEditor(v.areas), field("About me", "What I should know about you when I write cards and drafts.", "about_me", v.about_me, "long"),
-          field("Your email domains", "I never hide mail from these on my own.", "email_domains", v.email_domains, "list"), field("Priority people", "Each one's email address or phone number. I never hide their mail or texts on my own, and their cards come first.", "priority_senders", v.priority_senders, "list")),
-        sec("Mail", row("Mailboxes", "", "You add and remove mailboxes in Thunderbird. I show the ones it has."), row("Hide list", "", hide), tick("Load email pictures", "", "load_email_pictures", v.load_email_pictures), tick("Mark as read when opened", "", "mark_read_when_opened", v.mark_read_when_opened)),
+          field("Your email domains", "I never hide mail from these on my own.", "email_domains", v.email_domains, "list"), field("Priority people", "Each one's email address or phone number. I never hide their mail or texts on my own, and their cards come first when you sort by Importance.", "priority_senders", v.priority_senders, "list")),
+        sec("Mail", row("Mailboxes", "", "You add and remove mailboxes in Thunderbird. I show the ones it has."), listRow("Hide list", "", hide), tick("Load email pictures", "", "load_email_pictures", v.load_email_pictures), tick("Mark as read when opened", "", "mark_read_when_opened", v.mark_read_when_opened)),
         sec("Sending", tick("Sending", "Off stops every email, text, invite answer and unsubscribe.", "sending_on", v.sending_on), field("Daily cap on rule sends", "The most I may send in a day through rules you allowed to send.", "rule_send_cap", v.rule_send_cap, "number")),
         sec("Cards", tick("Card button on every message", "", "card_button", v.card_button), field("Look-back for new cards, in days", "", "look_back_days", v.look_back_days, "number"), tick("Report back", "I tell you what I did after you answer a card.", "report_back", v.report_back)),
         sec("Texts", row("Your phone", "", D.button("Link your phone", () => D.linkPhone())))),
@@ -177,7 +194,10 @@
         sec("Add-ons", adds),
         sec("Checking and AI", tick("Check for new mail and texts", "Every 15 minutes.", "checking", v.checking),
           row("Check now", "Runs the 15-minute check at once: new mail and texts, cards that are due, and a new version of the assistant.", job("Check now", "check_now", cn, (r) => !!(r && r.started), "Started. New cards come in as they are made."), cn), field("Daily AI limit, in tokens", "Empty means no limit. When a limit is reached, background work waits until tomorrow. What you type and press still runs.", "daily_ai_limit", v.daily_ai_limit === 0 ? "" : v.daily_ai_limit, "number"),
-          field("AI model", "", "ai_model", v.ai_model, "text"), secret("Claude's sign-in", "When a card says the sign-in is refused or has expired: open a command window, type claude setup-token, sign in, and paste the code here.", "claude signin", "Keep it")),
+          field("AI model", "", "ai_model", v.ai_model, "text"),
+          tick("Start a new chat session every day", "After midnight the chat's session writes its notes and a new one starts. Off: one session goes on until you press Start a new chat session.", "daily_session", v.daily_session),
+          row("New chat session", "Clears the chat and starts a new session now. The old session writes its notes first, and the notes are kept.", job("Start a new chat session", "new_session", ns, (r) => !!(r && (r.queued != null || r.fresh || r.waiting)), "Done. The chat is cleared, and your next message starts a new session."), ns, clearNotes()),
+          secret("Claude's sign-in", "When a card says the sign-in is refused or has expired: open a command window, type claude setup-token, sign in, and paste the code here.", "claude signin", "Keep it")),
         sec("Phone alerts", row("Alerts here", "On your Android phone: open this page in Chrome, choose Install app in Chrome's menu, open it from your home screen, then press this there.", D.button("Turn on notifications", () => alertsOn(al)), al), v.phone_alerts ? tick("Alerts", "", "phone_alerts", v.phone_alerts) : null, field("Quiet hours", "Written like 22:00-07:00. Empty for none.", "quiet_hours", v.quiet_hours, "text")),
         sec("Password", password(), row("Sign out", "Signs out every phone and computer that has this page open.", D.button("Sign out everywhere", D.signOutAll))),
         sec("Setup", row("Setup steps", "Start with Windows, the address for your phone, and any other step you skipped. On the computer your assistant runs on.", D.button("Open the setup steps", () => D.go("setup"), "own"))),

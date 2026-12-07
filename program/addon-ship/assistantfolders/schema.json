@@ -1,6 +1,8 @@
 [
  {
   "namespace": "deskfolders",
-  "functions": []
+  "functions": [
+   { "name": "showAll", "type": "function", "async": true, "parameters": [] }
+  ]
  }
 ]

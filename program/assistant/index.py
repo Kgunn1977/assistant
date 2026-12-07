@@ -18,6 +18,7 @@ Header as search and list give it: {"id", "channel" ("mail" or "text"), "mailbox
 import contextlib
 import datetime as dt
 import hashlib
+import json
 import os
 import queue
 import re
@@ -238,7 +239,7 @@ class Index:
         self._wake, self._halt = threading.Event(), threading.Event()
         self._look_on = None                              # since when a look is running (believed for half an hour at most)
         self._look_at = 0.0                               # when another thread last added mail
-        self._status = {"running": False, "done": False, "waiting": "", "gaps": []}
+        self._status = {"running": False, "done": False, "waiting": "", "gaps": [], "again": []}
 
     # ---------------------------------------------------------------------------------------------- connections
     def _open(self):
@@ -604,17 +605,23 @@ class Index:
             return {"headers": heads[:n], "next": heads[n - 1]["id"] if more else None}
 
     # ----------------------------------------------------------------------------------------------------- build
-    def build(self, mailboxes=None):
+    def build(self, mailboxes=None, folders=None):
         """Runs on its own inside the server, always: one week at a time on all mailboxes together, starting at the present and working back through
         all the back mail. Empty weeks never end it: past the look-back span, after a year without mail, it asks for several weeks at once, more each
         time, down to 1970, so the oldest is known to be in. A mailbox's week counts as done only when everything of it is in the index; a stop loses
         nothing, and the next start takes up where it was. Thunderbird away is waited for; a week that keeps failing is left and tried again every 10
         minutes. Gives way to the 15-minute look (it waits while another thread is adding mail), never makes cards, and waits while checking is off.
         Called again it only reports.
-        Takes: mailboxes (optional: addresses to add to the ones kept; the first call, or a new mailbox, starts or restarts the work).
+        Decision 172: folders ({mailbox: [the folder paths Thunderbird shows]}): a mailbox showing a folder the index has not read before has all of
+        its back mail read again, as at the start, so that folder's mail is found too; never a card. The folders it was read with are kept (meta
+        folders:<mailbox>); with none kept yet, the folders it holds mail in stand for them.
+        Takes: mailboxes (optional: addresses to add to the ones kept; the first call, or a new mailbox, starts or restarts the work), folders (optional).
         Gives: {"running", "done" (the oldest mail is reached), "weeks_done", "oldest_ms" (how far back it has got), "mailboxes", "waiting" (why it
-        waits, or empty), "gaps" (mailbox and week that could not be read yet)}."""
+        waits, or empty), "gaps" (mailbox and week that could not be read yet), "again" (mailboxes being read again for new folders, with the weeks
+        read so far)}."""
         with self._bl:
+            for acct, paths in (folders or {}).items():
+                self._new_folders(str(acct).lower(), sorted({str(x) for x in paths or [] if x}))
             if mailboxes:
                 have = self._boxes()
                 new = sorted(set(have) | {str(m).lower() for m in mailboxes if m})
@@ -630,6 +637,29 @@ class Index:
                 self._wake.set()
         return self._progress()
 
+    def _new_folders(self, acct, paths):
+        if not acct or not paths:
+            return
+        with self._read() as c:
+            r = c.execute("SELECT v FROM meta WHERE k=?", ("folders:" + acct,)).fetchone()
+            known = set(json.loads(r[0])) if r else {x[0] for x in c.execute("SELECT path FROM folders WHERE acct=?", (acct,))}
+            read = c.execute("SELECT 1 FROM points WHERE acct=? LIMIT 1", (acct,)).fetchone() is not None
+        new = [x for x in paths if x not in known]
+        if not new and r:
+            return
+        keep = json.dumps(sorted(known | set(paths)))
+        def go(c):
+            c.execute("INSERT OR REPLACE INTO meta VALUES(?, ?)", ("folders:" + acct, keep))
+            if new and read:
+                c.execute("DELETE FROM points WHERE acct=?", (acct,))
+        self._write(go, press=False)
+        if new and read:
+            self.desk.log.info("index: %s shows %d folders not read before (%s); all of its back mail is read again", acct, len(new), ", ".join(new)[:500])
+            if acct not in self._status["again"]:
+                self._status["again"].append(acct)
+            self._status["done"] = False
+            self._wake.set()
+
     def _boxes(self):
         with self._read() as c:
             r = c.execute("SELECT v FROM meta WHERE k='mailboxes'").fetchone()
@@ -639,9 +669,10 @@ class Index:
         with self._read() as c:
             done = c.execute("SELECT count(*) FROM (SELECT week FROM points GROUP BY week)").fetchone()[0]
             low = c.execute("SELECT min(week) FROM points WHERE at>0").fetchone()[0]
+            again = {a: c.execute("SELECT count(*) FROM points WHERE acct=?", (a,)).fetchone()[0] for a in self._status["again"]}
         s = self._status
         return {"running": bool(self._bt and self._bt.is_alive()), "done": s["done"], "weeks_done": done, "oldest_ms": None if low is None else low * WEEK,
-                "mailboxes": self._boxes(), "waiting": s["waiting"], "gaps": list(s["gaps"])}
+                "mailboxes": self._boxes(), "waiting": s["waiting"], "gaps": list(s["gaps"]), "again": [{"mailbox": a, "weeks_read": n} for a, n in again.items()]}
 
     def _wait(self, seconds, why=""):
         if self._halt.is_set():
@@ -677,6 +708,9 @@ class Index:
         self._status["gaps"] = sorted([a, w] for a, w in self._aside if w is not None)
         if work is None:
             self._status["done"] = bool(boxes) and not self._aside
+            if self._status["done"] and self._status["again"]:
+                self.desk.log.info("index: all back mail read again for %s", ", ".join(self._status["again"]))
+                self._status["again"] = []
             return self._wait(600 if self._status["done"] else 30, "" if self._status["done"] else "a mailbox did not answer; trying again" if boxes else "no mailbox yet")
         oldest, week, accts = work
         self._status["done"] = False

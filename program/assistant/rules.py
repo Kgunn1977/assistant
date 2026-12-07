@@ -154,6 +154,13 @@ def _text(t):
     return out
 
 
+def _title(r):
+    """A new rule given no name is titled by what it is about: its first subject category, sender or domain, the line the Rule book showed above it
+    (decision 180); "" when it names none."""
+    c = r.get("categories") or {}
+    return str(next(iter([s["name"] for s in c.get("subjects") or []] + list(c.get("senders") or []) + list(c.get("domains") or [])), ""))[:80]
+
+
 def _bad(r):
     """Why these words cannot be a rule, or ""."""
     if not r["when"] or not r["do"]:
@@ -396,6 +403,7 @@ class Rules:
         why = _bad(r)
         if why:
             return {"received": False, "why": why}
+        r["name"] = r["name"] or _title(r)                       # every new rule has a short title (decision 180)
         mine = bool(kind_press or by_press)
         r.update(state="in_use" if mine else "proposed", permission=None, up=0, down=0, events=[], yes_row=0, good=0, offered=None, offer_card=None, uses=[],
                  change=None, question=None, asked_on=[], drop_kept=False, rev=1, card=card, kind_press=bool(kind_press), by_press=bool(by_press),
@@ -492,8 +500,9 @@ class Rules:
             self.check(rule=after)
         return out
 
-    def _ask(self, rule):
-        """The proposed rule on its card, with yes and no; on a card of its own when that one has closed."""
+    def _ask(self, rule, again=False):
+        """The proposed rule on its card, with yes and no; on a card of its own when that one has closed. again: its changed words passed their
+        check, so it is asked again on its own card, at the top (decision 182)."""
         with self._change(rule) as r:
             if r is not None and r["state"] == "in_use":         # made by your press on a card: its passing check asks nothing (decision 105)
                 return {"in_use": rule}
@@ -502,7 +511,7 @@ class Rules:
             r["question"] = self._question(r, "new", [], "A new rule, for your yes", _says(r),
                                            [("Yes, use it", "yes"), ("No", "no")])
             card, q = r.get("card"), r["question"]
-            if r.get("kind_press"):                              # never on its proposing card: a card of its own, at the top (note 27)
+            if r.get("kind_press") or again:                     # never on its proposing card: a card of its own, at the top (note 27)
                 card, q = None, {**q, "top": True}
         on = None
         if card is not None:
@@ -991,9 +1000,10 @@ class Rules:
 
     @staticmethod
     def _take_change(r):
-        """The new wording comes into use: level 1, no permission to send or trash, its counts over (D57)."""
+        """The new wording comes into use: level 1, no permission to send or trash, its counts over (D57). A rule waiting for your yes keeps
+        waiting (decision 182)."""
         r.update(r["change"])
-        r.update(change=None, level=1, permission=None, state="off" if r["state"] == "off" else "in_use")
+        r.update(change=None, level=1, permission=None, state=r["state"] if r["state"] in ("off", "proposed") else "in_use")
         Rules._recount(r)
 
     def _edited(self, rule, done):
@@ -1005,11 +1015,15 @@ class Rules:
                 out = got
             if got.get("new") or got.get("verdict") == "new":
                 with self._change(rule) as r:
+                    waits = bool(r) and r["state"] == "proposed"
                     if r and r["change"]:
                         self._take_change(r)
                         r["rev"] += 1
-                line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(retag=True))
-                self._on_open_cards(rule)                        # its new words go over the open cards (decision 109)
+                if waits:                                        # new words on a rule waiting for your yes: asked again, never in use without it (decision 182)
+                    self._ask(rule, again=True)
+                else:
+                    line(self.desk, "sort.add_hide", lambda: self.desk.sort.add_hide(retag=True))
+                    self._on_open_cards(rule)                    # its new words go over the open cards (decision 109)
                 out = {"saved": True}
             if not out.get("checking"):
                 self._settled(rule)

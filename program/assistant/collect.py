@@ -43,6 +43,19 @@ def _addrs(v):
     return [v] if isinstance(v, str) and v else list(v or [])
 
 
+
+def _path(f):
+    return str(f.get("path") if isinstance(f, dict) else f)
+
+
+def _in_inbox(x):
+    """Is a copy of this email in the Inbox (by the add-on's role, or Thunderbird's own name for it)?"""
+    for f in x.get("folders") or []:
+        path, role = (f.get("path"), f.get("role")) if isinstance(f, dict) else (f, None)
+        if str(role or "").lower() == "inbox" or str(path or "").strip("/").upper() == "INBOX":
+            return True
+    return False
+
 class Collect:
     def __init__(self, desk, now=None):
         self.desk = desk
@@ -50,7 +63,8 @@ class Collect:
         self._look = threading.Lock()          # one look at a time
         self._halt = threading.Event()         # the desk is stopping: a look ends after the mailbox it is at
         self._file = os.path.join(desk.data_dir, "collect_state.json")
-        self._st = {"starts": {}, "points": {}, "down": [], "not_stored": [], "not_whole": {}, "month": {"day": None, "left": []}}
+        self._st = {"starts": {}, "points": {}, "down": [], "not_stored": [], "not_whole": {}, "month": {"day": None, "left": []}, "shown": {}, "newly": {}}
+        self._shown = {}                       # mailbox -> the folder paths Thunderbird showed at this look
         try:
             with open(self._file, encoding="utf-8") as f:
                 self._st.update(json.load(f))
@@ -77,15 +91,21 @@ class Collect:
                 if self._halt.is_set():
                     break
                 try:
-                    start = self._start_of(mailbox)
-                    if start is None:
-                        start = self.add_mailbox(mailbox=mailbox)["start"]
+                    start, shown, before = self._start_of(mailbox), self._shown.get(mailbox), self._st["shown"].get(mailbox)
+                    if start is None or (shown is not None and shown != before):
+                        got = self.add_mailbox(mailbox=mailbox, folders=shown)       # decision 172: the folders that count, for the index
+                        start = got["start"]
+                        if shown is not None and before is not None:              # the first record of a mailbox's folders is what it showed till now
+                            seen = int(self._now() * 1000)                    # each folder new to it, with when it was first shown
+                            self._st["newly"][mailbox] = {**{p: seen for p in set(shown) - set(before)}, **self._newly(mailbox)}   # the older list form made a dict first
+                        if shown is not None and got.get("indexed"):              # kept only once the index has them, so a failure is handed again
+                            self._st["shown"][mailbox] = shown
                     point = self._st["points"].get(mailbox)
                     got = line(self.desk, "mailsvc.fetch_new", lambda: self.desk.mailsvc.fetch_new(mailbox=mailbox, point=point, days=self._days(point, start),
                                                                                                     start=start), raises=True)
                     if got is None:
                         continue
-                    ids, failed = self._take_in(mailbox, got.get("messages") or [], got.get("changes") or [])
+                    ids, failed = self._take_in(mailbox, got.get("messages") or [], got.get("changes") or [], newly=self._newly(mailbox))
                 except Exception as e:  # noqa: BLE001 - one mailbox that fails must not stop the others; its point stays, so nothing is passed over
                     self._unreachable(mailbox, e)
                     continue
@@ -162,11 +182,12 @@ class Collect:
         finally:
             self._look.release()
 
-    def add_mailbox(self, mailbox, start=None):
+    def add_mailbox(self, mailbox, start=None, folders=None):
         """A mailbox new to the desk starts from now, so no backlog is sorted into cards; on the first run (setup not finished) it starts a week back,
         so the past week is sorted once. The search index then works back through its older mail. A mailbox already started keeps its start, read back
-        from the store when the state file is lost.
-        Takes: mailbox (address), start (ms; none = as above). Gives: {"mailbox", "start" (ms), "new": bool}."""
+        from the store when the state file is lost. folders: the folder paths Thunderbird shows for it, handed to the index, which reads all of the
+        mailbox's back mail again when one is new to it (decision 172); the look hands them on whenever they change.
+        Takes: mailbox (address), start (ms; none = as above), folders (optional). Gives: {"mailbox", "start" (ms), "new": bool, "indexed": bool (the index took it)}."""
         mailbox = str(mailbox).lower()
         have = self._start_of(mailbox)
         if have is None:
@@ -179,8 +200,8 @@ class Collect:
                 have = start = int(kept)
             self._st["starts"][mailbox] = start
             self._save()
-        line(self.desk, "index.build", lambda: self.desk.index.build(mailboxes=[mailbox]))
-        return {"mailbox": mailbox, "start": have if have is not None else start, "new": have is None}
+        built = line(self.desk, "index.build", lambda: self.desk.index.build(mailboxes=[mailbox], **({"folders": {mailbox: list(folders)}} if folders is not None else {})))
+        return {"indexed": built is not None, "mailbox": mailbox, "start": have if have is not None else start, "new": have is None}
 
     # ---------------------------------------------------------------------------------------------------- inside
     def _stop(self):
@@ -221,7 +242,11 @@ class Collect:
 
     def _boxes(self):
         got = line(self.desk, "mailsvc.accounts", lambda: self.desk.mailsvc.accounts()) or {}
-        return [str(b["mailbox"]).lower() for b in got.get("mailboxes") or [] if b.get("mailbox")]
+        boxes = [b for b in got.get("mailboxes") or [] if b.get("mailbox")]
+        self._shown = {str(b["mailbox"]).lower(): sorted({str(f.get("path") if isinstance(f, dict) else f) for f in b["folders"]
+                                                          if f and not (isinstance(f, dict) and f.get("counts") is False)})   # only folders that count
+                       for b in boxes if isinstance(b.get("folders"), list) and b["folders"]}
+        return [str(b["mailbox"]).lower() for b in boxes]
 
     def _start_of(self, mailbox):
         return self._st["starts"].get(mailbox)
@@ -236,7 +261,7 @@ class Collect:
                 out[mid] = r
         return out
 
-    def _store_msg(self, mailbox, x, mid, state=None):
+    def _store_msg(self, mailbox, x, mid, state=None, filed=False):
         paths = [f.get("path") if isinstance(f, dict) else f for f in x.get("folders") or []]
         m = {"channel": "email", "mailbox": mailbox, "message_id": mid, "thread": _thread_of(x), "folder": paths[0] if paths else "",
              "hand_on": state is None, "date": x.get("date"), "direction": "out" if x.get("sent") else "in", "from_key": x.get("from"),
@@ -245,14 +270,29 @@ class Collect:
              "list_unsubscribe_post": x.get("list_unsubscribe_post")}
         if state:
             m["state"] = state
+        if filed:
+            m["filed"] = True                                    # kept as filed: never stands in for a copy handed on elsewhere
         return m
 
-    def _take_in(self, mailbox, messages, changes, start=None):
+    def _newly(self, mailbox):
+        """The folders of a mailbox first shown in the last 30 days, with when (ms); older marks are dropped. A list kept by 0.1.32's first build
+        (paths only) counts as shown now."""
+        now, kept = int(self._now() * 1000), self._st["newly"].get(mailbox) or {}
+        if isinstance(kept, list):
+            kept = {p: now for p in kept}
+        kept = {p: t for p, t in kept.items() if now - t < 30 * DAY}
+        if kept:
+            self._st["newly"][mailbox] = kept
+        else:
+            self._st["newly"].pop(mailbox, None)
+        return kept
+
+    def _take_in(self, mailbox, messages, changes, start=None, newly=None):
         """Stores and indexes what the desk does not hold, puts right what changed. Gives (the store ids of the new messages, an own message matched
         to a hand-over not among them; the keys of messages that could not be stored). With start (the 30-day compare) the held messages' read, flag
         and folder are put right from the messages themselves, and those dated before start are not taken into the store."""
         hand = self._hand_overs() if any(x.get("sent") for x in messages) else {}
-        fresh, seen, failed, now = [], set(), set(), int(self._now() * 1000)
+        fresh, seen, failed, now, filed = [], set(), set(), int(self._now() * 1000), 0
         marks = {"read": [], "unread": [], "flagged": [], "unflagged": [], "back": []}
         folders = {}
         index_msgs = []
@@ -272,14 +312,23 @@ class Collect:
             if h is not None and h.get("state") == "not_known":
                 line(self.desk, "gate.check_sent", lambda: self.desk.gate.check_sent(message_id=mid, mailbox=mailbox))
             got = {}
+            # decision 172: mail the daily compare finds that was never in the Inbox (filed by hand, a rule or the server, or in a folder Thunderbird
+            # did not show before) is kept and searchable, never a card
+            # and so is mail a look finds outside the Inbox in a folder Thunderbird showed for the first time, dated before it was first shown: it was
+            # there already, and Thunderbird may fill the folder only looks later (newly: {path: when first shown}, kept for the 30-day span)
+            before = any(when < (newly or {}).get(_path(f), 0) for f in x.get("folders") or [])
+            away = (start is not None or before) and h is None and not x.get("sent") and bool(x.get("folders")) and not _in_inbox(x)
             if start is None or when >= start:
-                got = line(self.desk, "store.save", lambda: self.desk.store.save(messages=[self._store_msg(mailbox, x, mid, "sorted" if h is not None else None)]))
+                got = line(self.desk, "store.save", lambda: self.desk.store.save(messages=[self._store_msg(
+                    mailbox, x, mid, "sorted" if h is not None else "handled" if away else None, filed=away and h is None)]))
                 if got is None:
                     failed.add(x.get("key"))                    # only this one; it is offered again
                     continue
             index_msgs.append(dict(x, mailbox=mailbox))
             if got.get("new"):
-                if h is None:
+                if away:
+                    filed += 1
+                elif h is None:
                     fresh.append(got["new"][0])
                 continue
             if h is not None:
@@ -320,6 +369,8 @@ class Collect:
             line(self.desk, "index.add", lambda: self.desk.index.add(messages=index_msgs), raises=True)
         if failed:
             self.desk.log.error("collect: %d emails of %s could not be stored; they are offered again", len(failed), mailbox)
+        if filed:
+            self.desk.log.info("collect: %d filed emails of %s taken in, kept with no card", filed, mailbox)
         return fresh, failed
 
     def _route(self, fresh, first):

@@ -2,6 +2,29 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.33
+- An add-on is proposed on one card with its build list, one line for each part, and one Approve builds it all. Talk on the card to change the list first.
+- The Rule book shows each rule as one line, its title only; the words show when you open it. New rules get a short title.
+- A text draft on a card names its conversation as the Texts tab lists it (a name, or the number when there is no name), and says when it is a group text.
+- Setup and Settings now say priority people's cards come first when you sort by Importance.
+- Settings, Checking and AI: a Clear notes button clears the notes your assistant carries between chat sessions. Start a new chat session keeps them.
+- A new rule's own card shows the rule as the Rule book does, with Yes, No and Change it under it. Change it opens its words to edit; once the new words are checked, the rule asks for your yes again, and only Yes puts it in use. A rule waiting for your yes in the Rule book or on a card has Change it too.
+
+## 0.1.32
+- On a card about a text, Open the text this card is about, and any Background line from a text, open the whole conversation in Texts at that text, marked.
+- A card's Background also lists your own replies in its conversation, each dated and linked.
+- The Today panel and the Calendar tab read your calendar again as soon as Thunderbird's link comes back, instead of waiting for a reload.
+- Microsoft mailboxes in Thunderbird show every folder, not only subscribed ones, with nothing for you to set.
+- Setup checks that every Microsoft mailbox shows all its folders, and tells you how to fix it if not.
+- The Mail tab lists every folder each mailbox has, such as Archive, Deleted Items and Conversation History, each with a name of its own; Drafts, Junk and Trash open again.
+- Mail in folders the assistant had not seen before is read into search on its own; filed mail it finds is kept without making cards, and never keeps a copy in another mailbox from getting its card.
+- Archive, Deleted Items and other folders listed by date open at their newest mail, however large.
+- After an update that changes Thunderbird's add-on, the What's new card says how to update it in Thunderbird, and marks it done once it is.
+- Settings, Checking and AI: a switch for a new chat session every day, and a button that clears the chat and starts a new session now.
+- Each AI run now counts only its own use, so the day's total and the daily limit are right for the page chat and cards.
+- In Settings, the Hide list and the calendar lists have their name on top and open with one press.
+- Cards sort by Newest first or Oldest first, by date alone; priority people come first only under Importance. Waiting longest is gone (it was Oldest first).
+
 ## 0.1.31
 - A card made from a Slack or other app message opens that message straight from your saved messages.
 - A message edited in its app is updated in your saved messages and search.

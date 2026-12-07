@@ -25,7 +25,7 @@
     if (!T.convs.length) { T.listEl.replaceChildren(D.empty("No texts yet. If your phone is not linked, press Link your phone above.")); return; }
     // each row: the conversation's name only, no message words (decision 107)
     T.listEl.replaceChildren(...T.convs.slice(0, 60).map((c) => h("button", { type: "button", class: "box" + (c.id === T.current ? " on" : ""),
-      on: { click: () => openConv(c.id) } }, D.avatar(c.title), h("span", { class: "grow" }, h("b", { style: "color:var(--fg)" }, c.title)))));
+      on: { click: () => { T.mark = null; openConv(c.id); } } }, D.avatar(c.title), h("span", { class: "grow" }, h("b", { style: "color:var(--fg)" }, c.title)))));
   }
 
   // keepPlace: a live update; the thread is redrawn where it is, and the typed words stay
@@ -41,14 +41,17 @@
     const oldTop = T.threadEl.querySelector(".thread");
     const atEnd = !oldTop || oldTop.scrollTop + oldTop.clientHeight >= oldTop.scrollHeight - 8;
     const prevTop = oldTop ? oldTop.scrollTop : 0;
-    const thread_ = h("div", { class: "thread" }, msgs.slice(-80).map((m) => bubble(m)));
+    const at = T.mark ? msgs.findIndex((m) => m.message_id === T.mark) : -1;      // a text a card named: shown even when older than the last 80
+    const thread_ = h("div", { class: "thread" }, msgs.slice(at < 0 ? -80 : Math.min(at, Math.max(0, msgs.length - 80))).map((m) => bubble(m)));
     T.field = field || h("input", { type: "text", "data-conv": id, placeholder: "Text " + c.title });
     const go = h("button", { type: "submit", class: "btn main" }, "Send");
     T.threadEl.replaceChildren(h("h3", {}, c.title), thread_,
       h("form", { class: "bar", on: { submit: (e) => { e.preventDefault(); send(c, T.field, go); } } },
         h("label", { class: "grow" }, h("span", { class: "vh" }, "Text to " + c.title), T.field), go));
     thread_.scrollTop = keepPlace && !atEnd ? prevTop : thread_.scrollHeight;
-    if (!keepPlace && innerWidth <= 600) T.threadEl.scrollIntoView({ block: "start" });   // on a phone the conversation is below the list
+    const hit = T.goMark && thread_.querySelector(".bub.hit");
+    if (hit) { T.goMark = false; thread_.scrollTop += hit.getBoundingClientRect().top - thread_.getBoundingClientRect().top - (thread_.clientHeight - hit.offsetHeight) / 2; }   // once, as it opens
+    if ((!keepPlace || hit) && innerWidth <= 600) T.threadEl.scrollIntoView({ block: "start" });   // on a phone the conversation is below the list
   }
 
   function bubble(m) {
@@ -61,7 +64,8 @@
     if (D.settings.card_button !== false) {
       kids.push(D.cardButton("text:" + m.message_id, "I make a card from this text.", () => ({ channel: "text", message_id: m.message_id, thread: m.thread })));
     }
-    return h("div", { class: "bub" + (outgoing(m) ? " me" : ""), title: D.when(m.date, true) }, kids);
+    const hit = !!T.mark && m.message_id === T.mark;                      // the text a card is about (decision 170)
+    return h("div", { class: "bub" + (outgoing(m) ? " me" : "") + (hit ? " hit" : ""), title: D.when(m.date, true), ...(hit ? { "aria-current": "true" } : {}) }, kids);
   }
 
   // a picture that came with a text: fetched once, when it comes near the screen (never dozens in one burst)
@@ -168,5 +172,16 @@
     },
   };
   D.linkPhone = () => { D.go("texts"); linkPhone(); };
-  D.openText = (id) => { T.current = id; D.go("texts"); };
+  // a text that a card, a Background line or a search names: its whole conversation opens in Texts, scrolled to that text and marked (decision 170).
+  // thread: the conversation, when the caller knows it; else it is read from the store by the text's message_id
+  D.openText = async (thread, messageId) => {
+    let id = thread;
+    if (id == null || id === "") {
+      const r = await desk.data("addition_message", { channel: "text", message_id: messageId }), m = Array.isArray(r) ? r[0] : null;
+      if (!m || m.thread == null) { D.note(Array.isArray(r) ? "That text is not in the assistant." : "That text could not be opened. " + D.why(r), true); return; }
+      id = m.thread;
+    }
+    T.current = String(id); T.mark = messageId || null; T.goMark = !!messageId;
+    D.go("texts");
+  };
 })();

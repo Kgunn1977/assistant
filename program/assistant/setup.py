@@ -373,16 +373,31 @@ class Setup:
         self._done("addon", f"The add-on, version {want}, answers from Thunderbird.")
         return ""
 
-    def _boxes(self):
-        return [b for b in (self.desk.mailsvc.accounts() or {}).get("mailboxes") or [] if b.get("mailbox")]
+    def _boxes(self, whole=False):
+        got = self.desk.mailsvc.accounts() or {}
+        boxes = [b for b in got.get("mailboxes") or [] if b.get("mailbox")]
+        return (boxes, got.get("folder_step")) if whole else boxes
 
     def _do_mailboxes(self, g):
-        boxes = self._boxes()
+        boxes, step = self._boxes(whole=True)
         if not boxes:
             return "Thunderbird has no mailbox yet. Add yours there, then press Look again."
         if not g.get("right"):
             return ""
-        self._done("mailboxes", f"Thunderbird gave {len(boxes)}: " + ", ".join(b["mailbox"] for b in boxes))
+        # decision 171: a Microsoft mailbox must show every folder in Thunderbird, not only subscribed ones; the add-on switches it with each list of
+        # mailboxes and reads the setting back, so this step passes only on what Thunderbird says now
+        if not (isinstance(step, dict) and step.get("ok")):      # an older add-on, or its folder step failed: nothing is known of any mailbox
+            return ("The mail add-on could not read whether Thunderbird shows every folder of your mailboxes: " +
+                    (str(step.get("why")) if isinstance(step, dict) and step.get("why") else "this add-on does not say; it may be an older one") +
+                    ". Close Thunderbird and open it again so the add-on starts afresh, then press These are right again.")
+        some = [b for b in boxes if b.get("microsoft") and b.get("all_folders") is not True]      # microsoft: an IMAP mailbox on a Microsoft host only
+        if some:
+            return ("Thunderbird still shows only some folders of " + ", ".join(b["mailbox"] for b in some) + ": " +
+                    "; ".join(b.get("folders_why") or ("its setting could not be read" if b.get("all_folders") is None else "the setting did not change") for b in some) +
+                    ". In Thunderbird, right-click that mailbox, choose Settings, then Server Settings, Advanced, untick Show only subscribed folders, press OK, "
+                    "then press These are right again.")
+        self._done("mailboxes", f"Thunderbird gave {len(boxes)}: " + ", ".join(b["mailbox"] for b in boxes)
+                   + ("; every folder shows for " + ", ".join(b["mailbox"] for b in boxes if b.get("microsoft")) if any(b.get("microsoft") for b in boxes) else ""))
         return ""
 
     # ---- getting to know you: one question at a time; where it is is kept in setup_state.json under "interview", so a restart carries on
@@ -766,13 +781,13 @@ class Setup:
             where = f"I found {now['found']} in {now['where']}. Correct it if it is wrong." if now["found"] else \
                 f"I found no address or number for {now['person']} in your contacts or your mail. Type one, or skip this person."
             return {"title": f"{now['person']}'s email address or phone number",
-                    "says": [where, "With an address or number, their mail and texts are never hidden by themselves and their cards come first in your list."],
+                    "says": [where, "With an address or number, their mail and texts are never hidden by themselves and their cards come first when you sort your list by Importance."],
                     "fields": [f("address", "Email address or phone number", value=now["found"])], "buttons": [go("This is right"), go("Skip this person", skip_person=True)]}
         return {"role": {"title": f"{area}: what is your role in that area of life?",
                          "says": ["Your role tells me what needs you in this area and what is someone else's. It may stay empty."],
                          "fields": [f("answer", "Your role")]},
                 "people": {"title": f"{area}: is there anyone in particular that you work closely with in that area?",
-                           "says": ["They become your priority people: their mail is never hidden by itself, and their cards come first in your list. "
+                           "says": ["They become your priority people: their mail is never hidden by itself, and their cards come first when you sort your list by Importance. "
                                     "Name them with commas between, or leave it empty. I look for each one's address next."],
                            "fields": [f("answer", "Their names", "long")]},
                 "notes": {"title": f"{area}: is there anything else you want me to know about that area?",
@@ -1298,7 +1313,7 @@ class Setup:
                 self._note("update-failed", "The update was not put in", f"Version {asked} was not put in, and version {now or 'before'} runs. "
                            f"The reason is in install.log in the folder {self._root} copies.")
             if now and was and was != now and not here.get("restored_from"):
-                self._changelog(was, now)
+                self._changelog(was, now, here.get("copy"))
             if now and was and (was != now or at != was_at) and not here.get("restored_from"):     # a new install, even of the same version (note 24)
                 got = line(self.desk, "changes.reapply", lambda: self.desk.changes.reapply(version=now, at=at), default={})
                 if got.get("ok") is False:
@@ -1311,13 +1326,25 @@ class Setup:
         except Exception as e:  # noqa: BLE001 - the desk runs either way
             self.desk.log.error("after the start: %s: %s", type(e).__name__, e)
 
-    def ready(self):
+    def ready(self, addon=None):
         """At every 15-minute look and at each start: GitHub is asked for the newest released version, and Claude Code fetches one newer than any
         here (in the background, never two at once). A newer version on this computer gets one card at the top saying it is ready, with Update; the
-        card closes itself once no newer version is waiting (it was put in).  Gives: {"ready": version} or {"ready": None}."""
+        card closes itself once no newer version is waiting (it was put in). addon: the add-on version Thunderbird's link reports, when linked; once
+        it is the one an update brought, the What's new card's Thunderbird steps are marked done (decision 176).
+        Gives: {"ready": version} or {"ready": None}."""
         here = self._installed()
         self._look_github(here)
+        self._addon_in(addon)
         return self._ready_card(here)
+
+    def _addon_in(self, addon):
+        with self._lock:
+            w = self._st.get("addon_wait")
+            if not w or not addon or _number(addon) < _number(w.get("version")):
+                return
+            line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content=self._changes_content(w, done=True)))
+            self._st.pop("addon_wait", None)
+            self._save()
 
     def _ready_card(self, here):
         with self._lock:
@@ -1346,14 +1373,65 @@ class Setup:
             self._save()
         return {"ready": new["version"]}
 
-    def _changelog(self, was, now):
+    def _changelog(self, was, now, copy=None):
         """After an update: one card, just below the rebuild countdown, with what changed in every version after the one you had, up to this one,
-        from CHANGES.md beside the program. It stays until you press Got it."""
+        from CHANGES.md beside the program. It stays until you press Got it. When the Thunderbird add-on's code differs from the one in the copy kept
+        before the update, the card ends with the steps to update it in Thunderbird now (decision 176); otherwise it says nothing of Thunderbird."""
         lines = self._lines(os.path.join(os.path.dirname(os.path.abspath(__file__)), "CHANGES.md"), was, now)
-        if lines:
-            line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
-                "kind": "summary", "key": f"changes-{now}", "top": True, "as_is": True, "title": f"What's new in version {now}",
-                "text": f"You had version {was}. What changed since then:", "lines": lines}))
+        addon = self._addon_changed(copy)
+        if not lines and not addon:
+            return
+        w = {"was": was, "now": now, "lines": lines, "version": addon}
+        if addon:
+            with self._lock:
+                self._st["addon_wait"] = w
+                self._save()
+        line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content=self._changes_content(w, done=False)))
+
+    @staticmethod
+    def _changes_content(w, done):
+        """The What's new card: its change lines, and when the add-on changed, the Thunderbird steps, or once done, that they are done. Done is
+        written only on a card still open (only_open), never as a new one."""
+        lines = list(w["lines"])
+        if w.get("version") and done:
+            lines.append(f"Done: Thunderbird runs the new add-on, version {w['version']}.")
+        elif w.get("version"):
+            lines.append(f"This update changes the Thunderbird add-on (version {w['version']}). Update it now in Thunderbird: press the menu button "
+                         "(three lines, top right), then Add-ons and Themes. Press the gear button (Tools for all add-ons), then Check for Updates. "
+                         "If Thunderbird says the add-on will be updated when it restarts, close Thunderbird and open it again.")
+        c = {"kind": "summary", "key": f"changes-{w['now']}", "top": True, "as_is": True, "title": f"What's new in version {w['now']}",
+             "text": f"You had version {w['was']}. What changed since then:", "lines": lines}
+        return {**c, "only_open": True} if done else c
+
+    def _addon_changed(self, copy):
+        """The add-on version this program ships when its code differs from the add-on in copy (the program kept before the update); None when the
+        same, or when there is no copy to compare with. The manifest's version line is left out: every release numbers the add-on anew (decision 100)."""
+        if not copy:
+            return None
+        here, before = (self._addon_print(os.path.join(f, "addon-ship")) for f in (self._root, copy))
+        if not here or not before or here[0] == before[0]:
+            return None
+        return here[1]
+
+    @staticmethod
+    def _addon_print(folder):
+        """(what the add-on's files hold, with the version line left out, and its version), or None when it is not there."""
+        import hashlib
+        if not os.path.isfile(os.path.join(folder, "manifest.json")):
+            return None
+        h, version = hashlib.sha256(), ""
+        for top, dirs, files in os.walk(folder):
+            dirs.sort()
+            for name in sorted(files):
+                path = os.path.join(top, name)
+                with open(path, "rb") as f:
+                    data = f.read()
+                rel = os.path.relpath(path, folder).replace(os.sep, "/")
+                if rel == "manifest.json":
+                    version = (re.search(rb'"version":\s*"([^"]*)"', data) or [b"", b""])[1].decode()
+                    data = re.sub(rb'^(\s*"version":\s*)"[^"]*"', rb'\1""', data, count=1, flags=re.M)
+                h.update(rel.encode() + b"\0" + data.replace(b"\r\n", b"\n") + b"\0")
+        return h.hexdigest(), version
 
     def versions(self):
         """For Settings, Updates: the version this assistant runs, the newer one waiting if any, and the change log from CHANGES.md,

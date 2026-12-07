@@ -46,6 +46,9 @@ TAGS = {"need": "Needs your OK", "q": "Question", "fyi": "For you to know"}
 NOTE_TAGS = {"question": ("q", "Question"), "junk": ("q", "Question"), "problem": ("need", "Problem"), "summary": ("fyi", "Summary"), "change": ("need", "Change"),
              "allow": ("need", "Needs your OK"), "app_send": ("need", "Needs your OK")}
 CARD_FORMAT = 1                      # raise by one when a change in this program changes how a card is written or shown
+ADDON_CARD = ("This card is one add-on. The bullets on the card are its build list, one for each part, and are always shown. When the owner's words "
+              "here change how the add-on is built, answer with act build_list and the whole revised plan, every part; the card is then written "
+              "again from it. Never change the list without his words.")
 CARD_BRIEFS = ("card.md", "card_check.md", "card_edit.md", "writing.md")    # the briefs that write a card; a change in any of them rebuilds the cards
 STD = {"got": ("Got it", "Closes this card. Nothing is sent."),
        "hide": ("Hide these", "No more cards for mail like this. It still arrives in your mailbox."),
@@ -404,6 +407,8 @@ class Cards:
         if n not in self._mine:
             again = "The assistant stopped while this was being asked, so it may have been asked before. Look first at what is already done."
             message = f"{again}\n\n{message}" if isinstance(message, str) else {"note": again, "of": message}
+        if str(c.get("note_key") or "").startswith("change-"):         # an add-on's card carries its own instruction, never the card brief (decision 181)
+            message = f"{ADDON_CARD}\n\n{message}" if isinstance(message, str) else {"note": ADDON_CARD, "of": message}
         call = {"button": "cards.press", "words": "cards.say", "main_question": "cards.say"}.get(r["kind"], "cards.judge")
         return self.desk.runner.helper(card=str(r["card"]), message=message, kind=r["kind"], sub_card=d.get("sub"), messages=d.get("messages") or [],
                                        yes=d.get("yes"), yours=bool(d.get("yours")), own_sent=bool(c.get("own_sent")), date=d.get("date"),
@@ -1307,7 +1312,7 @@ class Cards:
         if saved.get("name") == "hide" and self._has("rules"):     # a hide press's rule is in use at level 2 at once (decision 110)
             words = got.get("words") if by == "subject" else None
             made = line(self.desk, "rules.propose", lambda: self.desk.rules.propose(
-                text={"when": f"mail from {sender} comes" + (f' with "{words}" in its subject' if words else ""), "do": "hide it",
+                text={"name": f"Hide {words or sender}"[:80], "when": f"mail from {sender} comes" + (f' with "{words}" in its subject' if words else ""), "do": "hide it",
                       "because": "you pressed Hide these, " + ("Subject" if words else "Email address"), "unless": "", "does": {"type": "hide"}},
                 categories={"channel": m["channel"], "senders": [sender], "subjects": [{"name": words, "words": [words]}] if words else []},
                 card=str(c["id"]), kind_press=True)) or {}
@@ -1329,7 +1334,7 @@ class Cards:
             return {"done": False, "why": "Say what kind of mail it is."}
         if not self._has("rules"):
             return {"done": False, "why": "Rules are not built yet."}
-        got = self.desk.rules.propose(text={"when": f"mail from {sender} is {kind}", "do": "hide it", "because": "you pressed Hide these, This kind",
+        got = self.desk.rules.propose(text={"name": f"Hide {kind}"[:80], "when": f"mail from {sender} is {kind}", "do": "hide it", "because": "you pressed Hide these, This kind",
                                             "unless": "", "does": {"type": "hide"}},
                                       categories={"channel": "email", "senders": [sender]}, card=str(c["id"]), kind_press=True) or {}
         if not got.get("received"):
@@ -1970,7 +1975,7 @@ class Cards:
     def open_note(self, content):
         """A card with no message behind it: what the caller gives is the card's matter, and its helper writes the card (note 52). Takes: content {kind
         (problem, question, junk, summary, change, allow, app_send, addition), key (one card per key while it is open; the same key gives its helper a new
-        turn), title, text, draft, buttons [{face, hover, does {call, args}}] (offered actions), lines, ticks, rule, only_connection (a card an add-on
+        turn), only_open (as_is only: change the open card of that key, never make one), title, text, draft, buttons [{face, hover, does {call, args}}] (offered actions), lines, ticks, rule, only_connection (a card an add-on
         made: the one Claude connection its helper turns may use, "" for none; given back by record), system (a problem with the system
         itself)}.  Gives: {"card": id}."""
         x = content or {}
@@ -2005,6 +2010,8 @@ class Cards:
                     c.update(**extra)
                     self._put(con, c)
                     return {"card": c["id"]}
+                if x.get("only_open"):                                # a change to a card that may have been closed: never a new card
+                    return {"card": None}
                 data = {"about": None, "sender": "Your assistant", "date": _iso(), "title": title, "covers": [], "shown": 0, "fails": 0, "own_sent": False, "questions": [],
                         "due": False, "note": kind, **extra}
                 n = con.execute("INSERT INTO cards(status, note_key, listed, made, find, data) VALUES('open',?,1,?,?,?)",
@@ -2185,12 +2192,19 @@ class Cards:
 
     def _rule_asks(self, con, c, book):
         """The rules this card proposed that still wait for his answer, each as the Rule book gives it, on a card not closed; never one whose own card
-        rule-<n> is open, whose check failed, or a kind_press rule (notes 27, 31)."""
+        rule-<n> is open, whose check failed, or a kind_press rule (notes 27, 31). On a rule's own card rule-<n>, that rule, marked own, with its question
+        (decision 182): it is asked there and nowhere else."""
         if c["status"] == "closed":
             return []
         out = []
         for r in book:
-            if r.get("state") != "proposed" or str(r.get("card")) != str(c["id"]) or r.get("kind_press") or (r.get("check") or {}).get("state") == "failed":
+            if r.get("state") != "proposed" or (r.get("check") or {}).get("state") == "failed":
+                continue
+            if str(c.get("note_key") or "") == f"rule-{r['rule']}":
+                if r.get("question"):
+                    out.append({**r, "own": True})
+                continue
+            if str(r.get("card")) != str(c["id"]) or r.get("kind_press"):
                 continue
             if con.execute("SELECT 1 FROM cards WHERE status<>'closed' AND note_key=?", (f"rule-{r['rule']}",)).fetchone():
                 continue
@@ -2206,6 +2220,10 @@ class Cards:
         kind = _s(self._content(con, c).get("kind_of_mail"), 60) if m is not None and m["channel"] == "email" else ""
         shape = {**self._shape(con, c), "hide_from": sender, "hide_subject": _subject(m["subject"]) if m is not None else "", "hide_kind": kind,
                  "top": int(c.get("top") or 0), "rule_asks": self._rule_asks(con, c, book)}
+        own = {str(r["rule"]) for r in shape["rule_asks"] if r.get("own")}
+        if own:                                                       # decision 182: its Yes and No are under the rule drawn on it, not twice
+            shape["buttons"] = [b for b in shape["buttons"] if not ((b.get("does") or {}).get("call") == "rules.confirm"
+                                                                     and str(((b.get("does") or {}).get("args") or {}).get("rule")) in own)]
         for a in acts:
             if str(a.get("card")) != str(c["id"]):
                 continue

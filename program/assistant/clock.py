@@ -150,7 +150,8 @@ class Clock:
                         wanted.append(("addon", "Thunderbird is not linked to the assistant", said))
             line(self.desk, "cards.wake", lambda: self.desk.cards.wake())
             ran.append("cards.wake")
-            line(self.desk, "setup.ready", lambda: self.desk.setup.ready())                  # a newer version waiting: its card on top
+            addon = link.get("version") if checking and isinstance(link, dict) and link.get("linked") else None
+            line(self.desk, "setup.ready", lambda: self.desk.setup.ready(addon=addon))       # a newer version waiting: its card on top
             ran.append("setup.ready")
             line(self.desk, "notify.consider", lambda: self.desk.notify.consider())          # alerts held in quiet hours
             texts = line(self.desk, "texts.status", lambda: self.desk.texts.status())
@@ -334,7 +335,7 @@ class Clock:
                 done.add(name)
 
         step("summary", "main.summary", lambda: self.desk.main.summary())
-        step("new_day", "main.new_day", lambda: self.desk.main.new_day())
+        step("new_day", "main.new_day", lambda: self.desk.main.new_day())             # with the daily session off it says fresh (decision 173)
         step("month", "collect.check_month", lambda: self.desk.collect.check_month())
         self._st["nightly_steps"] = {"date": today, "done": sorted(done)}
         self._save()

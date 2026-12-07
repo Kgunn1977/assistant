@@ -119,7 +119,7 @@
       D.frame(el, "Calendar", ticks, h("div", { class: "row" }, Object.values(vb), D.button("Back", () => move(-1)), D.button("Today", () => { K.from = today(new Date()); redraw(); }), D.button("Next", () => move(1)), D.button("New event", () => form(place), "own")), place, K.panel, K.box);
       mark(); filters(ticks); load();
     },
-    changed(all) { if (all.some((c) => c.line || c.again)) load(); },
+    changed(all) { if (all.some((c) => c.line || c.again || c.mail_link)) load(); },
   };
 
   // the Today panel, beside the cards: read when the cards are shown and after a change to the calendar

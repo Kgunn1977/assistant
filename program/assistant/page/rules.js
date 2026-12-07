@@ -9,7 +9,8 @@
 
   const channel = (c) => (!c || c === "email" ? "Email" : c === "text" ? "Texts" : String(c).replace("addition:", ""));
   const groupOf = (r) => { const c = r.categories || {}, s = (c.subjects || [])[0]; return (s && (s.name || s)) || (c.senders || [])[0] || (c.domains || [])[0] || "Everything else"; };
-  const titleOf = (r) => { const t = String(r.name || "").trim() || sentence(r); return t.length > 90 ? t.slice(0, 87).replace(/\s+\S*$/, "") + "..." : t; };
+  // decision 180: a folded rule is its title alone: its name, or with none, what it is about (the line once drawn above it); its words only when opened
+  const titleOf = (r) => { const g = String(groupOf(r)), t = String(r.name || "").trim() || (g !== "Everything else" ? g : sentence(r)); return t.length > 90 ? t.slice(0, 87).replace(/\s+\S*$/, "") + "..." : t; };
   const sentence = (r) => "When " + String(r.when || "").replace(/^when\s+/i, "").replace(/[.\s]+$/, "") + ", " + String(r.do || "").replace(/^./, (x) => x.toLowerCase()).replace(/[.\s]+$/, "") + ".";
   // what the desk answered, in plain words; only its own word for it counts as done
   function said(r, done) {
@@ -64,13 +65,16 @@
   };
   async function ruleOf(id) { const r = await desk.data("rules", { book: true }); return ((r && r.rules) || []).find((x) => String(x.rule) === String(id)); }
 
+  // decision 182: a rule that waits can be changed where it is asked: a Change it beside Yes and No when its question has none, opening the same word boxes
+  const CHANGE = (r) => ({ face: "Change it", hover: "Change its words. Your words are checked against your other rules, then it asks for your yes again.", does: { call: "rules.confirm", args: { rule: r.rule, answer: "change" } } });
+  const withChange = (bs, r) => (bs.some((b) => (b.does || {}).call === "rules.confirm") && !bs.some((b) => ((b.does || {}).args || {}).answer === "change") ? bs.concat(CHANGE(r)) : bs);
   // a rule that waits: its words, the question on it, or where its check stands
   function ruleAsk(r, card) {
     const q = r.question, note = h("span", { class: "small", role: "status" });
     const again = r.check && r.check.state === "failed" ? D.button("Try again", async (e) => { e.target.disabled = true; note.textContent = D.did(await desk.press("rule_check", { rule: r.rule }))[1]; }) : null;
     return h("div", { class: "col" }, WORDS.filter(([k]) => r[k]).map(([k, l]) => h("div", { class: "fact" }, h("span", { class: "lab" }, l), h("p", {}, r[k]))),
       q && q.question !== "new" ? h("div", { class: "words" }, q.text || q.title || "") : null,
-      q ? D.programButtons(q.buttons || [], r, card) : again ? h("div", { class: "row" }, "The check of this rule failed.", again, note) : h("p", {}, "It is being checked against your other rules."));
+      q ? D.programButtons(withChange(q.buttons || [], r), r, card) : again ? h("div", { class: "row" }, "The check of this rule failed.", again, note) : h("p", {}, "It is being checked against your other rules."));
   }
 
   // the Rule book's whole card for a waiting rule; a card that proposed it shows the same, its presses carrying that card
@@ -148,7 +152,7 @@
       h("section", { class: "glass col" }, h("h2", {}, "What the levels mean"), h("div", { class: "form" }, h("div", { class: "sunk" }, h("b", {}, LEVELS[1]), h("p", {}, "I put it on the card. You decide.")),
         h("div", { class: "sunk" }, h("b", {}, LEVELS[2]), h("p", {}, "I do it and tell you each morning.")), h("div", { class: "sunk" }, h("b", {}, LEVELS[3]), h("p", {}, "I do it. The morning summary lists it."))),
         h("p", {}, "Only you can raise a level. If you say an action was wrong, that rule goes back to level 1.")),
-      ...[...groups].map(([g, list]) => h("section", { class: "col" }, h("h2", {}, g), list.map(ruleView))),
+      [...groups.values()].flat().length ? h("section", { class: "col" }, [...groups.values()].flat().map(ruleView)) : null,
       more("Refused", of("refused", "dropped"))].filter(Boolean));
   }
 

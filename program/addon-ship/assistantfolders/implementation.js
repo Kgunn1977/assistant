@@ -1,44 +1,64 @@
-/* deskfolders: no functions. When the add-on starts, and whenever Thunderbird loads or adds a mail server, every IMAP mailbox on a Microsoft host
-   (outlook.office365.com and the like) is set to show all its folders, not only subscribed ones, and Thunderbird is asked once to find its folders,
-   so they appear in the folder pane without a restart. Every other mailbox is left as it is. A mailbox already showing all folders is not touched.
-   Nothing of the assistant's own folder lists changes here. The log names the server's key and host, never an address.
+/* deskfolders.showAll(): every IMAP mailbox on a Microsoft host (outlook.office365.com and the like) is set to show all its folders, not only subscribed
+   ones, and Thunderbird is asked once to find its folders, so they appear in the folder pane without a restart. Every other mailbox is left as it is. A
+   mailbox already showing all folders is not touched. The first call also watches for mail servers Thunderbird loads or adds later, and does the same to
+   them. assistant-ops.js calls it when the add-on starts, when an account is made, and with each list of mailboxes, which setup checks (decision 171:
+   the Experiment "startup" event did nothing on Thunderbird 161, so nothing here waits for it). Microsoft is told by the host name alone. Gives one line
+   per IMAP mailbox: {account, server, host, microsoft, was (showing only subscribed folders before), now (as Thunderbird's setting reads back), changed,
+   asked (Thunderbird was asked to find its folders; whether it has is not known here: the folders it lists show it), why}. Never an address: account and
+   server keys and the host only.
    Everything is inside one function: all Experiment scripts share one global. */
 this.deskfolders = (() => {
   const { ExtensionCommon } = ChromeUtils.importESModule("resource://gre/modules/ExtensionCommon.sys.mjs");
   const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
   const MICROSOFT = /(^|\.)(office365\.com|office365\.us|outlook\.com|office\.com|hotmail\.com|live\.com|outlook\.cn)$/i;
+  let listener = null;
 
-  // One server: true when it was changed. A Microsoft IMAP server showing only subscribed folders gets all folders and one folder discovery.
-  function allFolders(server) {
+  // One server: its line, or null when it is not a Microsoft IMAP server. Showing only subscribed folders becomes all folders, then one discovery.
+  function allFolders(server, account) {
+    if (!server || server.type !== "imap") return null;
+    const out = { account: account || null, server: String(server.key), host: String(server.hostName || ""), microsoft: MICROSOFT.test(String(server.hostName || "")),
+      was: null, now: null, changed: false, asked: false, why: "" };
     try {
-      if (!server || server.type !== "imap" || !MICROSOFT.test(String(server.hostName || ""))) return false;
       const imap = server.QueryInterface(Ci.nsIImapIncomingServer);
-      if (!imap.usingSubscription) return false;
-      imap.usingSubscription = false;
-      try { server.performExpand(null); }                    // null: no window and no prompts (a window or a yes/no, depending on the version)
-      catch (e) { console.log("assistant-folders: " + server.key + " (" + server.hostName + ") shows all folders; finding them waits for its next connection: " + String((e && e.name) || e)); return true; }
-      console.log("assistant-folders: " + server.key + " (" + server.hostName + ") shows all folders now (it showed only subscribed ones); Thunderbird is finding them");
-      return true;
+      out.was = !!imap.usingSubscription;
+      if (out.was && out.microsoft) {
+        imap.usingSubscription = false;
+        out.changed = true;
+        if (Services.io.offline) out.why = "Thunderbird is offline: it finds the folders at its next connection";
+        else {
+          try { server.performExpand(null); out.asked = true; }      // null: no window and no prompts
+          catch (e) { out.why = "finding its folders waits for its next connection: " + String((e && e.name) || e); }
+        }
+      }
+      out.now = !!imap.usingSubscription;
     } catch (e) {
-      console.log("assistant-folders: could not change " + String(server && server.key) + ": " + String((e && e.name) || e));
-      return false;
+      out.why = "could not change it: " + String((e && e.name) || e);
     }
+    if (out.changed || out.why) console.log("assistant-folders: " + JSON.stringify(out));
+    return out;
+  }
+
+  function showAll() {
+    if (!listener) {
+      listener = { onServerLoaded: (server) => allFolders(server, null), onServerUnloaded() {}, onServerChanged() {} };
+      MailServices.accounts.addIncomingServerListener(listener);
+    }
+    const lines = [];
+    for (const account of MailServices.accounts.accounts) {
+      const l = allFolders(account.incomingServer, String(account.key));
+      if (l) lines.push(l);
+    }
+    return lines;
   }
 
   return class extends ExtensionCommon.ExtensionAPI {
-    onStartup() {
-      for (const account of MailServices.accounts.accounts) allFolders(account.incomingServer);
-      this.listener = { onServerLoaded: (server) => allFolders(server), onServerUnloaded() {}, onServerChanged() {} };
-      MailServices.accounts.addIncomingServerListener(this.listener);
-    }
-
     onShutdown() {
-      if (this.listener) MailServices.accounts.removeIncomingServerListener(this.listener);
-      this.listener = null;
+      if (listener) MailServices.accounts.removeIncomingServerListener(listener);
+      listener = null;
     }
 
     getAPI() {
-      return { deskfolders: {} };
+      return { deskfolders: { showAll: async () => showAll() } };
     }
   };
 })();

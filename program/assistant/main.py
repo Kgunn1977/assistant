@@ -122,7 +122,7 @@ class Main:
             return not_built("runner")
         card = None if card in (None, "") else str(card)
         with self._lock:
-            hold = self._old_day() and not self._failed_lately()
+            hold = (self._old_day() or bool(self._kept("pressed_new"))) and not self._failed_lately()      # a pressed new session too
             with self._db.write() as con:
                 con.execute("INSERT INTO main_lines(message_id, who, words, time, card, state) VALUES(?,'you',?,?,?,?)",
                             (message_id, dbx.safe(words), self._time(), card, "held" if hold else "working"))
@@ -201,13 +201,19 @@ class Main:
         return {"answered": True, "turn": turn}
 
     # ------------------------------------------------------------------------------------------------------- new_day
-    def new_day(self, done=None):
-        """After midnight: has the old session write its notes, then drops it.  Takes: nothing.  Gives: {"queued": job}, {"waiting": True} while that run
-        is in line, {"fresh": True} when there is no older session.  Internal: done (the notes): {"saved": bool}; then the held messages go on."""
+    def new_day(self, done=None, now=False):
+        """After midnight: has the old session write its notes, then drops it; with the setting daily_session off, the session goes on across days
+        and the chat is never held for notes (decision 173).  Takes: nothing; or now (Start a new chat session, pressed in Settings: the chat shown
+        is cleared at once and today's session too writes its notes and is dropped).  Gives: {"queued": job}, {"waiting": True} while that run is
+        in line, {"fresh": True} when there is no older session.  Internal: done (the notes): {"saved": bool}; then the held messages go on."""
         with self._lock:
             if done is None:
-                if getattr(self.desk, "runner", None) is None or not self._old_day():
+                if now:
+                    self._clear_chat()
+                if getattr(self.desk, "runner", None) is None or not (self._kept("day") if now else self._old_day()):
                     return {"fresh": True}
+                if now:
+                    self._keep("pressed_new", "1")
                 before = self._kept("notes_job")
                 got = self._ask_notes()
                 return {"waiting": True} if str(got["queued"]) == before else got
@@ -217,6 +223,7 @@ class Main:
                 words = str(done.get("words") or "").strip()
                 if words:                                        # no words at all: the notes there are stay
                     self.notes(notes=words)
+                self._keep("pressed_new", None)
                 self._keep("day", None)                          # the runner drops the session once this has answered
                 self._keep("notes_failed", None)
             else:
@@ -241,7 +248,16 @@ class Main:
 
     def _old_day(self):
         day = self._kept("day")
-        return bool(day) and day != self._now().date().isoformat()
+        if not day or day == self._now().date().isoformat():
+            return False
+        return line(self.desk, "settings.get", lambda: self.desk.settings.get("daily_session"), True) is not False      # decision 173: the switch
+
+    def _clear_chat(self):
+        """The chat shown starts empty: its lines are kept, only those before the press are no longer shown."""
+        with self._db.read() as con:
+            top = con.execute("SELECT max(id) FROM main_lines").fetchone()[0]
+        self._keep("chat_from", str(top or 0))
+        line(self.desk, "web.refresh", lambda: self.desk.web.refresh(change={"chat": {"cleared": True}}))
 
     def _begin_day(self):
         if not self._kept("day"):
@@ -256,8 +272,11 @@ class Main:
         """The chat's lines, so a reload shows them.  Takes: before (a line's number: only older ones), n.
         Gives: {"lines": [chat line, oldest first], "more": bool}."""
         n = max(1, min(int(n or 100), 500))
+        start = int(self._kept("chat_from") or 0)               # decision 173: lines before Start a new chat session are not shown
         with self._db.read() as con:
-            rows = con.execute("SELECT * FROM main_lines WHERE (? IS NULL OR id<?) ORDER BY id DESC LIMIT ?", (before, before, n + 1)).fetchall()
+            rows = con.execute("SELECT * FROM main_lines l WHERE id>? AND (? IS NULL OR id<?) AND NOT EXISTS (SELECT 1 FROM main_lines y"   # nor a reply
+                               " WHERE y.message_id=l.message_id AND y.who='you' AND y.id<=?) ORDER BY id DESC LIMIT ?",       # to words before
+                               (start, before, before, start, n + 1)).fetchall()
         return {"lines": [self._shown(r) for r in reversed(rows[:n])], "more": len(rows) > n}
 
     def notes(self, notes=None):

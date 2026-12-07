@@ -25,7 +25,7 @@ Hand it in with `act` (write), last of all: "received" ends your turn. Its rows,
    - what it will likely take, and where to get it
    Leave out a packet that has nothing true to say. Use bullets, never numbers.
    No more than about six bullets in all; what is only background goes in Background.
-3. Background: one short dated line for each earlier thing that bears on this. Each line links its source (the email, PDF or image) by the real id the assistant gave you. Side findings go here. Could not confirm goes inside Background.
+3. Background: the card's history. One short dated line for each earlier thing that bears on this, and one for each reply {first name} sent in this card's conversation (its messages with direction out), even when What this is already tells of it. Each line links its source (the email, text, PDF or image) by the real id the assistant gave you. Side findings go here. Could not confirm goes inside Background.
 4. Buttons: the answers to the card's question (see Buttons), short on the face, longer on hover (one line saying exactly what will happen).
 5. Sub-cards, if any.
 6. Timing: the date or deadline in one line, or that there is none.

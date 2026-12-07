@@ -27,7 +27,8 @@ HELP = {
             "contact's id], contact {vcard, book_id, id}.",
     "act": "Write (content), close (reason, evidence), sub_close (sub_card, reason, evidence) or park (wait: sub_card, until, whose) your card; "
            "draft an email or text; propose (text, categories), vote on (rule, up, why) or note the use of a rule (rule_used: rule); for an "
-           "addition, bring_in (message) and own_card (title, text).",
+           "addition, bring_in (message) and own_card (title, text); on an add-on's change card, after the owner's words there change what it builds, "
+           "build_list (plan: the whole new plan, every part).",
     "ask": "Leave a request for the main session. It never waits; the answer comes as your card's next turn.",
     "main": "Main session only: ask a card a question (ask_card: card_asked, question), or a reserved tool with the owner's Allow (reserved: "
             "tool, input, why). Only in a turn the owner's own chat message started: propose_change (plan), open_card for a message "
@@ -53,7 +54,7 @@ FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops i
              "event_add": _EVENT + " ics", "event_change": _EVENT, "event_remove": _EVENT,
              **dict.fromkeys(("contact_add", "contact_change", "contact_remove"), "items contact"), "draft": _DRAFT},
     "act": {"write": "content", "close": "reason evidence", "sub_close": "sub_card reason evidence", "wait": "sub_card until whose", "draft": _DRAFT,
-            "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text"},
+            "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text", "build_list": "plan"},
     "main": {"ask_card": "card_asked question", "reserved": "tool input why", "propose_change": "plan", "open_card": _MSG + " channel thread", "close_card": "card_asked"},
     "app": {"mark": "session mode email fingerprint", "send": "email"},
     "apptools": {"list": "", "use": "connector task ask tool input", "check": "tool input job", "answer": "ask"},
@@ -84,13 +85,15 @@ KIND = {  # a field's form; one not here is plain text
     "answer": {**_STR, "enum": ["accept", "maybe", "decline"]}, "files": {"type": "array", "description": "[{name, type, path (a file of this card)}]"},
     "then": {**_STR, "enum": ["close", "wait"]}, "wait_until": {**_STR, "description": "YYYY-MM-DD"}, "until": {**_STR, "description": "YYYY-MM-DD"},
     "id": {"description": "a waiting draft of yours, to change it"}, "drop": {"type": "boolean"}, "up": {"type": "boolean"},
-    "text": {"description": "propose: {when, do, because, unless, does: {type, folder; for a send also what (reply, reply_all, forward, email, text, "
+    "text": {"description": "propose: {name (a short title, two to four words), when, do, because, unless, does: {type, folder; for a send also what (reply, reply_all, forward, email, text, "
                             "event), to, subject, words: the exact words}}, type one of mark_read, mark_unread, flag, unflag, move, trash, send, event_add, "
                             "contact_add, unsubscribe, hide, spam, remind, wait, draft, close, separate_card (each message it fits gets a card of its own, never joined to another); leave does out when none fits; own_card: the words"},
     "categories": {**_OBJ, "description": "{channel, senders, domains, subjects}"}, "rule": {"description": "the rule's number"}, "message": _OBJ,
     "input": {"description": "what that tool takes"}, "query": {"description": "senders, domains, words, channel"}, "email": _OBJ,
-    "file": {"description": "the file's id or name, as texts gave it"}, "plan": {**_OBJ, "required": ["title", "says", "kind", "name"], "properties": {
-        "title": _STR, "says": {**_STR, "description": "what would change, in plain words; with code also what it does"},
+    "file": {"description": "the file's id or name, as texts gave it"}, "plan": {**_OBJ, "required": ["title", "says", "parts"], "properties": {
+        "title": _STR, "says": {**_STR, "description": "what the add-on does as a whole, in plain words"},
+        "parts": {"type": "array", "description": "the build list: every part of the add-on, each built on the one Approve (decision 181)", "items": {**_OBJ, "required": ["says", "kind", "name"], "properties": {
+        "says": {**_STR, "description": "what this part does, in plain words; with code also what it does"},
         "kind": {**_STR, "enum": ["page", "style", "brief", "check", "timed job", "tool", "connector"],
                  "description": "page: a piece of the page in its own frame; style: CSS for the page; brief: only to change one made before (anything else that changes how things are done is a rule); check: a sorting "
                                 "check that can only say make a card; tool: one your sessions can use; connector: another message channel"},
@@ -99,7 +102,7 @@ KIND = {  # a field's form; one not here is plain text
         "pass": {**_LIST, "description": "with code: the door tools its program may use, like mail.find, mail.read, act.own_card, act.bring_in; leave out for none"},
         "brief": {**_STR, "enum": ["card", "card_edit", "card_check", "main", "sorting", "sent", "rule_check", "style"], "description": "kind brief, changing one made before: which brief"},
         "every": {"description": "kind timed job: minutes (15 or more), or a time of day like \"07:30\""},
-        "replaces": {**_STR, "description": "the name of the addition it changes, if it is there already"}}},
+        "replaces": {**_STR, "description": "the name of the addition it changes, if it is there already"}}}}}},
 }
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # loopback goes direct, never via a proxy
 

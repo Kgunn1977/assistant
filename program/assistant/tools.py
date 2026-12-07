@@ -31,7 +31,7 @@ OPS = {
     "mail": ["find", "search", "read", "attachment", "accounts", "calendars", "events", "contacts",
              "mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
              "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "draft"],
-    "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card"],
+    "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card", "build_list"],
     "main": ["ask_card", "reserved", "propose_change", "open_card", "close_card"],
     "app": ["mark", "send"],
     "apptools": ["list", "use", "check", "answer"],
@@ -625,6 +625,10 @@ class Tools:
                                              evidence=a.get("evidence"))
         if op == "wait":
             return self.desk.cards.wait(card=card, sub_card=a.get("sub_card"), until=a.get("until"), whose=a.get("whose"))
+        if op == "build_list":                                  # his words on an add-on's card change its build list (decision 181)
+            if not self._has("changes"):
+                return {"ok": False, "not_built": "changes"}
+            return self.desk.changes.revise(card=card, plan=a.get("plan"), words=turn.get("words") if turn.get("yours") else None)
         if op == "own_card":
             return self.desk.cards.open_note(content={"kind": "addition", "title": a.get("title"), "text": a.get("text"),
                                                       "addition": card, "only_connection": who.get("connection") or ""})     # its helper: that add-on's connection only

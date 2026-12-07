@@ -25,7 +25,7 @@
   // the drafts Mail counts and lists: a text is never one of them; it shows on its card, with one Send (note 39)
   const mailDrafts = () => M.drafts.filter((d) => !D.isText(d));
   D.isText = (d) => d.kind === "text" || d.channel === "text";
-  const noCard = () =>!!M.folder && SPECIAL.includes(M.folder.role);
+  const noCard = () =>!!M.folder && (SPECIAL.includes(M.folder.role) || !!M.folder.apart);
   const cardsOn = () => D.settings.card_button !== false;
   const item = (hd) => ({ mailbox: hd.mailbox, message_id: hd.message_id, date: hd.date });
 
@@ -51,17 +51,25 @@
       have.some((a) => a.role === "archive" && a.path && path.startsWith(String(a.path).toLowerCase() + "/"));
   }
 
+  // Every folder the mailbox has (decision 171): the standard five by role, then each other folder by its own name (the last part of its path, as the
+  // server names it), under its parent; a name shown twice is told apart. A folder that does not count, or is or lies under an archive folder, is "apart":
+  // listed by date through the add-on as Drafts, Junk and Trash are, with no Card button and no move; only the others are move targets (D36).
   function foldersOf(acct) {
-    const out = [], have = acct ? acct.folders : [];
+    const out = [], have = acct ? acct.folders : [], listed = new Set();
+    const own = (f) => String(f.path || "").split(/[\/\\]/).filter(Boolean).pop() || f.name || String(f.path || "");
     for (const [role, label] of STANDARD) {
       const f = have.find((x) => x.role === role);
-      out.push({ role, path: f ? f.path : "", label });
+      if (f) listed.add(f.path);
+      out.push({ role, path: f ? f.path : "", label, own: f ? own(f) : label });
     }
     for (const f of have) {
-      if (f.role && f.role !== "other") continue;                      // roles above are listed; archive is never shown
-      if (f.counts === false || underArchive(f, have)) continue;
-      out.push({ role: "other", path: f.path, label: f.name || f.path, depth: String(f.path).split("/").length - 1 });
+      if (listed.has(f.path)) continue;
+      const apart = f.counts === false || f.role === "archive" || underArchive(f, have);
+      out.push({ role: "other", path: f.path, label: own(f), depth: String(f.path).split("/").length - 1, apart, move: !apart });
     }
+    const same = (x) => out.filter((y) => y.label.toLowerCase() === x.label.toLowerCase()).length > 1;
+    out.filter((x) => x.role !== "other" && x.own.toLowerCase() !== x.label.toLowerCase() && same(x)).forEach((x) => { x.label += " (" + x.own + ")"; });
+    out.filter((x) => x.path && same(x)).forEach((x) => { x.label += " (" + x.path + ")"; });
     return out;
   }
   D.mailFolders = foldersOf;
@@ -141,16 +149,17 @@
 
   // ---------------------------------------------------------------------------------------------------- the list
   async function fetchPage(f, cursor) {
-    if (SPECIAL.includes(f.role)) {
+    if (SPECIAL.includes(f.role) || f.apart) {                         // through the add-on, by date: not in the index
       if (!M.mailbox) return { ok: false, why: "Pick a mailbox first: " + f.label + " is listed one mailbox at a time." };
-      const a = { mailbox: M.mailbox, folder: f.role, cap: D.PAGE + 1 };
-      if (cursor) a.date_to = cursor;
+      const a = { mailbox: M.mailbox, folder: f.apart ? f.path : f.role, cap: D.PAGE + 1 };
+      if (cursor) { a.date_to = cursor.date; a.after_key = cursor.key; }        // by date and key: one of the same date is never skipped
       const r = await desk.data("special_folder", a);
       if (D.bad(r)) return r;
       const msgs = Array.isArray(r.messages) ? r.messages : [];
       const rows = msgs.slice(0, D.PAGE).map((m) => ({ mailbox: m.mailbox || M.mailbox, message_id: m.message_id, date: m.date, from: m.from, to: m.to,
         subject: m.subject, read: m.read !== false, flagged: !!m.flagged, sent: f.role === "drafts" }));
-      return { headers: rows, next: msgs.length > D.PAGE && rows.length ? rows[rows.length - 1].date : null };
+      const last = msgs[Math.min(msgs.length, D.PAGE) - 1];
+      return { headers: rows, next: (msgs.length > D.PAGE || r.more) && last ? { date: last.date, key: last.key } : null };
     }
     const a = { folder: f.role === "other" ? f.path : f.role, page: { n: D.PAGE } };
     if (M.mailbox) a.mailbox = M.mailbox;
@@ -262,7 +271,7 @@
     const answers = { mailbox: hd.mailbox, message_id: hd.message_id, date: hd.date };
     const reply = (kind) => compose({ kind, mailbox: hd.mailbox, answers });
     const acct = (M.accounts || []).find((a) => a.mailbox === hd.mailbox);
-    const targets = acct ? foldersOf(acct).filter((f) => f.role === "other") : [];
+    const targets = acct ? foldersOf(acct).filter((f) => f.move) : [];
     const move = targets.length ? h("label", {}, h("span", { class: "vh" }, "Move to a folder"),
       h("select", { on: { change: (e) => { const p = e.target.value; e.target.selectedIndex = 0; if (p) act("move", { folder: p }, "Moved."); } } },
         h("option", { value: "" }, "Move to a folder"), targets.map((f) => h("option", { value: f.path }, f.label)))) : null;

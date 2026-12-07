@@ -147,7 +147,8 @@ const D = {
     D.cards = DeskCards.mount(D.el.cardhost, { read: desk.data, press: desk.press, title: "",
       listen: (fn) => { D.listeners.push(fn); return () => { D.listeners = D.listeners.filter((x) => x !== fn); }; },
       look: known.style, theme: known.theme === "auto" ? "" : known.theme, onStyle: D.saveStyle,
-      ruleAsk: (rule, card) => D.ruleAsk(rule, card), mailBody: (m, pictures) => D.mailBody(m, pictures) });     // the Rule book's card, the Mail tab's body
+      ruleAsk: (rule, card) => D.ruleAsk(rule, card), mailBody: (m, pictures) => D.mailBody(m, pictures),
+      openText: (thread, mid) => D.openText(thread, mid) });     // the Rule book's card, the Mail tab's body, a text in its conversation
     D.paint();
     if (window.matchMedia) matchMedia("(prefers-color-scheme: light)").addEventListener("change", D.paint);
     const setup = known.setup_finished === "";               // a desk still being set up opens on its steps
@@ -320,5 +321,5 @@ const D = {
 };
 D.sections.cards = {                         // the card page itself is always there, see D.cards; with it comes the Today panel
   show() { if (D.today) D.today(D.el.today); },
-  changed(all) { if (D.today && all.some((c) => c.line || c.again)) D.today(D.el.today); },
+  changed(all) { if (D.today && all.some((c) => c.line || c.again || c.mail_link)) D.today(D.el.today); },      // mail_link: the mail add-on is linked again
 };

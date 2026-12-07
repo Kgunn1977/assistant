@@ -44,7 +44,7 @@ DATA_ARGS = {
     "additions": set(), "chat": {"before", "n"}, "cards": {"card", "page"}, "mailboxes": set(), "attachment": _MSG | {"part", "name"},
     "hide_list": set(), "setup": set(), "push_key": set(), "versions": set(),
     "folder": {"mailbox", "folder", "date_from", "date_to", "page"},
-    "special_folder": {"mailbox", "folder", "sender", "recipient", "subject", "date_from", "date_to", "message_id", "cap"},
+    "special_folder": {"mailbox", "folder", "sender", "recipient", "subject", "date_from", "date_to", "message_id", "cap", "after_key"},
     "hidden": {"day"}, "addition_message": {"channel", "mailbox", "message_id", "thread"}, "drafts": set(),
     "texts": {"conversation"}, "texts file": {"text", "file"}, "texts status": set(), "open_email": _MSG,
     "search": {"words", "who", "sender", "recipient", "subject", "date_from", "date_to", "mailbox", "message_id", "thread",
@@ -59,7 +59,7 @@ PRESS_ARGS = {
     "junk_all": set(), "draft": {"draft"}, "style": set(), "undo": {"entry"}, "rule_confirm": {"rule", "answer", "text", "categories", "card"},
     "rule_level": {"rule", "level", "permission"}, "rule_wrong": {"rule", "action"}, "rule_edit": {"rule", "change"},
     "change_approve": {"change"}, "change_undo": {"change"}, "addon_switch": {"name", "on"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
-    "setting": {"name", "value"}, "keep_key": {"name", "key"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "retest": set(),
+    "setting": {"name", "value"}, "keep_key": {"name", "key"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "new_session": set(), "clear_notes": set(), "retest": set(),
     "pair_phone": {"request"}, "setup": {"step", "given"}, "password": {"old", "new"}}
 # what a thing inside an argument may hold, where the page gives a whole thing
 INSIDE = {
@@ -199,6 +199,8 @@ class Web:
             "rule_check": ("rules", lambda a, p: d.rules.check(**a)),
             "update": ("setup", lambda a, p: d.setup.update()),
             "check_now": ("clock", lambda a, p: d.clock.check_now()),
+            "new_session": ("main", lambda a, p: d.main.new_day(now=True)),      # decision 173: Start a new chat session, in Settings
+            "clear_notes": ("main", lambda a, p: d.main.notes(notes="")),         # decision 178: Clear notes, in Settings, after its confirm
             "retest": ("setup", lambda a, p: d.setup.retest(send=True, press=p)),
             "pair_phone": ("texts", lambda a, p: d.texts.pair(**a)),
             "setup": ("setup", lambda a, p: d.setup.first_run(step=a.get("step"), given=a.get("given"))),
@@ -219,7 +221,7 @@ class Web:
         said = {}
         routes = {}
         if self._has("mailsvc"):                    # the add-on's link: its paths, then its state
-            routes.update({p: ("raw", h) for p, h in self.desk.mailsvc.routes().items()})
+            routes.update({p: ("raw", self._told(h)) for p, h in self.desk.mailsvc.routes().items()})
             said["addon_link"] = self.desk.mailsvc.listen()
         if self._has("texts"):                      # the text link: its paths, then its helper
             routes.update({p: ("json", h) for p, h in self.desk.texts.routes().items()})
@@ -229,6 +231,24 @@ class Web:
         self.refresh(change={"ready": True})
         self.desk.log.info("page server on 127.0.0.1:%s %s", port, said)
         return {"running": True, "port": port}
+
+    def _told(self, handler):
+        """One of the add-on link's paths, passed through as it is. When a request through it leaves the link up that was down (a hello after a
+        restart of the assistant or of Thunderbird, or polls again after a gap), the open page is told {"mail_link": True}, so what it could not
+        read without mail, such as the Today panel, reads again (decision 170)."""
+        def linked():
+            try:
+                return bool((self.desk.mailsvc.listen() or {}).get("linked"))
+            except Exception:  # noqa: BLE001 - not knowing counts as down
+                return False
+
+        def told(req):
+            was = linked()
+            out = handler(req)
+            if not was and linked():
+                self.refresh(change={"mail_link": True})
+            return out
+        return told
 
     def _stop(self):
         with self._clients_lock:

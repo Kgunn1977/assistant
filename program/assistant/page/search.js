@@ -5,7 +5,7 @@
 
   function item(hd) {
     if (hd.channel === "text") {
-      const open = () => D.openText(hd.thread || hd.message_id);
+      const open = () => D.openText(hd.thread, hd.message_id);
       return h("div", { class: "mrow" }, h("a", { href: "#texts", on: { click: (e) => { e.preventDefault(); open(); } } }, D.avatar(hd.from),
         h("span", { class: "grow" }, h("b", {}, hd.from || "Text"), h("span", { class: "s" }, hd.subject || hd.body || "")),
         h("span", { class: "tag ch" }, "Text"), h("span", { class: "small" }, D.when(hd.date))));

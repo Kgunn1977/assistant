@@ -3,7 +3,7 @@
 //   read(part, args)   gives a promise of data, the same parts and answers as desk.data
 //   press(kind, args)  gives a promise of the answer, the same kinds and answers as desk.press
 //   listen(fn)         calls fn(change) for every live change; a change only makes the page read again
-// Also: title (the top line's words, "" for none), look and theme (to start with), onStyle(look, theme) when he picks another.
+// Also: title (the top line's words, "" for none), look and theme (to start with), onStyle(look, theme) when he picks another, openText(thread, message_id) to show a text in its conversation.
 // Gives {open(card id), refresh(), stop()}. Every word from mail, people or a card is put in as text, never as markup.
 "use strict";
 var DeskCards = (function () {
@@ -14,7 +14,9 @@ var DeskCards = (function () {
   const EDITABLE = ["email", "reply", "reply_all", "forward", "invite_answer", "text"];
   const LATE = 3000;         // after an answer that never came, only a reading begun this long after it says what happened
   const FILTERS = [["all", "All"], ["needs", "Needs you"], ["others", "Waiting on others"], ["waiting", "Waiting"], ["someday", "Someday"], ["done", "Done"]];
-  const SORTS = [["date", "Date"], ["importance", "Importance"], ["due", "Due date"], ["longest", "Waiting longest"], ["source", "Source"]];
+  // decision 177: Newest first and Oldest first are by the card's date alone; "Waiting longest" was Oldest first, so it is gone
+  const SORTS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["importance", "Importance"], ["due", "Due date"], ["source", "Source"]];
+  const OLD_SORT = { date: "newest", longest: "oldest" };             // a choice saved before
 
   // standard buttons: the same words on every card. [the answer, what the card becomes]
   const STD = {
@@ -70,6 +72,23 @@ var DeskCards = (function () {
   const fullTime = (v) => { const d = toDate(v); return d ? longDay(v) + ", " + clock(d) : str(v); };
   const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); return dayOf(d); };
   const https = (u) => { try { const x = new URL(str(u)); return x.protocol === "https:" ? x.href : ""; } catch (e) { return ""; } };
+  // decision 179: whom a text goes to, named as the Texts tab lists the conversation (its name, or its numbers when it has none), never its own id
+  const convs = { list: null, at: 0, asked: null };
+  function convNames(force) {
+    if (convs.asked || (convs.list && !force && Date.now() - convs.at < 60000)) return convs.asked || Promise.resolve(convs.list);
+    convs.asked = desk.data("texts", {}).then((r) => { convs.list = Array.isArray(r) ? r : convs.list || []; convs.at = Date.now(); convs.asked = null; return convs.list; },
+      () => { convs.list = convs.list || []; convs.at = Date.now(); convs.asked = null; return convs.list; });
+    return convs.asked;
+  }
+  const inWords = (n) => (n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1]);
+  function textTo(d) {                                    // null while the conversations are being read
+    const id = str(d.conversation || list(d.to).find((x) => /^gl:/.test(str(x))) || ""), own = list(d.to).map(str).filter((x) => x && !/^gl:/.test(x));
+    if (id && !convs.list) return null;
+    const c = id ? convs.list.find((x) => str(x.conversation) === id) : null;
+    if (!c) return own.length ? inWords(own) : "this conversation";
+    const keys = list(c.people).map(str).filter(Boolean), name = str(c.subject) || keys.join(", ");      // the Texts tab's own name for it (texts.js)
+    return (name || "this conversation") + (keys.length > 1 ? ", a group text" : "");
+  }
   const people = (v) => list(v).map((p) => (p && typeof p === "object" ? p.email || p.address || p.name || "" : str(p))).filter(Boolean).join(", ");
   const kv = (k, v) => el("div", { class: "kv" }, el("b", {}, k + ":"), " " + str(v));
   const none = (t) => el("div", { class: "rd-none" }, t);
@@ -104,7 +123,7 @@ var DeskCards = (function () {
     const press = (k, a) => Promise.resolve().then(() => opts.press(k, a || {})).catch(() => null);
     const views = new Map();               // card id -> its view; a card's node is made once and then only changed
     const lost = new Map(), told = new Map();      // draft id -> its press with no answer {what, at, print}; and what the desk said of it since
-    let filter = "needs", sort = "date", byKind = false, byArea = false, drafts = new Map(), loadedOnce = false, stopped = false, pointer = false;
+    let filter = "needs", sort = "newest", byKind = false, byArea = false, drafts = new Map(), loadedOnce = false, stopped = false, pointer = false;
 
     // ---------------------------------------------------------------------------------------------- the frame
     const look = el("select", { id: "look", "aria-label": "Style" }, LOOKS.map((l) => el("option", { value: l }, l.charAt(0).toUpperCase() + l.slice(1))));
@@ -161,7 +180,8 @@ var DeskCards = (function () {
     }
     pick(look, [opts.look, keep("look"), "glass"]); pick(theme, [opts.theme, keep("theme"), "dark"]); applyStyle();       // what the desk has saved, then what this browser remembers
     look.onchange = theme.onchange = () => { applyStyle(); keep("look", look.value); keep("theme", theme.value); placeFan(); if (opts.onStyle) opts.onStyle(look.value, theme.value); };
-    sortBy.onchange = () => { sort = sortBy.value; arrange(true); };
+    { const was = keep("sort"), v = OLD_SORT[was] || was; if (SORTS.some((x) => x[0] === v)) { sort = v; sortBy.value = v; if (v !== was) keep("sort", v); } }
+    sortBy.onchange = () => { sort = sortBy.value; keep("sort", sort); arrange(true); };       // kept when the browser lets it; the choice holds either way
     kinds.onchange = () => { byKind = kinds.checked; if (byKind) areas.checked = byArea = false; arrange(true); };
     areas.onchange = () => { byArea = areas.checked; if (byArea) kinds.checked = byKind = false; arrange(true); };      // one grouping at a time
     host.append(root);
@@ -186,16 +206,18 @@ var DeskCards = (function () {
     }
     // where a card came from: email, then texts (and other channels), then the assistant's own cards (a kind, or no message behind it)
     const source = (c) => (c.kind || !c.about ? 2 : (c.about.channel || "email") === "email" ? 0 : 1);
-    function order(a, b) {                                     // a top card first (note 27), then a priority person's; otherwise the chosen order
-      const top = (+b.top || 0) - (+a.top || 0);                  // the countdown (2) above other top cards (1)
-      if (top) return top;
-      const first = (b.priority ? 1 : 0) - (a.priority ? 1 : 0);
-      if (first) return first;
+    function order(a, b) {
       const newer = when(b.date) - when(a.date), x = dueAt(a), y = dueAt(b);
+      if (sort === "newest") return newer;                       // decision 177: date means date, top and priority cards included
+      if (sort === "oldest") return -newer;
+      const top = (+b.top || 0) - (+a.top || 0);                  // a top card first (note 27): the countdown (2) above other top cards (1)
+      if (top) return top;
+      const first = sort === "importance" ? (b.priority ? 1 : 0) - (a.priority ? 1 : 0) : 0;      // priority people first under Importance only
+      if (first) return first;
       if (sort === "importance") return weight(b) - weight(a) || newer;
       if (sort === "due") return (x === y ? 0 : x < y ? -1 : 1) || newer;
       if (sort === "source") return source(a) - source(b) || newer;
-      return sort === "longest" ? -newer : newer;
+      return newer;
     }
     function setFilter(f) {
       filter = f; olderBtn.hidden = !hasOlder || f !== "done";
@@ -391,7 +413,14 @@ var DeskCards = (function () {
       (f.a.isConnected ? f.a : f.view.head).focus({ preventScroll: true });
     }
     rdBack.onclick = closeReader;
-    const sourceLink = (view, words, sources) => el("a", { href: "#", class: "bgk", on: { click: (e) => { e.preventDefault(); openReader(e.currentTarget, view, sources); } } }, words);
+    // a text opens its whole conversation in Texts, at that text (decision 170); an email or a file opens in the reader
+    const isText = (s) => !!s && s.channel === "text" && !!s.message_id && !s.part && !s.name;
+    const sourceLink = (view, words, sources) => el("a", { href: "#", class: "bgk", on: { click: (e) => {
+      e.preventDefault();
+      const ss = list(sources).filter(Boolean);
+      if (opts.openText && ss.length && ss.every(isText)) opts.openText(ss[0].thread, ss[0].message_id);
+      else openReader(e.currentTarget, view, sources);
+    } } }, words);
 
     // ------------------------------------------------------------------- Hide these and Mark as spam: the two choices
     let openFan = null;
@@ -539,11 +568,13 @@ var DeskCards = (function () {
         note = note || told.get(key);
         editing = null; shown = print(); box.replaceChildren();
         if (!d || d.gone) { box.append(el("span", { class: "pvh" }, note || (d && d.state === "sent" ? "Sent." : "This draft is no longer waiting."))); return; }
-        const t = text ? "To: " + (people(d.to) || str(d.conversation)) + "\n\n" + str(d.body)
+        const tt = text ? textTo(d) : "";
+        if (text && tt === null) { convNames().then(() => { if (drafts.get(key) === d) paint(note); }); }
+        const t = text ? "To: " + (tt || "this conversation") + "\n\n" + str(d.body)
           : "From: " + str(d.mailbox) + "\nTo: " + people(d.to) + "\n" + (people(d.cc) ? "Cc: " + people(d.cc) + "\n" : "") + (people(d.bcc) ? "Bcc: " + people(d.bcc) + "\n" : "") + "Subject: " + str(d.subject) + "\n" +
             (list(d.files).length ? "Attach: " + d.files.map((f) => f.name).join(", ") + "\n" : "") + "\n" + str(d.body);
         // the window's heading names whom it goes to now, from the draft itself (note 33)
-        const to = people(d.to) || str(d.conversation) || "no one yet";
+        const to = text ? tt || "this conversation" : people(d.to) || "no one yet";
         const top = el("span", { class: "pvh" }, (text ? "Text to " : d.kind === "reply" ? "Reply to " : "Email to ") + to + ". Ready, not sent. Send would send exactly this:"), said = el("span", { class: "nl", role: "status" }, note || "");
         box.append(top, el("div", { class: "pvt" }, t));
         if (working || d.state === "sending") { top.textContent = text ? "Text being sent:" : "Email being sent:"; box.append(bar(el("span", { class: "nl", role: "status" }, "Sending"))); return; }
@@ -700,7 +731,7 @@ var DeskCards = (function () {
       const inp = el("input", { type: "text", autocomplete: "off", placeholder: "Talk to this card", "aria-label": "Talk to this card" });
       const form = el("form", { class: "hform" }, inp, el("button", { class: "btn", type: "submit" }, "Send"));
       const extra = el("div", { class: "cextra", hidden: true });
-      const rasks = el("div", { class: "rasks", hidden: true });          // each rule this card proposed that waits, drawn as the Rule book draws it
+      const rasks = el("div", { class: "rasks", hidden: true });          // each rule this card proposed that waits, or on a rule's own card that rule (decision 182), drawn as the Rule book draws it
       const body = el("div", { class: "cbody", hidden: true }, fail, what, extra, cbg, cnc, copts, subs, rasks, ctim, hlog, dwin, form);
       const card = view.el = el("article", { class: "hcard ecard", id: "card-" + str(first.card) }, head, body);
       const parts = new Map(), was = {}, inside = (n) => n.contains(document.activeElement);
@@ -791,9 +822,10 @@ var DeskCards = (function () {
         who.textContent = [str(c.sender), age(c.date)].filter(Boolean).join(", "); who.setAttribute("data-when", str(c.date));
         due.hidden = !c.due || dueSeen;
         title.textContent = str(c.title) || "(no subject)";
-        piece("what", [c.what, c.about, !!c.failed], inside(what), () => {
+        const ownRule = list(c.rule_asks).some((r) => r.own);                    // decision 182: a rule's own card shows the rule as drawn below, not its words twice
+        piece("what", [c.what, c.about, !!c.failed, ownRule], inside(what), () => {
           const own = list(c.lines).map((l) => str(l.line));                     // a line with its own buttons is shown with them, below
-          cwl.replaceChildren(...(unwritten() ? ["Being written"] : list(c.what).filter((w) => !own.includes(w))).map((w) => el("li", {}, w)));
+          cwl.replaceChildren(...(unwritten() ? ["Being written"] : ownRule ? [] : list(c.what).filter((w) => !own.includes(w))).map((w) => el("li", {}, w)));
           cown.replaceChildren(...(about.message_id ? [sourceLink(view, !other ? "Open the email this card is about" : about.channel === "text" ? "Open the text this card is about" : "Open the message this card is about", c.about)] : []));
           cown.hidden = !about.message_id; what.hidden = !cwl.children.length && cown.hidden;
         });

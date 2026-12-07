@@ -31,6 +31,7 @@ CHOICES = {
     "sending_on": ("bool", True, None),
     "password": ("elsewhere", "accounts", None),
     "checking": ("bool", True, None),
+    "daily_session": ("bool", True, None),                           # a new chat session every day (decision 173)
     "daily_ai_limit": ("int", 0, (0, 1_000_000_000)),                # 0: no limit
     "rule_send_cap": ("int", 20, (0, 1000)),
     "report_back": ("bool", False, None),
