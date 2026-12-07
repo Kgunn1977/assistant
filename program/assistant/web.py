@@ -464,6 +464,7 @@ class Web:
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "SAMEORIGIN")
+                self.send_header("Cross-Origin-Opener-Policy", "same-origin")    # a tab an add-on's link opens can never reach this one (decision 164)
                 for k, v in (headers or {}).items():
                     self.send_header(k, v)
                 self.end_headers()

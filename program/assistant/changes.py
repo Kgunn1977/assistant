@@ -452,7 +452,7 @@ class Changes:
             "such as JSON with these fields\", ask: \"an id of its own\"}, \"*\"); it hears back window message events, first {queued: {ask}}, then "
             "{answer: {ask, state, ok, words, at}}, state answered, or allow when an action waits for the owner's Allow on a card (a second answer for the same ask comes once it is allowed and done), with words the connector's answer (when it asked for JSON, only that JSON: parse it, and show the "
             "words when they do not parse). postMessage({last: \"id\"}) gives the last answer kept for that id at once, so the page shows it while a "
-            "fresh one comes. A look-up takes a few seconds; show that it is coming. Anything that acts (send, change, approve, pay) is asked the same "
+            "fresh one comes. A look-up takes up to a minute; show that it is coming. A link to the app itself opens in its own tab (target _blank, https only). Anything that acts (send, change, approve, pay) is asked the same "
             "way and waits for the owner's Allow on a card; say so where the button is. It also has a box where the owner can ask for anything else "
             "its connection can do, in plain words, and see the answer, so every tool listed below is within reach." if connection else ""))
         how = {"page": page,

@@ -853,7 +853,8 @@ class Runner:
     def _record_start(self, job):
         """The run's start line in the log (note 51). Gives: its fields, which the end line repeats."""
         settings = getattr(self.desk, "settings", None)
-        model = (settings.get("ai_model") if settings is not None else None) or "opus"
+        app = job["role"] == "apprun"                        # a connector run uses the connector model (decision 163)
+        model = (settings.get("connector_model" if app else "ai_model") if settings is not None else None) or ("haiku" if app else "opus")
         said = {"job": job["job"], "role": job["role"], "brief": job["brief"], "card": job["card"], "model": model}
         self.desk.log.info("record %s %s", "run", said)
         return said
@@ -1115,7 +1116,7 @@ class Runner:
                     proc.stdin.flush()
                 except OSError:
                     pass
-                time.sleep(APP_ATTACH_S)
+                time.sleep(APP_ATTACH_S * (3 if job.get("tries") else 1))     # a second try, after its connector had not attached: longer
             try:
                 out, err = proc.communicate(message.encode("utf-8", "replace"), timeout=TIMEOUT.get(job["role"], TIMEOUT_ANY))
             except subprocess.TimeoutExpired:
@@ -1133,6 +1134,9 @@ class Runner:
             if app:
                 self._app_learn(got.get("offered"))
                 got["offered_any"] = bool(got.get("offered"))   # a look-up run (_looked) is judged by what it was offered, not by the list kept
+                conn = (job.get("app") or {}).get("connector")
+                if conn and got.get("ok") and got.get("offered") is not None and not any(t.startswith(f"mcp__{conn}__") for t in got["offered"]):
+                    got = {**got, "ok": False, "words": None, "why": f"{conn} had not attached when the run began, so it was given none of its tools"}   # tried once more, longer
                 if got.get("held") == "signin":                 # its own sign-in, not the setup-token's: no hold of every run
                     got = {**got, "held": None, "ok": False, "why": self._app_signin_check() or "Claude refused the connector run's sign-in"}
             if got.get("long") and resume and not job.get("anew"):

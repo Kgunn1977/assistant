@@ -2,6 +2,10 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.27
+- An add-on page no longer says an app is missing or signed out when the app was only slow to connect; it waits and tries again.
+- Links on an add-on page, such as Open in Slack, open in a new tab.
+
 ## 0.1.26
 - An add-on for a connected app now shows that app's own items on its page, can reach everything the app's connection can do, and is checked for being useful before it is made. Anything it would send or change still waits for your Allow.
 

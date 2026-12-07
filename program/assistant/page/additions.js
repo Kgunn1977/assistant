@@ -61,7 +61,7 @@
       "input,select,textarea{font:inherit;color:var(--fg);background:var(--sunk);border:1px solid var(--field-line,var(--line));border-radius:var(--r-sm,10px);padding:6px 8px}\n";
   }
   function frame(p) {
-    const f = h("iframe", { class: "addonframe", title: p.name, sandbox: "allow-scripts", referrerpolicy: "no-referrer" });
+    const f = h("iframe", { class: "addonframe", title: p.name, sandbox: "allow-scripts allow-popups allow-popups-to-escape-sandbox", referrerpolicy: "no-referrer" });
     f.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + rules() + '"><style id="addon-look">' + look() + "</style>" + BOOT + p.html;
     A.frames.set(f, p.pass); A.conn.set(f, p.connection || null);
     return f;
