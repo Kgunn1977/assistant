@@ -891,5 +891,6 @@ class Changes:
             if did_not:
                 line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
                     "kind": "problem", "key": f"additions-{version}", "title": "Some of your additions did not fit the new version",
-                    "text": "\n".join(f"{d['name']}: {d['why']}" for d in did_not) + "\nThey were left as they were.", "top": True}))    # about an update (decision 102)
+                    "text": "\n".join(f"{d['name']}: {d['why']}" for d in did_not) + "\nThey were left as they were.", "top": True,
+                    "views": [{"kind": "updates"}]}))    # about an update (decision 102); its fitting view (decision 190)
             return {"fitted": fitted, "did_not": did_not}

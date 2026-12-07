@@ -31,7 +31,8 @@ SCHEMA = ("CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMEN
 PRESS_FIX = "card presses in use (decision 105)"
 SEND_FIX = "bare sends filled, repeats counted once (decision 108)"
 RETIRED_GONE = "retired rules deleted (decision 159)"
-HIDE_PRESS = ("you pressed Hide these, Email address", "you pressed Hide these, Subject")      # cards.py's words on a rule whose press made a hide entry
+HIDE_PRESS = ("you pressed Hide these, Email address", "you pressed Hide these, Subject",       # cards.py's words on a rule whose press made a hide entry
+              "you pressed Hide these, This number", "you pressed Hide these, This sender")    # a text card's and an add-on message card's (decision 194)
 YES_IN_A_ROW, GOOD_ONES = 5, 10
 MAY_ACT = {"mark_read", "mark_unread", "flag", "unflag", "move", "trash", "send", "hide"}       # what a rule can do by itself here; the rest it suggests
 NEEDS = {"send", "trash"}                                                                # these need their own permission as well

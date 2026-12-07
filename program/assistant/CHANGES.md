@@ -2,6 +2,18 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.34
+- Cards think ahead: each card is written to have ready what you will want when you open it, even for something new. Only your own rules act; anything that sends, changes, pays or deletes still waits for your press, Send or Allow.
+- A card can show the thing itself: a rule to read and change, a whole text or email conversation, a contact, a file, your calendar for a day or a week, an order or invoice it found, an add-on's own view, or the assistant's version and change log.
+- A card can build a small form of its own, such as quotes side by side or a checklist, drawn in the assistant's own style: a form cannot bring a look of its own. What you press in it goes back to the card, which answers there; nothing goes back without your own press.
+- A form you used as it was meant is kept for later cards. Settings, Cards, Card formats lists every format, with what it is for, when it was added and how often it was used; Remove takes out a saved form.
+- A card a rule shaped has a Rules applied link that shows each rule, how it changed the card and why.
+- When an update changes the mail add-on, a card of its own at the top says to update it in Thunderbird, with the steps, instead of a line at the end of What's new. It closes itself once Thunderbird runs the new add-on.
+- On a card about a text or an add-on's message, every button, choice and line speaks of texts or messages, never email: Hide these and Mark as spam offer This number (This sender for an add-on's message), and say the texts stay in your texts; Email address and Subject are only on email cards.
+- Every waiting draft is shown in its own words, on a card and in Drafts: a message to an add-on reads "Message to", a calendar invite "Invite to" with the event, when, where and guests, a text "Text to"; only an email shows From, To and Subject.
+- Microsoft mailboxes are now recognised on Thunderbird 161, so they really show every folder.
+- After this update your open cards are written again once, in the new way.
+
 ## 0.1.33
 - An add-on is proposed on one card with its build list, one line for each part, and one Approve builds it all. Talk on the card to change the list first.
 - The Rule book shows each rule as one line, its title only; the words show when you open it. New rules get a short title.

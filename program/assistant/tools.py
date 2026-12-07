@@ -27,7 +27,7 @@ from assistant import cards, dbx
 from assistant.index import line
 
 OPS = {
-    "look": ["cards", "past_card", "rules", "texts", "text_file", "text_link", "hide_list"],
+    "look": ["cards", "past_card", "rules", "texts", "text_file", "text_link", "hide_list", "formats"],
     "mail": ["find", "search", "read", "attachment", "accounts", "calendars", "events", "contacts",
              "mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
              "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "draft"],
@@ -39,11 +39,11 @@ OPS = {
 CHANGES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
            "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove"}
 APP_STALE_S = 86400   # the connector list is looked up again after a day (decision 157)
-ROLES = ("card", "sorting", "main", "builder", "addition", "page", "app", "apprun")
+ROLES = ("card", "sorting", "main", "builder", "addition", "page", "app", "apprun", "interface")
 # A turn held to one add-on's connection (a page add-on's question, or a helper on a card an add-on made) may use only these: reading, its own card,
 # drafts and marks through the gate, and its one connection. Nothing that asks the main session or a card, starts another run, opens a page, runs
 # an added tool or makes a rule; a tool not named here, a new one too, is refused (deny by default).
-HELD_OK = {"look.cards", "look.rules", "look.past_card", "look.texts", "look.text_file", "mail.find", "mail.search", "mail.read", "mail.attachment",
+HELD_OK = {"look.cards", "look.rules", "look.past_card", "look.texts", "look.text_file", "look.formats", "mail.find", "mail.search", "mail.read", "mail.attachment",
            "mail.accounts", "mail.calendars", "mail.events", "mail.contacts", "act.write", "act.close", "act.sub_close", "act.wait", "act.draft",
            "mail.draft", "mail.mark_read", "mail.mark_unread", "mail.flag", "mail.unflag", "apptools.list", "apptools.use"}
 
@@ -336,7 +336,7 @@ class Tools:
     # --------------------------------------------------------------------------------------------------- look
     def look(self, query):
         """Cards, rules that fit, past cards, your text conversations; the hide list, for the main session only (note 28).
-        Takes: query {op: cards | past_card | rules | texts | text_file | text_link | hide_list, ...}.  Gives: results;
+        Takes: query {op: cards | past_card | rules | texts | text_file | text_link | hide_list | formats, ...}.  Gives: results;
         for hide_list {"entries": [{sender, words, channel, why, added}]}."""
         op, who = query.get("op"), query.get("who") or {}
         if op == "hide_list":
@@ -361,6 +361,10 @@ class Tools:
                 return {"ok": False, "not_built": "rules"}
             return self.desk.rules.find(sender=query.get("sender"), domain=query.get("domain"),
                                         category=query.get("category"), channel=query.get("channel"))
+        if op == "formats":                                     # the format library, for a card's clean-up (decision 183)
+            if not self._has("cards"):
+                return {"ok": False, "not_built": "cards"}
+            return self.desk.cards.formats(full=True)
         if op in ("cards", "past_card"):
             if not self._has("cards"):
                 return {"ok": False, "not_built": "cards"}

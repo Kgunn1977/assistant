@@ -50,7 +50,7 @@ DATA_ARGS = {
     "search": {"words", "who", "sender", "recipient", "subject", "date_from", "date_to", "mailbox", "message_id", "thread",
                "channel", "page"},
     "rules": {"book"}, "calendars": set(), "events": {"date_from", "date_to", "calendars"},
-    "contacts": {"name"}, "contact_books": set(), "setting": {"name"}}
+    "contacts": {"name"}, "contact_books": set(), "setting": {"name"}, "formats": set(), "interface_pass": {"card"}}
 PRESS_ARGS = {
     "restore": set(), "notifications": {"address"}, "chat": {"words", "card"}, "reserved_allow": {"request"},
     "standard": {"card", "button", "sub_card", "choice"}, "card_button": {"card", "button", "sub_card"}, "retry": {"card"},
@@ -59,7 +59,7 @@ PRESS_ARGS = {
     "junk_all": set(), "draft": {"draft"}, "style": set(), "undo": {"entry"}, "rule_confirm": {"rule", "answer", "text", "categories", "card"},
     "rule_level": {"rule", "level", "permission"}, "rule_wrong": {"rule", "action"}, "rule_edit": {"rule", "change"},
     "change_approve": {"change"}, "change_undo": {"change"}, "addon_switch": {"name", "on"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
-    "setting": {"name", "value"}, "keep_key": {"name", "key"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "new_session": set(), "clear_notes": set(), "retest": set(),
+    "setting": {"name", "value"}, "keep_key": {"name", "key"}, "format_remove": {"name"}, "interface_use": {"card", "version", "hand", "input"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "new_session": set(), "clear_notes": set(), "retest": set(),
     "pair_phone": {"request"}, "setup": {"step", "given"}, "password": {"old", "new"}}
 # what a thing inside an argument may hold, where the page gives a whole thing
 INSIDE = {
@@ -126,6 +126,7 @@ class Web:
         self._first = threading.Lock()
         self._clients_lock = threading.Lock()
         self._lock = threading.Lock()
+        self._ipasses = {}                           # card -> (version, pass) of its own interface's reading pass (decision 183)
 
     def _data_table(self):
         """What the page shows: which part -> (part that answers, call)."""
@@ -156,6 +157,8 @@ class Web:
             "contact_books": ("contacts", lambda a: d.contacts.books()),        # where people added by themselves may go (note 47)
             "setting": ("settings", lambda a: d.settings.get(name=a.get("name"))),
             "versions": ("setup", lambda a: d.setup.versions()),                # Settings, Updates: the version and the change log
+            "formats": ("cards", lambda a: d.cards.formats()),                   # Settings, Cards: the format library (decision 183)
+            "interface_pass": ("tools", self._interface_pass),                   # a card's own interface reads through the door with it
         }
 
     def _press_table(self):
@@ -205,6 +208,9 @@ class Web:
             "pair_phone": ("texts", lambda a, p: d.texts.pair(**a)),
             "setup": ("setup", lambda a, p: d.setup.first_run(step=a.get("step"), given=a.get("given"))),
             "password": ("accounts", self._new_password),
+            "format_remove": ("cards", lambda a, p: d.cards.formats(remove=a.get("name"))),
+            # a card's own interface handed back what the user did in it: its card is the one the page drew it on (decision 187)
+            "interface_use": ("cards", lambda a, p: d.cards.interface_used(**a)),
         }
 
     def _has(self, part):
@@ -329,6 +335,25 @@ class Web:
         except Exception as e:  # noqa: BLE001 - a part failed (mail not linked, ...): the page gets plain words
             self.desk.log.warning("data %s failed: %s: %s", part, type(e).__name__, e)
             return {"ok": False, "why": str(e) or type(e).__name__}
+
+    def _interface_pass(self, a):
+        """Decision 183: the pass a card's own interface reads through the door with: role interface (reading only), for that card, while it shows an
+        interface. One per card and version; the one before it ends. Gives: {"pass"} or {"ok": False, "why"}."""
+        got = self.desk.cards.record(card=a.get("card"), role="main") if self._has("cards") else None
+        c = (got or {}).get("card") if isinstance(got, dict) else None
+        if not c or c.get("status") == "closed" or not c.get("interface"):
+            return {"ok": False, "why": "This card shows no interface of its own now."}
+        key = (str(c["card"]), c["interface"].get("version"))
+        with self._lock:
+            have = self._ipasses.get(key[0])
+        if have and have[0] == key[1]:
+            return {"pass": have[1]}
+        token = self.desk.tools.issue_pass(role="interface", card=key[0])["pass"]
+        with self._lock:
+            old, self._ipasses[key[0]] = self._ipasses.get(key[0]), (key[1], token)
+        if old:
+            self.desk.tools.issue_pass(end=old[1])
+        return {"pass": token}
 
     def _open_email(self, a):
         item = {"mailbox": a.get("mailbox"), "message_id": a.get("message_id"), "date": a.get("date")}

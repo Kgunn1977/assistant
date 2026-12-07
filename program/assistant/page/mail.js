@@ -354,7 +354,7 @@
 
   function stateLine(d) {
     if (d.state === "sending") return "Sending now.";
-    if (d.state === "not_known") return "Not known whether it went. Send is off until the assistant finds it in Sent, or you check.";
+    if (d.state === "not_known") return "Not known whether it went. Send is off until the assistant sees that it went, or you check.";
     if (d.state === "not_sent") return "Not sent" + (d.why ? ": " + d.why : "") + ". Send is back.";
     if (d.state === "waiting") return "Waiting for your Send. It goes exactly as you see it, once.";
     return d.state || "";
@@ -387,9 +387,16 @@
         await refresh();
       } } }, "I checked: it was not sent. Let me send again."));
     }
+    // each draft kind in its own words (decision 194, under the owner's rule "Fix principles first"); a kind not listed is a plain message, never an email
+    const kind = { email: "Email", reply: "Email", reply_all: "Email", forward: "Email", invite_answer: "Email", unsubscribe: "Email", text: "Text", addition: "Message", event: "Invite" }[d.kind] || "Message";
+    const ev = d.event && typeof d.event === "object" ? d.event : {}, at = (x) => (x ? new Date(x).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
+    const lines = kind === "Email" ? [kv("From", d.from || d.mailbox), kv("To", d.to), kv("Cc", d.cc), kv("Bcc", d.bcc), kv("Subject", d.subject)]
+      : kind === "Text" ? [kv("To", d.conversation || d.to)]
+      : kind === "Invite" ? [kv("Event", ev.title), kv("When", [at(ev.start), at(ev.end)].filter(Boolean).join(" to ")), kv("Where", ev.place), kv("Guests", (ev.guests || []).map((g) => (g && typeof g === "object" ? g.email || g.name || "" : String(g))))]
+      : [kv("To", d.to)];
     return h("div", { class: "sunk draftbox" },
-      h("div", { class: "row" }, h("span", { class: "tag" }, d.kind === "text" ? "Text" : "Email"), h("span", { class: "tag q" }, d.state === "waiting" ? "Waiting" : d.state === "not_known" ? "Not known" : d.state === "not_sent" ? "Not sent" : d.state)),
-      kv("From", d.from || d.mailbox), kv("To", d.kind === "text" ? d.conversation || d.to : d.to), kv("Cc", d.cc), kv("Bcc", d.bcc), kv("Subject", d.subject),
+      h("div", { class: "row" }, h("span", { class: "tag" }, kind), h("span", { class: "tag q" }, d.state === "waiting" ? "Waiting" : d.state === "not_known" ? "Not known" : d.state === "not_sent" ? "Not sent" : d.state)),
+      ...lines,
       h("div", { class: "words" }, d.body || ""),
       (d.files || []).length ? h("div", { class: "small" }, "Files: " + d.files.map((f) => f.name).join(", ")) : null,
       status, h("div", { class: "row" }, buttons));

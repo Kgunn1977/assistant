@@ -15,7 +15,7 @@ import urllib.request
 
 DOOR = os.environ.get("DESK_DOOR", "http://127.0.0.1:8770/door")
 HELP = {
-    "look": "Look at cards, past cards, rules that fit, and text conversations. op: cards, past_card, rules, texts, text_file, text_link (the text link's state and its logs, no arguments), hide_list (main session only, no arguments: each hide entry's sender, words or kind, why and when added). A list of cards is short; "
+    "look": "Look at cards, past cards, rules that fit, and text conversations. op: cards, past_card, rules, texts, text_file, text_link (the text link's state and its logs, no arguments), hide_list (main session only, no arguments: each hide entry's sender, words or kind, why and when added), formats (no arguments: the format library, for a card's clean-up). A list of cards is short; "
             "card_asked (its number) gives one whole.",
     "mail": "Mail, calendar and contacts through the assistant: find (the index: words, person, sender, recipient, subject, date_from, "
             "date_to, mailbox, message_id, thread, channel, page), search (mailbox, sender, recipient, subject, date_from, date_to, "
@@ -46,7 +46,7 @@ HELP = {
 _MSG, _EVENT = "mailbox message_id date", "items event event_id base calendar occurrence"
 _DRAFT = ("kind mailbox to cc bcc subject body files answers answer event calendar conversation sub_card then wait_until wait_for id drop")
 FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops in {
-    "look": {"cards": "query", "past_card": "card_asked query", "rules": "sender domain category channel", "texts": "conversation", "text_file": "file", "text_link": "", "hide_list": ""},
+    "look": {"cards": "query", "past_card": "card_asked query", "rules": "sender domain category channel", "texts": "conversation", "text_file": "file", "text_link": "", "hide_list": "", "formats": ""},
     "mail": {"find": "words person sender recipient subject date_from date_to mailbox message_id thread channel page",
              "search": "mailbox sender recipient subject date_from date_to message_id folder", "read": _MSG, "attachment": _MSG + " part name",
              "accounts": "", "calendars": "", "events": "date_from date_to calendars", "contacts": "name",
@@ -68,8 +68,12 @@ CARD = ("write: the whole card, as an object, never as text: {tag: \"need\" (Nee
         "area, sender, date, title, what: [bullet], about: {mailbox, message_id, date, channel} (only when not set), "
         "background: [{date, words, source}], could_not_confirm: [words], buttons: [" + _BUTTON + "], "
         "sub_cards: [{sub_card: its id if it exists, name, question, buttons: [as above], event, open_again: {message, why}}], timing, alert: true or false, "
-        "event: {title, start, end, all_day, place, repeat}, covers: [message ids in this version]}. A source is {mailbox, message_id, date}, with part and "
-        "name too for an attached file, {channel, message_id} for a text, or a list of them.")
+        "event: {title, start, end, all_day, place, repeat}, covers: [message ids in this version], "
+        "views: [{kind: rule (rule), thread (channel text and conversation, or channel email and messages: [source]), contact (name), file (source with part "
+        "or name), day or week (date YYYY-MM-DD), item (what: order, invoice or job; source), addon (addon, item), updates}], at most 6, "
+        "interface: {name, use (one line: how the user is meant to use it), meant (the name its hand-back gives that use), html (the assistant's own classes, "
+        "no formatting of its own, its hand-back sent from a button's click)} or {format: a saved one's name}, rules_applied: [{rule, how (how it changed the card), why}]}. A source is {mailbox, "
+        "message_id, date}, with part and name too for an attached file, {channel, message_id} for a text, or a list of them.")
 KIND = {  # a field's form; one not here is plain text
     "content": {**_OBJ, "description": CARD},
     "date": {"description": "the message's date, as it was given"},

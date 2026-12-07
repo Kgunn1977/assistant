@@ -2,16 +2,18 @@
 "use strict";
 (function () {
   let box = null, no = 0;
-  async function find(name) {
-    const mine = ++no, at = box, r = await desk.data("contacts", { name });
-    if (mine !== no || at !== box) return;
-    if (D.bad(r) || !Array.isArray(r.contacts)) { box.replaceChildren(D.empty("Your contacts could not be read. " + D.why(r))); return; }
-    const all = r.contacts, draw = (n) => box.replaceChildren(...(all.length ? all.slice(0, n).map((c) => h("div", { class: "mrow wrap" }, D.avatar(c.name || (c.emails || [])[0]),
+  // the people found, each as a row with Email; given box, drawn there (a card's contact view, decision 183) instead of the tab's own list
+  async function find(name, into) {
+    const mine = into ? 0 : ++no, at = into || box, r = await desk.data("contacts", { name });
+    if (!into && (mine !== no || at !== box)) return;
+    if (D.bad(r) || !Array.isArray(r.contacts)) { at.replaceChildren(D.empty("Your contacts could not be read. " + D.why(r))); return; }
+    const all = r.contacts, draw = (n) => at.replaceChildren(...(all.length ? all.slice(0, n).map((c) => h("div", { class: "mrow wrap" }, D.avatar(c.name || (c.emails || [])[0]),
       h("span", { class: "grow" }, h("b", {}, c.name || "(no name)"), h("span", { class: "s" }, [...(c.emails || []), ...(c.phones || [])].join(", ") || "No address or number"), c.added ? h("span", { class: "s" }, "Added by the assistant") : null),
       (c.emails || []).length ? D.button("Email", () => { D.go("mail"); setTimeout(() => D.mailCompose({ kind: "email", to: c.emails[0] }), 0); }) : null)) : [D.empty("No one found.")]),
       ...(all.length > n ? [D.button("More", () => draw(n + 100))] : []));
-    draw(100);
+    draw(into ? 5 : 100);
   }
+  D.contactFind = (into, name) => { into.replaceChildren(D.empty("Reading your contacts.")); return find(name, into); };
   D.sections.contacts = {
     show(el) {
       const q = h("input", { type: "search", placeholder: "Find a name" });

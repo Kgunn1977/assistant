@@ -172,6 +172,18 @@
     },
   };
   D.linkPhone = () => { D.go("texts"); linkPhone(); };
+  // decision 183: a whole text conversation drawn on a card, as the Texts tab draws it, with its own Send
+  D.textThread = async (box, id) => {
+    box.replaceChildren(D.empty("Reading the conversation."));
+    const [all, msgs] = await Promise.all([desk.data("texts", {}), desk.data("texts", { conversation: id })]);
+    const c = Array.isArray(all) ? all.map(conv).find((x) => x.id === String(id)) : null;
+    if (!c || !Array.isArray(msgs)) { box.replaceChildren(D.empty("This conversation could not be read. " + (Array.isArray(msgs) && !c ? "It is not in your texts." : D.why(msgs)))); return; }
+    const field = h("input", { type: "text", placeholder: "Text " + c.title }), go = h("button", { type: "submit", class: "btn main" }, "Send");
+    const thread = h("div", { class: "thread" }, msgs.slice(-40).map((m) => bubble(m)));
+    box.replaceChildren(h("h3", {}, c.title), thread, h("form", { class: "bar", on: { submit: async (e) => { e.preventDefault(); await send(c, field, go); if (!field.value) D.textThread(box, id); } } },
+      h("label", { class: "grow" }, h("span", { class: "vh" }, "Text to " + c.title), field), go));
+    thread.scrollTop = thread.scrollHeight;
+  };
   // a text that a card, a Background line or a search names: its whole conversation opens in Texts, scrolled to that text and marked (decision 170).
   // thread: the conversation, when the caller knows it; else it is read from the store by the text's message_id
   D.openText = async (thread, messageId) => {

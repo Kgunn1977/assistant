@@ -170,6 +170,19 @@
     },
     async show(el) { A.list = el; draw(el, await desk.data("additions", {})); },
     lines() { const el = h("section", { class: "glass col" }, D.empty("Reading your added instructions.")); A.lines = el; desk.data("additions", {}).then((r) => draw(el, r, true)); return el; },      // for the Rule book
+    // decision 183: an add-on's own view of an item, placed on a card: its page in its frame, as on its own page, told the item with postMessage({item})
+    place(name, item) {
+      const box = h("div", { class: "col addonpage" }, D.empty("Opening the add-on."));
+      (A.r ? Promise.resolve(A.r) : desk.data("additions", {})).then((r) => {
+        const a = ((r && r.list) || []).find((x) => x.name === name), p = ((r && r.pieces) || []).find((x) => x.name === name);
+        if (!a || !a.on) { box.replaceChildren(D.empty("This add-on is not there, or is switched off.")); return; }
+        if (!p) { box.replaceChildren(h("p", { class: "small" }, a.says || "It has no page of its own.")); return; }
+        const f = frame(p);
+        if (item != null) f.addEventListener("load", () => tell(f, { item }));
+        box.replaceChildren(h("b", {}, title(a)), f);
+      });
+      return box;
+    },
     paint() {                                              // the look changed: every add-on page open now follows at once
       if (!A.frames.size) return;
       const css = look();

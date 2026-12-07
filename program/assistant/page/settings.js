@@ -160,7 +160,7 @@
     const got = await Promise.all(names.map(get)); names.forEach((n, i) => { v[n] = got[i]; });
     if (G.box !== box) return;
     G.heads = {};
-    const sec = (t, ...k) => fold(t, k), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your add-ons."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status(), cn = status(), ns = status();
+    const sec = (t, ...k) => fold(t, k), forms = h("div", {}, "Reading the card formats."), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your add-ons."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status(), cn = status(), ns = status();
     const ver = h("div", {}, "Reading the version."), logBox = h("div", { class: "col", style: "gap:10px;display:none" });
     const mirror = (id, label) => { const from = document.getElementById(id), s = from.cloneNode(true); s.removeAttribute("id"); s.value = from.value; s.onchange = () => { from.value = s.value; from.dispatchEvent(new Event("change")); }; return row(label, "", s); };
     const job = (face, kind, said, good, done) => D.button(face, async (e) => { e.target.disabled = true; const r = await desk.press(kind, {}); e.target.disabled = false; said.textContent = good(r) ? done : "Not done: " + D.why(r); if (good(r) && (kind === "update" || kind === "restore")) comeBack(said); });
@@ -183,7 +183,8 @@
           field("Your email domains", "I never hide mail from these on my own.", "email_domains", v.email_domains, "list"), field("Priority people", "Each one's email address or phone number. I never hide their mail or texts on my own, and their cards come first when you sort by Importance.", "priority_senders", v.priority_senders, "list")),
         sec("Mail", row("Mailboxes", "", "You add and remove mailboxes in Thunderbird. I show the ones it has."), listRow("Hide list", "", hide), tick("Load email pictures", "", "load_email_pictures", v.load_email_pictures), tick("Mark as read when opened", "", "mark_read_when_opened", v.mark_read_when_opened)),
         sec("Sending", tick("Sending", "Off stops every email, text, invite answer and unsubscribe.", "sending_on", v.sending_on), field("Daily cap on rule sends", "The most I may send in a day through rules you allowed to send.", "rule_send_cap", v.rule_send_cap, "number")),
-        sec("Cards", tick("Card button on every message", "", "card_button", v.card_button), field("Look-back for new cards, in days", "", "look_back_days", v.look_back_days, "number"), tick("Report back", "I tell you what I did after you answer a card.", "report_back", v.report_back)),
+        sec("Cards", listRow("Card formats", "The ways a card can be laid out. A card's own small form joins this list when you use it the way it was meant.", forms),
+          tick("Card button on every message", "", "card_button", v.card_button), field("Look-back for new cards, in days", "", "look_back_days", v.look_back_days, "number"), tick("Report back", "I tell you what I did after you answer a card.", "report_back", v.report_back)),
         sec("Texts", row("Your phone", "", D.button("Link your phone", () => D.linkPhone())))),
       h("div", { class: "col", style: "gap:16px" },
         sec("Appearance", mirror("look", "Style"), mirror("theme", "Theme")),
@@ -202,9 +203,30 @@
         sec("Password", password(), row("Sign out", "Signs out every phone and computer that has this page open.", D.button("Sign out everywhere", D.signOutAll))),
         sec("Setup", row("Setup steps", "Start with Windows, the address for your phone, and any other step you skipped. On the computer your assistant runs on.", D.button("Open the setup steps", () => D.go("setup"), "own"))),
         sec("Updates", row("Version", "", ver), row("Change log", "What each version changed, newest first.", D.button("Show the change log", (e) => changeLog(logBox, e.target)), logBox), row("This assistant", "", job("Update", "update", up, (r) => !!(r && r.updating), "Updating. The page comes back by itself."), job("Put the last update back", "restore", up, (r) => !!(r && r.restored), "Put back."), up))));
-    versionNow(ver); hideList(hide); calendars(cals); contactsGoTo(cons); D.ruleBook.show(book); D.additions.show(adds);
+    versionNow(ver); formats(forms); hideList(hide); calendars(cals); contactsGoTo(cons); D.ruleBook.show(book); D.additions.show(adds);
     reveal();
   }
+
+  // decision 183: the format library: each format's name, what it is for, when it was added and how often a card used it; a saved one has Remove
+  async function formats(el) {
+    const r = await desk.data("formats", {});
+    if (D.bad(r) || !Array.isArray(r.formats)) { el.replaceChildren(h("p", { class: "small" }, "The card formats could not be read. " + D.why(r))); return; }
+    el.replaceChildren(...r.formats.map((f) => {
+      const said = status(), b = f.builtin ? null : D.button("Remove", async () => {
+        b.disabled = true; const x = await desk.press("format_remove", { name: f.name });
+        if (x && x.removed) formats(el); else { b.disabled = false; said.textContent = "Not removed: " + D.why(x); }
+      }, "sm", "Takes it out of the list. A card that shows it now keeps it.");
+      return h("div", { class: "row hideline", "data-format": f.name }, h("span", { class: "grow" }, h("b", {}, f.name), h("p", { class: "small" }, f.says),
+        h("p", { class: "small" }, (f.builtin ? "Built in" : "Added " + f.added) + ". Used " + (f.used === 1 ? "once" : f.used + " times") + ".")), b, said);
+    }));
+  }
+
+  // decision 183: the Updates view on a card about an update: the same version line and change log as Settings, Updates
+  D.updatesView = (box) => {
+    const ver = h("div", {}, "Reading the version."), logBox = h("div", { class: "col", style: "gap:10px;display:none" });
+    box.replaceChildren(row("Version", "", ver), row("Change log", "What each version changed, newest first.", D.button("Show the change log", (e) => changeLog(logBox, e.target)), logBox));
+    versionNow(ver);
+  };
 
   // Settings, Updates: the version running, the one waiting, and the change log behind a button
   async function versionNow(el) {

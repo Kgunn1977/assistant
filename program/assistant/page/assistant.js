@@ -148,7 +148,8 @@ const D = {
       listen: (fn) => { D.listeners.push(fn); return () => { D.listeners = D.listeners.filter((x) => x !== fn); }; },
       look: known.style, theme: known.theme === "auto" ? "" : known.theme, onStyle: D.saveStyle,
       ruleAsk: (rule, card) => D.ruleAsk(rule, card), mailBody: (m, pictures) => D.mailBody(m, pictures),
-      openText: (thread, mid) => D.openText(thread, mid) });     // the Rule book's card, the Mail tab's body, a text in its conversation
+      openText: (thread, mid) => D.openText(thread, mid),       // the Rule book's card, the Mail tab's body, a text in its conversation
+      view: (v, card) => D.placeView(v, card) });               // a view a card places, drawn by its own tab (decision 183)
     D.paint();
     if (window.matchMedia) matchMedia("(prefers-color-scheme: light)").addEventListener("change", D.paint);
     const setup = known.setup_finished === "";               // a desk still being set up opens on its steps
@@ -322,4 +323,21 @@ const D = {
 D.sections.cards = {                         // the card page itself is always there, see D.cards; with it comes the Today panel
   show() { if (D.today) D.today(D.el.today); },
   changed(all) { if (D.today && all.some((c) => c.line || c.again || c.mail_link)) D.today(D.el.today); },      // mail_link: the mail add-on is linked again
+};
+// decision 183: a view a card places, drawn by the tab it belongs to, filled with the card's items. Anything in it that acts is that tab's own press or
+// Send, as on its own page.
+D.placeView = (v, card) => {
+  const box = h("div", { class: "col" });
+  const draw = {
+    rule: () => (v.rule_data && D.placeRule ? D.placeRule(v.rule_data, card) : D.empty("That rule is not in the Rule book now.")),
+    thread: () => (D.textThread ? D.textThread(box, v.conversation) : null),
+    contact: () => (D.contactFind ? D.contactFind(box, v.name) : null),
+    day: () => (D.calendarSpan ? D.calendarSpan(box, v.date, 1) : null),
+    week: () => (D.calendarSpan ? D.calendarSpan(box, v.date, 7) : null),
+    addon: () => (D.additions && D.additions.place ? D.additions.place(v.addon, v.item) : null),
+    updates: () => (D.updatesView ? D.updatesView(box) : null),
+  }[v.kind];
+  if (!draw) return null;
+  const n = draw();
+  return n && n.nodeType ? n : box;
 };

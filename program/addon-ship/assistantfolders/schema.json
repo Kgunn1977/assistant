@@ -2,7 +2,7 @@
  {
   "namespace": "deskfolders",
   "functions": [
-   { "name": "showAll", "type": "function", "async": true, "parameters": [] }
+   { "name": "showAll", "type": "function", "async": true, "parameters": [ { "name": "byFolders", "type": "array", "items": { "type": "string" }, "optional": true } ] }
   ]
  }
 ]

@@ -73,13 +73,16 @@ async function ctxOf(account, label) {
 // ---------- which folders count ----------
 const STD_OUT = /^(drafts?|junk|spam|junk e-?mail|junk mail|bulk mail|trash|bin|recycle bin|deleted|deleted items|deleted messages|templates|outbox)$/i;
 const MS_MARK = /^(sync issues|conversation history|journal)$/i;
+// Showing only subscribed folders hides those three; Outlook's own Sent Items beside an Archive, Deleted Items or Junk Email folder marks it too (decision 195)
+const MS_SENT = /^sent items$/i, MS_PAIR = /^(archive|deleted items|junk email)$/i;
 const MS_OUT = /^(calendar|contacts|journal|notes|tasks|sync issues|conversation history|rss|rss feeds|rss subscriptions)$/i;
 const USE_OUT = ["drafts", "junk", "trash", "templates", "outbox"];
 // Subfolders of a left-out folder are left out too (a folder that was deleted sits under Trash). Only counts and standard names leave this function's callers.
 function folderRule(folders, gmailLike) {
   const real = folders.filter((f) => !f.isVirtual && !f.isUnified && !f.isTag);
   const segs = (f) => String(f.path || "").split("/").filter(Boolean);
-  const microsoft = !gmailLike && real.some((f) => segs(f).length === 1 && MS_MARK.test(lastSeg(f)));
+  const top = real.filter((f) => segs(f).length === 1).map(lastSeg);
+  const microsoft = !gmailLike && (top.some((n) => MS_MARK.test(n)) || (top.some((n) => MS_SENT.test(n)) && top.some((n) => MS_PAIR.test(n))));
   // a standard name counts only at the top level, directly under [Gmail], or directly under INBOX
   const stdPlace = (f) => { const p = segs(f); return p.length === 1 || (p.length === 2 && /^(\[Gmail\]|\[Google Mail\]|INBOX)$/i.test(p[0])); };
   const outStd = real.filter((f) => usesOf(f).some((u) => USE_OUT.includes(u)) || (stdPlace(f) && STD_OUT.test(lastSeg(f)))

@@ -137,6 +137,8 @@
     }
     BOXES = m; boxesAt = Date.now(); return m;
   }
+  // decision 195: the mailboxes the folder rule says are Microsoft, for the folder step to use when it cannot read a mailbox's host
+  const byFolders = (m) => [...m.values()].filter((b) => b.kind === "microsoft").map((b) => String(b.account.id));
   async function box(email) { let b = (await loadBoxes(false)).get(String(email || "").toLowerCase()); if (!b) b = (await loadBoxes(true)).get(String(email || "").toLowerCase()); if (!b) throw new Error("no such mailbox"); return b; }
   function folderBy(b, want) {
     if (!want) return null;
@@ -312,7 +314,7 @@
         // decision 171: each IMAP mailbox's folder setting, Microsoft ones (by host name) switched to show every folder and read back.
         // all_folders: true / false (only subscribed ones) / null (not IMAP, or not known); folders_why when it could not be done
         let lines = [], folderStep = "";
-        try { const r = await T(messenger.deskfolders.showAll(), 30000); lines = Array.isArray(r) ? r : []; if (!Array.isArray(r)) folderStep = "it gave no answer"; }
+        try { const r = await T(messenger.deskfolders.showAll(byFolders(m)), 30000); lines = Array.isArray(r) ? r : []; if (!Array.isArray(r)) folderStep = "it gave no answer"; }
         catch (e) { lines = []; folderStep = safeErr(e); }
         const lineOf = (b) => lines.find((l) => l.account === String(b.account.id)) || null;
         return { mailboxes: [...m.values()].map((b) => ({ mailbox: b.email, account_id: b.account.id, name: b.name, kind: b.kind, identities: b.identities,
@@ -702,7 +704,9 @@
   // Microsoft mailboxes show every folder: at start and when an account is made; what was found goes to the assistant with the next hello (decision 171)
   let folderLines = null;
   const showAll = async () => {
-    try { const r = await T(messenger.deskfolders.showAll(), 30000); folderLines = Array.isArray(r) ? r : { error: String((r && r.error) || r) }; }
+    let ms = [];
+    try { ms = byFolders(await loadBoxes(true)); } catch (e) { /* the folders could not be read: the host alone decides this time */ }
+    try { const r = await T(messenger.deskfolders.showAll(ms), 30000); folderLines = Array.isArray(r) ? r : { error: String((r && r.error) || r) }; }
     catch (e) { folderLines = { error: safeErr(e) }; }
     console.log("assistant-ops: folders: " + JSON.stringify(folderLines));
   };

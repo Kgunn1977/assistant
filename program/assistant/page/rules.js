@@ -140,7 +140,7 @@
 
   async function load() {
     const box = R.box, r = await desk.data("rules", { book: true });
-    if (box !== R.box || !box.isConnected) return;
+    if (!box || box !== R.box || !box.isConnected) return;                 // a rule drawn on a card, with the Rule book not open (decision 183)
     if (box.contains(document.activeElement) && document.activeElement.matches("textarea, input[type=text]")) return;          // he is typing
     if (D.bad(r) || !Array.isArray(r.rules)) { box.replaceChildren(D.empty("The rules could not be read. " + D.why(r))); return; }
     const of = (...s) => r.rules.filter((x) => s.includes(x.state)), groups = new Map();
@@ -155,6 +155,9 @@
       [...groups.values()].flat().length ? h("section", { class: "col" }, [...groups.values()].flat().map(ruleView)) : null,
       more("Refused", of("refused", "dropped"))].filter(Boolean));
   }
+
+  // decision 183: a rule placed on a card, drawn as the Rule book draws it: a waiting one with its question, any other opened, to work in there
+  D.placeRule = (r, card) => { if (r.state === "proposed") return D.ruleAsk(r, card); const f = ruleView(r); f.open = true; return f; };
 
   // decision 106: the Rule book is drawn inside its Settings section; its old address (#rules) and every way to it open that section
   D.ruleBook = {

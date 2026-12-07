@@ -19,6 +19,7 @@ import os
 import re
 import threading
 import uuid
+from html.parser import HTMLParser
 
 from assistant import dbx
 from assistant.index import line
@@ -40,8 +41,78 @@ CREATE INDEX IF NOT EXISTS cards_history_card ON cards_history(card, id);
 CREATE TABLE IF NOT EXISTS cards_turns (id INTEGER PRIMARY KEY AUTOINCREMENT, card INTEGER NOT NULL, kind TEXT NOT NULL, job INTEGER,
   quiet INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cards_done (job INTEGER PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS cards_state (name TEXT PRIMARY KEY, value TEXT NOT NULL)
+CREATE TABLE IF NOT EXISTS cards_state (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cards_formats (name TEXT PRIMARY KEY, says TEXT NOT NULL, builtin INTEGER NOT NULL, added TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+  meant TEXT, html TEXT)
 """
+# Decision 183 (smart cards). The views a card may place, each the page's own drawing filled with this card's items (decisions 184, 185): what each
+# needs. "allow" and "updates" are drawn from what the program holds; "allow" is handed only by the program (decision 190).
+VIEWS = {"rule": ("rule",), "thread": ("channel",), "contact": ("name",), "file": ("source",), "day": ("date",), "week": ("date",), "item": ("source",),
+         "addon": ("addon",), "updates": (), "allow": ()}
+MOST_VIEWS = 6                                                          # decision 185
+# The format library's own formats (decision 188): the program's drawing, listed with what each is for; never removed.
+BUILT_IN = (("Card rows", "The card itself: status, area, title, What this is, Background, buttons and Timing."),
+            ("Sub-cards", "Two or more things to decide on one card, each with its own question and buttons."),
+            ("Invite: Calendar and Reply", "An invite's two parts: putting it on the calendar, and the answer to send."),
+            ("Rule drawing", "A rule drawn as the Rule book draws it, to read, answer or change on the card."),
+            ("Allow lines", "An action of a Claude app tool that waits for your Allow, with its Allow button."),
+            ("Drafts", "An email or text written for you, with Send, Edit and Drop."))
+# An interface of its own uses only what the page's own look gives it (decision 186, made an allow-list under the owner's rule "Fix principles
+# first"): these tags, each with these attributes ("*": on any tag; "aria-*": any aria- name). Anything not listed is refused here and taken out by
+# the page's frame as it draws (cards.js holds the same list, as one line of JSON; a test keeps the two one).
+INTERFACE_OK = {"*": ["id", "class", "title", "hidden", "role", "tabindex", "lang", "aria-*"], "html": [], "head": [], "body": [], "script": [],
+                "div": [], "span": [], "p": [], "br": [], "hr": [], "b": [], "strong": [], "i": [], "em": [], "h1": [], "h2": [], "h3": [],
+                "ul": [], "ol": ["start", "reversed"], "li": ["value"], "dl": [], "dt": [], "dd": [], "section": [], "article": [], "header": [], "footer": [],
+                "table": [], "caption": [], "thead": [], "tbody": [], "tfoot": [], "tr": [], "th": ["colspan", "rowspan", "headers", "scope", "abbr"],
+                "td": ["colspan", "rowspan", "headers"], "form": ["name"], "fieldset": ["name", "disabled"], "legend": [], "label": ["for"],
+                "input": ["type", "name", "value", "checked", "disabled", "readonly", "required", "min", "max", "step", "minlength", "maxlength", "pattern",
+                          "placeholder", "multiple", "list", "autocomplete", "inputmode"],
+                "select": ["name", "multiple", "disabled", "required"], "option": ["value", "selected", "disabled", "label"], "optgroup": ["label", "disabled"],
+                "textarea": ["name", "placeholder", "disabled", "readonly", "required", "minlength", "maxlength"], "button": ["type", "name", "value", "disabled"],
+                "output": ["for", "name"], "details": ["open"], "summary": [], "time": ["datetime"], "meter": ["value", "min", "max", "low", "high", "optimum"],
+                "progress": ["value", "max"], "a": ["href"], "img": ["src", "alt"]}
+# what the page's two roots wear: they choose the page's look and theme, so nothing in an interface may wear them
+ROOT_WORDS = {"id": ["root", "deskcards"], "class": ["desk", "deskroot"]}
+_ADDRESS = {"href": "#", "src": "data:image/"}                 # no outside address: a link only within the form, a picture only carried in it
+
+
+class _Look(HTMLParser):
+    """Reads an interface's markup and keeps the first thing it may not use (decision 186)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.bad = ""
+
+    def handle_starttag(self, tag, attrs):
+        if self.bad:
+            return
+        if tag not in INTERFACE_OK or tag in ("html", "head", "body"):
+            self.bad = f"the tag {tag}"
+            return
+        for name, value in attrs:
+            value = (value or "").strip()
+            if not (name in INTERFACE_OK["*"] or name in INTERFACE_OK[tag] or name.startswith("aria-")):
+                self.bad = f"the attribute {name} on {tag}"
+            elif name in _ADDRESS and not value.lower().startswith(_ADDRESS[name]):
+                self.bad = f"the address {value[:60]}"
+            elif name == "id" and value.lower() in ROOT_WORDS["id"] or name == "class" and set(value.lower().split()) & set(ROOT_WORDS["class"]):
+                self.bad = f"the page's own {name} {value[:60]}"
+            if self.bad:
+                return
+
+    handle_startendtag = handle_starttag
+
+    def handle_endtag(self, tag):
+        if not self.bad and tag not in INTERFACE_OK:
+            self.bad = f"the tag {tag}"
+
+
+def _own_look(html_text):
+    """What an interface uses that the page's look does not give it (decision 186), or "" when it uses only that."""
+    p = _Look()
+    p.feed(html_text)
+    p.close()
+    return p.bad
 TAGS = {"need": "Needs your OK", "q": "Question", "fyi": "For you to know"}
 NOTE_TAGS = {"question": ("q", "Question"), "junk": ("q", "Question"), "problem": ("need", "Problem"), "summary": ("fyi", "Summary"), "change": ("need", "Change"),
              "allow": ("need", "Needs your OK"), "app_send": ("need", "Needs your OK")}
@@ -59,6 +130,28 @@ STD = {"got": ("Got it", "Closes this card. Nothing is sent."),
        "draft": ("Draft a reply", "I write a reply. Nothing goes until you press Send."),
        "cal": ("Add to calendar", "Opens a small form. You check it, then save."),
        "rule": ("Make a rule", "I propose a rule and show it to you first.")}
+# Every word a card shows fits its channel (decision 194, widened under the owner's rule "Fix principles first"): STD holds the email words; a card
+# about a text or an add-on's message gets these in their place. Faces stay one across channels; hovers, fan choices, press records and rule words
+# change. Kept apart from STD, so the card mark (and so a rebuild of every card) is not moved by them.
+CHANNEL_WORDS = {
+    "email": {"hide": STD["hide"][1], "spam": STD["spam"][1], "by": "Email address", "one": "email", "many": "mail"},
+    "text": {"hide": "No more cards for texts like this. They still arrive in your texts.", "spam": "Hides texts like this from the assistant.",
+             "by": "This number", "one": "text", "many": "texts"},
+    "other": {"hide": "No more cards for messages like this. They still arrive where they came.", "spam": "Hides messages like this from the assistant.",
+              "by": "This sender", "one": "message", "many": "messages"}}
+
+
+def channel_kind(channel):
+    """The words a card speaks in: "email" (also a card with no message), "text", or "other" (an add-on's own messages)."""
+    return "email" if channel in (None, "", "email", "mail") else "text" if channel == "text" else "other"
+
+
+def std_words(name, channel=None):
+    """A standard button's (face, hover) on a card of this channel."""
+    face, hover = STD[name]
+    return face, CHANNEL_WORDS[channel_kind(channel)].get(name, hover) if name in ("hide", "spam") else hover
+
+
 _WRITES, _FORM = "I write the answer. Nothing goes until you press Send.", "Opens a small form. You check it, then save."
 PART = {"got": ("Got it", "Closes this part."), "remind": ("Remind me", "This part comes back at the time you pick."),
         "wait": ("Wait for reply", "This part waits for an answer, up to 2 working days. The other parts carry on."),
@@ -304,9 +397,16 @@ class Cards:
         line(self.desk, "web.refresh", lambda: self.desk.web.refresh(change={"card": str(card), "show": show}))
 
     @staticmethod
-    def _std(*names):
-        return [{"button": n, "kind": "standard", "name": n, "face": STD[n][0], "hover": STD[n][1], "follows": [], "against": [], "hear_back": False, "yes": None}
-                for n in names]
+    def _std(*names, channel=None):
+        return [{"button": n, "kind": "standard", "name": n, "face": std_words(n, channel)[0], "hover": std_words(n, channel)[1], "follows": [], "against": [],
+                 "hear_back": False, "yes": None} for n in names]
+
+    @staticmethod
+    def _worded(buttons, channel):
+        """Standard buttons in the card's channel's words, however they were stored (a card written before kept the email words); a standard
+        button given its own face (a close_face Got it) keeps its own words."""
+        return [{**b, "hover": std_words(b["name"], channel)[1]} if b.get("kind") == "standard" and b.get("name") in STD and b.get("face") == STD[b["name"]][0]
+                else b for b in buttons]
 
     # ----------------------------------------------------------------------------------------------- sub-cards, kept on the card
     @staticmethod
@@ -877,7 +977,7 @@ class Cards:
                     return f"offered is a number from 1 to {len(offered)}, the action's place in the matter's offered list" if offered else "this card has no offered actions"
                 given[k] = b = {**b, "name": None, "kind": "own"}                   # a button with an offered action is always your own: a name on it is dropped
                 picks[f"own{k + 1}"] = offered[n - 1]["does"]
-        buttons = self._clean_buttons(given, STD, self._std, any(m["unsub"] for m in msgs))
+        buttons = self._clean_buttons(given, STD, lambda *n: self._std(*n, channel=c.get("channel")), any(m["unsub"] for m in msgs))
         if isinstance(buttons, str):
             return buttons
         for b in buttons:
@@ -899,7 +999,18 @@ class Cards:
         back = [{"date": _s(b.get("date"), 40), "words": _s(b.get("words")), "source": b.get("source") if isinstance(b.get("source"), (dict, list)) else None}
                 for b in _list(x.get("background")) if isinstance(b, dict)]
         ev = x.get("event") if isinstance(x.get("event"), dict) else None
-        return {"tag": x["tag"], "tag_words": TAGS[x["tag"]], "area": _s(x.get("area"), 40), "sender": _s(x.get("sender"), 200), "title": title, "what": what,
+        book = self._book() if x.get("views") or x.get("rules_applied") else []
+        views = self._views(x.get("views"), book)
+        if isinstance(views, str):
+            return views
+        iface = self._interface(x.get("interface"))
+        if isinstance(iface, str):
+            return iface
+        applied = self._applied(x.get("rules_applied"), book)
+        if isinstance(applied, str):
+            return applied
+        return {"views": views, "interface": iface, "rules_applied": applied,                                       # decision 183
+                "tag": x["tag"], "tag_words": TAGS[x["tag"]], "area": _s(x.get("area"), 40), "sender": _s(x.get("sender"), 200), "title": title, "what": what,
                 "background": back, "could_not_confirm": [_s(w) for w in _list(x.get("could_not_confirm")) if _s(w)], "buttons": buttons, "subs": subs,
                 "timing": _s(x.get("timing"), 400), "alert": x.get("alert") is True, "event": ev,
                 "about": x.get("about") if isinstance(x.get("about"), dict) and not c.get("about") else None,
@@ -927,6 +1038,90 @@ class Cards:
                             "hear_back": b.get("hear_back") is True, "yes": {k2: yes[k2] for k2 in ("type", "items")} if yes else None})
         # Got it is added only where nothing is answered: never beside answers, which close the card themselves (decision 115)
         return buttons if "got" in seen or any(b["kind"] == "own" for b in buttons) else buttons + std("got")
+
+    @staticmethod
+    def _views(given, book=(), program=False):
+        """Decision 183, part 3: the views a card places, each with its items; the page draws each as its own tab does. Gives: the list, or the words
+        that say what is wrong. program: a card the program raises (open_note), which may also hand the Allow lines."""
+        out, rules = [], {str(r.get("rule")) for r in book or []}
+        for v in _list(given):
+            if not isinstance(v, dict) or v.get("kind") not in VIEWS or (v["kind"] == "allow" and not program):
+                return "a view is an object whose kind is one of " + ", ".join(k for k in VIEWS if k != "allow")
+            k = v["kind"]
+            if any(v.get(f) in (None, "", {}, []) for f in VIEWS[k]):
+                return f"a {k} view needs " + " and ".join(VIEWS[k])
+            one = {"kind": k}
+            if k == "rule":
+                if not program and str(v["rule"]) not in rules:
+                    return f"a rule view names a rule in the Rule book; there is no rule {v['rule']}"
+                one["rule"] = v["rule"]
+            elif k == "thread":
+                if v["channel"] == "text" and _s(v.get("conversation"), 200):
+                    one.update(channel="text", conversation=_s(v["conversation"], 200))
+                elif v["channel"] == "email" and [m for m in _list(v.get("messages")) if isinstance(m, dict) and m.get("message_id")]:
+                    one.update(channel="email", messages=[{f: m.get(f) for f in ("mailbox", "message_id", "date")} for m in _list(v["messages"])
+                                                          if isinstance(m, dict) and m.get("message_id")][:10])
+                else:
+                    return "a thread view is a text conversation (channel text, conversation) or emails (channel email, messages: [{mailbox, message_id, date}])"
+            elif k == "contact":
+                one["name"] = _s(v["name"], 200)
+            elif k in ("file", "item"):
+                s = v["source"]
+                if not isinstance(s, dict) or not s.get("message_id") or (k == "file" and not (s.get("part") or s.get("name"))):
+                    return f"a {k} view's source is {{mailbox, message_id, date}}" + (", with part or name" if k == "file" else "")
+                one["source"] = {f: s[f] for f in ("mailbox", "message_id", "date", "part", "name", "channel", "thread") if s.get(f) is not None}
+                if k == "item":
+                    one["what"] = _s(v.get("what"), 40) or "item"
+            elif k in ("day", "week"):
+                if not re.fullmatch(r"\d{4}-\d\d-\d\d", str(v["date"])) or _when(v["date"]) is None:
+                    return f"a {k} view's date is YYYY-MM-DD"
+                one["date"] = str(v["date"])
+            elif k == "addon":
+                one["addon"] = _s(v["addon"], 80)
+                if isinstance(v.get("item"), dict):
+                    one["item"] = v["item"]
+            out.append(one)
+        if len(out) > MOST_VIEWS:
+            return f"a card places at most {MOST_VIEWS} views"
+        return out
+
+    def _interface(self, x):
+        """Decision 183, part 4: the card's own small interface, {name, use (how the user is meant to use it), meant (the name its hand-back gives
+        that use), html}, or {format: a saved one's name}. It is drawn in its own frame with the assistant's style sheets, so it carries no
+        formatting of its own; it reads, and hands the user's input back, and never acts. Gives: it, None, or the words that say what is wrong."""
+        if x in (None, {}, ""):
+            return None
+        if not isinstance(x, dict):
+            return "interface is an object: {name, use, meant, html}, or {format}"
+        if x.get("format"):
+            with self._db.read() as con:
+                r = con.execute("SELECT * FROM cards_formats WHERE name=? AND builtin=0", (_s(x["format"], 60),)).fetchone()
+            if r is None:
+                return f"there is no saved interface named {x['format']} in the format library"
+            return {"name": r["name"], "use": r["says"], "meant": r["meant"], "html": r["html"], "format": True}
+        name, use, meant, html = _s(x.get("name"), 60), _s(x.get("use"), 200), _s(x.get("meant"), 40), str(x.get("html") or "")
+        if not (name and use and meant and html.strip()):
+            return "an interface has a name, its use (one line: how the user is meant to use it), meant (the name its hand-back gives that use) and html"
+        if len(html) > 30_000:
+            return "an interface is small: its html is at most 30,000 letters"
+        bad = _own_look(html)
+        if bad:
+            return ("an interface uses only what the assistant's own look gives it; it may not use " + bad + ". Allowed: these tags, each with "
+                    "the attributes listed (\"*\" on any tag), and no id or class the page's own roots wear (" + ", ".join(ROOT_WORDS["id"] + ROOT_WORDS["class"])
+                    + "); a link goes only to #, a picture only as data:image/: " + json.dumps({k: v for k, v in INTERFACE_OK.items() if k not in ("html", "head", "body")}, separators=(",", ":")))
+        return {"name": name, "use": use, "meant": meant, "html": html}
+
+    @staticmethod
+    def _applied(given, book=()):
+        """Clean-up (decision 183): each rule that shaped the card, how it changed it and why. Gives: the list, or the words that say what is wrong."""
+        out, rules = [], {str(r.get("rule")) for r in book or []}
+        for a in _list(given):
+            if not isinstance(a, dict) or not _s(a.get("how"), 300) or not _s(a.get("why"), 300):
+                return "each rules_applied entry is {rule, how (how it changed the card), why}"
+            if str(a.get("rule")) not in rules:
+                return f"rules_applied names a rule in the Rule book; there is no rule {a.get('rule')}"
+            out.append({"rule": str(a["rule"]), "how": _s(a["how"], 300), "why": _s(a["why"], 300)})
+        return out
 
     def _take_parts(self, con, c, v):
         """The sub-cards of a version that passed. One left out stays as it is; one you closed or set waiting opens only for a message you had not been shown."""
@@ -1022,6 +1217,7 @@ class Cards:
                 rebuilt = c.pop("rebuilding", None)
                 self._settle(con, c)
                 self._add(con, c["id"], "version shown", version=version)
+                self._used(con, c, v["content"])
             elif v["fixes"] < FIXES:
                 con.execute("UPDATE cards_versions SET state='sent back' WHERE card=? AND n=?", (c["id"], version))
                 self._add(con, c["id"], "check", None, words, version=version)
@@ -1031,6 +1227,9 @@ class Cards:
                 self._add(con, c["id"], "check", None, words, version=version)
                 failed = "It did not pass its check, after two tries to put it right."
         if good:
+            if self._drafts_of(card):
+                with self._db.write() as con:
+                    self._bump(con, "Drafts")
             self._show(card)
             if rebuilt:
                 self._count(card, "rebuilt")                          # decision 103
@@ -1080,7 +1279,10 @@ class Cards:
         rows = self.desk.store.get(ids=v["covers"]) if v["covers"] else []
         card = {**{k: x for k, x in v["content"].items() if k != "subs"}, "sub_cards": v["content"].get("subs") or [],
                 "parts already on the card": [{k: s[k] for k in ("sub_card", "name", "question", "state")} for s in c.get("subs") or []]}
-        return {"card": card, "messages": [self._mail(m) for m in rows or []], "links": links, "already settled": said}
+        out = {"card": card, "messages": [self._mail(m) for m in rows or []], "links": links, "already settled": said}
+        if c.get("matter"):                                           # a card the program raised: its matter, for the check's test 14 (decision 189)
+            out["matter"] = c["matter"]
+        return out
 
     # ------------------------------------------------------------------------------------------------------- presses
     def _pressed(self, con, c, saved, press, how="", sub=None):
@@ -1098,7 +1300,7 @@ class Cards:
         if c.get("subs"):                                             # above them only what is about the whole card, and Got it when it has something to do
             done = c.get("asked") or c.get("news") or all(s["state"] == "closed" for s in c["subs"])
             own = [b for b in own if b.get("name") in ABOVE and b["name"] != "got"] + (self._std("got") if done else [])
-        return own                                                    # a waiting rule's Yes and No are in its rule_asks sub-card only (note 31)
+        return self._worded(own, c.get("channel"))                                                    # a waiting rule's Yes and No are in its rule_asks sub-card only (note 31)
 
     def _rule_vote(self, card, saved, press):
         if self._has("rules") and (saved.get("kind") == "standard" or saved.get("follows") or saved.get("against")):
@@ -1119,7 +1321,7 @@ class Cards:
             c = self._get(con, card)
             if c is None:
                 return {"done": False, "why": "There is no such card."}
-            saved = next((b for b in self._buttons(con, c) if b.get("name") == button), self._std(button)[0])
+            saved = next((b for b in self._buttons(con, c) if b.get("name") == button), self._std(button, channel=c.get("channel"))[0])
             msgs = self._msgs(con, c["id"])
         if c["status"] == "closed":
             return {"done": True, "undo": None} if button == "got" else {"done": False, "why": "This card is closed."}
@@ -1293,15 +1495,17 @@ class Cards:
         m, sender = self._hide_by(msgs)
         if m is None:
             return {"done": False, "why": "There is no received message on this card to hide by."}
-        by = choice.get("by")
+        by, said = choice.get("by"), channel_kind(m["channel"])
         if by == "kind":
             return self._hide_kind(c, saved, press, m, sender, choice)
+        if by == "subject" and said != "email":                        # only an email has a subject; a text or an add-on's message is hidden by its sender
+            return {"done": False, "why": f"A {CHANNEL_WORDS[said]['one']} has no subject to hide by. Use {CHANNEL_WORDS[said]['by']}."}
         if by not in ("address", "subject"):
             kind = ""
-            if m["channel"] == "email" and saved.get("name") == "hide":       # This kind is only under Hide these, and only for email
+            if said == "email" and saved.get("name") == "hide":       # This kind is only under Hide these, and only for email
                 with self._db.read() as con:
                     kind = _s(self._content(con, c).get("kind_of_mail"), 60)
-            return {"choose": {"words": _subject(m["subject"]), "sender": sender, "kind": kind}}
+            return {"choose": {"words": _subject(m["subject"]) if said == "email" else "", "sender": sender, "kind": kind}}
         if not self._has("sort"):
             return {"done": False, "why": "The hide list is not built yet."}
         got = self.desk.sort.add_hide(sender=sender, by=by, words=choice.get("words") if by == "subject" else None, why=saved["name"], message=m["message"],
@@ -1309,15 +1513,17 @@ class Cards:
         if got.get("saved") in (None, False):
             return {"done": False, "why": got.get("why") or "It was not saved."}
         made = {}
+        face = CHANNEL_WORDS[said]["by"] if by == "address" else "Subject"     # the fan's own choice on this card's channel, Hide these and Mark as spam alike (decision 194)
         if saved.get("name") == "hide" and self._has("rules"):     # a hide press's rule is in use at level 2 at once (decision 110)
             words = got.get("words") if by == "subject" else None
             made = line(self.desk, "rules.propose", lambda: self.desk.rules.propose(
-                text={"name": f"Hide {words or sender}"[:80], "when": f"mail from {sender} comes" + (f' with "{words}" in its subject' if words else ""), "do": "hide it",
-                      "because": "you pressed Hide these, " + ("Subject" if words else "Email address"), "unless": "", "does": {"type": "hide"}},
+                text={"name": f"Hide {words or sender}"[:80], "when": (f"mail from {sender} comes" + (f' with "{words}" in its subject' if words else "") if said == "email"
+                                                                       else f"a {CHANNEL_WORDS[said]['one']} from {sender} comes"),
+                      "do": "hide it", "because": "you pressed Hide these, " + face, "unless": "", "does": {"type": "hide"}},
                 categories={"channel": m["channel"], "senders": [sender], "subjects": [{"name": words, "words": [words]}] if words else []},
                 card=str(c["id"]), kind_press=True)) or {}
         with self._db.write() as con:
-            self._pressed(con, c, saved, press, "Email address" if by == "address" else "Subject")
+            self._pressed(con, c, saved, press, face)
         self._rule_vote(c["id"], saved, press)
         self.close(card=c["id"], reason=saved["face"], evidence="your press", press=press or {"id": None})
         return {"done": True, "undo": got["saved"], "sender": sender, "words": got.get("words"), **({"rule": made["rule"]} if made.get("received") else {})}
@@ -1327,8 +1533,9 @@ class Cards:
         2; once it is received the card closes as Hide these closes it. A clash or a failed check comes on a new card at the top."""
         if saved.get("name") != "hide":
             return {"done": False, "why": "This kind is only under Hide these."}
-        if m["channel"] != "email":
-            return {"done": False, "why": "A text has no kind to hide by. Use the sender."}
+        if channel_kind(m["channel"]) != "email":
+            w = CHANNEL_WORDS[channel_kind(m["channel"])]
+            return {"done": False, "why": f"A {w['one']} has no kind to hide by. Use {w['by']}."}
         kind = _s(choice.get("words"), 60).strip()
         if not kind:
             return {"done": False, "why": "Say what kind of mail it is."}
@@ -1906,7 +2113,7 @@ class Cards:
             msgs = self._msgs(con, c["id"])
             new = [m for m in msgs if m["message"] not in c["covers"] or not self._content(con, c)]
             x = self._content(con, c) or {"tag": "", "tag_words": "Not written", "area": "", "title": c["title"], "what": [], "background": [], "could_not_confirm": [],
-                                          "buttons": self._std(*(["got", "remind"] if c.get("own_sent") else ["got", "hide", "spam", "remind"])), "timing": "", "alert": False, "event": None}
+                                          "buttons": self._std(*(["got", "remind"] if c.get("own_sent") else ["got", "hide", "spam", "remind"]), channel=c.get("channel")), "timing": "", "alert": False, "event": None}
             x = {**x, "background": list(x["background"]) + [{"date": m["date"], "words": f"{_name(m['who'])}: {m['subject'] or 'a message'}", "source": {
                 k: m[k] for k in ("mailbox", "message_id", "date", "channel")}} for m in new]}
             c["fails"] = c.get("fails", 0) + 1
@@ -1989,12 +2196,20 @@ class Cards:
                 ("Yes", "The rule is in use from now on.", "yes"), ("No", "The rule is not used. It stays in the Rule book as refused.", "no"))]
         title = _s(x.get("title"), 300) or tag[1]
         what = [w for w in _s(x.get("text"), 20_000).splitlines() if w.strip()] + [_s(one.get("line")) for one in lines]
+        # decision 183, part 6: the views that fit what the program raises: a rule's card its rule, an Allow card the Allow lines, an add-on's card that
+        # add-on's own view, and whatever the caller hands (an update card: the Updates view; decision 190)
+        fit = ([{"kind": "rule", "rule": x["rule"]}] if x.get("rule") is not None else []) + ([{"kind": "allow"}] if kind in ("allow", "app_send") else []) + \
+              ([{"kind": "addon", "addon": x["addition"]}] if kind == "addition" and x.get("addition") else []) + _list(x.get("views"))
+        views = self._views([v for k, v in enumerate(fit) if v not in fit[:k]], program=True)
+        if isinstance(views, str):
+            raise ValueError(views)
         # the matter the helper writes the card from (note 52); offered actions are the only press calls, each named by its number
         matter = {"kind": kind, "key": key, "title": title, "text": _s(x.get("text"), 20_000), "lines": lines, "ticks": x.get("ticks"), "draft": x.get("draft"),
-                  "rule": x.get("rule"), "offered": [{"offered": k + 1, **b} for k, b in enumerate(offered)]}
-        # the program's own words: shown only on a card about the system itself, and only while no helper can run (decision 59)
+                  "rule": x.get("rule"), "offered": [{"offered": k + 1, **b} for k, b in enumerate(offered)], "views": views}
+        # the program's own words: shown only on a card about the system itself, and only while no helper can run (decision 59), or as_is
         words = {"tag": tag[0], "tag_words": tag[1], "area": "Assistant", "title": title, "what": what or [title], "background": [],
-                 "could_not_confirm": [], "buttons": self._own(offered) + self._std("got", "remind"), "timing": "", "alert": kind == "problem", "event": None}
+                 "could_not_confirm": [], "buttons": self._own(offered) + self._std("got", "remind"), "timing": "", "alert": kind == "problem", "event": None,
+                 "views": views}
         extra = {"ticks": x.get("ticks"), "lines": lines, "rule": x.get("rule"), "addition": x.get("addition"), "matter": matter, "offered": offered, "words": words,
                  "top": bool(x.get("top"))}
         if isinstance(x.get("only_connection"), str):                 # a card an add-on made: every helper turn on it holds only that add-on's connection
@@ -2048,6 +2263,72 @@ class Cards:
                 line(self.desk, "notify.consider", lambda: self.desk.notify.consider(card=self._shape_of(c["id"])))
         self._show(c["id"], "list")
         return {"card": str(c["id"])}
+
+    # ------------------------------------------------------------------------------------------ the format library, a card's own interface
+    @staticmethod
+    def _seed(con):
+        con.executemany("INSERT OR IGNORE INTO cards_formats(name, says, builtin, added, used) VALUES(?,?,1,'built in',0)", BUILT_IN)
+
+    def _bump(self, con, *names):
+        self._seed(con)
+        for n in names:
+            con.execute("UPDATE cards_formats SET used=used+1 WHERE name=?", (n,))
+
+    def _used(self, con, c, x):
+        """Decision 188: a version shown counts once for each format it uses."""
+        names = ["Card rows"] + (["Sub-cards"] if x.get("subs") else []) + (["Invite: Calendar and Reply"] if c.get("invite") else [])
+        names += ["Rule drawing"] if any(v["kind"] == "rule" for v in x.get("views") or []) or c.get("rule") is not None else []
+        names += ["Allow lines"] if c.get("note") in ("allow", "app_send") else []
+        names += [x["interface"]["name"]] if (x.get("interface") or {}).get("format") else []
+        self._bump(con, *names)
+
+    def formats(self, remove=None, full=False):
+        """Decision 183, part 5: the format library. Its own formats, and each interface a card built that was used as its helper meant, with what it
+        is for, when it was added and how often a shown card used it. Takes: remove (a saved interface's name: it leaves the library; a card that
+        shows it keeps it; the built-in ones are the program's own drawing and stay), full (for a card's helper in clean-up: each saved one's markup
+        and the name its use is handed back by, so it can be used again by its name). Gives: {"formats": [{name, says, builtin, added, used}]},
+        or {"removed": bool, "why"}."""
+        with self._db.write() as con:
+            self._seed(con)
+            if remove is not None:
+                r = con.execute("SELECT builtin FROM cards_formats WHERE name=?", (_s(remove, 60),)).fetchone()
+                if r is None or r["builtin"]:
+                    return {"removed": False, "why": "That format is the assistant's own and stays." if r else "There is no such format."}
+                con.execute("DELETE FROM cards_formats WHERE name=?", (_s(remove, 60),))
+                return {"removed": True}
+            rows = con.execute("SELECT * FROM cards_formats ORDER BY builtin DESC, added, name").fetchall()
+        return {"formats": [{"name": r["name"], "says": r["says"], "builtin": bool(r["builtin"]), "added": r["added"], "used": r["used"],
+                             **({"meant": r["meant"], "html": r["html"]} if full and not r["builtin"] else {})} for r in rows]}
+
+    def interface_used(self, card, version, hand, input=None):  # noqa: A002 - the page's word
+        """Decision 183, part 4: the user used the interface a card shows. Recorded on the card, with whether it was the use its helper meant (the
+        hand-back's name is the one the helper gave its intended use); used as meant, it is saved to the format library under its name with its use
+        line, once. Either way the input goes to the card's helper as its next turn, never as the user's own press or words: the frame's script
+        could have sent it, so it carries no yes and closes or parks nothing by itself (decision 187). Takes: card, version (the one shown on the
+        page), hand, input. Gives: {"queued": job, "saved": bool} or {"ok": False, "why"}."""
+        hand, data = _s(hand, 40), input if isinstance(input, (dict, list, str, int, float, bool)) else None
+        words = json.dumps(data, default=str)[:4000]
+        with self._db.write() as con:
+            c = self._get(con, card)
+            if c is None or c["status"] == "closed":
+                return {"ok": False, "why": "This card is closed." if c else "There is no such card."}
+            x = self._content(con, c)
+            iface = x.get("interface") if isinstance(x.get("interface"), dict) else None
+            if iface is None or str(version) != str(c.get("shown")):
+                return {"ok": False, "why": "This card shows no such interface now." if iface is None else "The card was written again; use it as shown now."}
+            meant = bool(hand) and hand == iface["meant"]
+            saved = False
+            if meant:
+                self._seed(con)
+                saved = con.execute("INSERT OR IGNORE INTO cards_formats(name, says, builtin, added, used, meant, html) VALUES(?,?,0,?,1,?,?)",
+                                    (iface["name"], iface["use"], _iso()[:10], iface["meant"], iface["html"])).rowcount == 1
+            self._add(con, c["id"], "interface", None, None, version=version, hand=hand, input=data, as_meant=meant, saved=saved)
+            message = (f"The user used this card's own interface, \"{iface['name']}\", which is meant to be used this way: {iface['use']}. "
+                       f"It handed back {hand or 'nothing named'}" + (" (the use you meant)" if meant else " (not the use you meant)") +
+                       f", with: {words}. Carry the matter forward from it. Anything that acts waits for the user's own press, Send or Allow.")
+            turn = self._turn(con, c["id"], "words", yours=False, message=message)
+        self._show(card, "working")
+        return {**self._queued(turn), "saved": saved}
 
     # ----------------------------------------------------------------------------------------------------- add_file
     def add_file(self, card, source="email", mailbox=None, message_id=None, date=None, part=None, name=None, file=None):
@@ -2221,6 +2502,14 @@ class Cards:
         shape = {**self._shape(con, c), "hide_from": sender, "hide_subject": _subject(m["subject"]) if m is not None else "", "hide_kind": kind,
                  "top": int(c.get("top") or 0), "rule_asks": self._rule_asks(con, c, book)}
         own = {str(r["rule"]) for r in shape["rule_asks"] if r.get("own")}
+        rules = {str(r.get("rule")): r for r in book}
+        asked = {str(r["rule"]) for r in shape["rule_asks"]}
+        # decision 183: a placed rule is drawn as the Rule book has it now; one already asked on this card is drawn there once (decision 182)
+        shape["views"] = [{**v, "rule_data": rules.get(str(v.get("rule")))} if v["kind"] == "rule" else v for v in shape["views"]
+                          if not (v["kind"] == "rule" and (str(v.get("rule")) in asked or str(v.get("rule")) not in rules))]
+        for a in shape["rules_applied"]:
+            r = rules.get(str(a["rule"])) or {}
+            a["title"] = _s(r.get("name"), 90) or (f"When {_s(r.get('when'), 200)}: {_s(r.get('do'), 200)}" if r else f"Rule {a['rule']}, no longer in the Rule book")
         if own:                                                       # decision 182: its Yes and No are under the rule drawn on it, not twice
             shape["buttons"] = [b for b in shape["buttons"] if not ((b.get("does") or {}).get("call") == "rules.confirm"
                                                                      and str(((b.get("does") or {}).get("args") or {}).get("rule")) in own)]
@@ -2255,4 +2544,7 @@ class Cards:
                 "title": x.get("title") or c["title"], "what": list(x.get("what") or []), "about": c.get("about"), "background": x.get("background") or [],
                 "could_not_confirm": x.get("could_not_confirm") or [], "buttons": self._buttons(con, c), "sub_cards": parts, "timing": x.get("timing") or "", "alert": bool(x.get("alert")),
                 "due": bool(c.get("due")), "failed": c.get("failed"), "working": bool(working), "until": c["until"], "whose": c.get("whose"), "event": x.get("event"),
-                "messages": [m["message"] for m in msgs], "covers": c["covers"], "log": log, "kind": c.get("note"), "ticks": c.get("ticks"), "lines": c.get("lines")}
+                "messages": [m["message"] for m in msgs], "covers": c["covers"], "log": log, "kind": c.get("note"), "ticks": c.get("ticks"), "lines": c.get("lines"),
+                # decision 183: the views it places, its own interface (with the version it came in, which its hand-back names) and the rules that shaped it
+                "views": [dict(v) for v in x.get("views") or []], "rules_applied": [dict(a) for a in x.get("rules_applied") or []],
+                "interface": {**x["interface"], "version": c.get("shown") or 0} if isinstance(x.get("interface"), dict) else None}

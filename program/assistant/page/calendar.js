@@ -122,6 +122,21 @@
     changed(all) { if (all.some((c) => c.line || c.again || c.mail_link)) load(); },
   };
 
+  // decision 183: a calendar day or the week from a day, drawn on a card as the Calendar tab's list by day draws it, each event opening its panel there
+  D.calendarSpan = async function (box, date, n) {
+    const from = day0(new Date(date + "T12:00")), panelBox = h("div");
+    box.replaceChildren(D.empty("Reading your calendar."));
+    if (isNaN(from)) { box.replaceChildren(D.empty("That day could not be read.")); return; }
+    const r = await events(from, plus(from, n), "calendars_to_show");
+    if (r.why) { box.replaceChildren(D.empty("The calendar could not be read. " + r.why)); return; }
+    const open = (e) => { const was = K.panel; K.panel = panelBox; if (!K.cals) K.cals = []; panel(e); K.panel = was; };
+    const days = []; for (let d = from; d < plus(from, n); d = plus(d, 1)) days.push(d);
+    box.replaceChildren(...(r.part ? [h("p", { class: "small" }, r.part)] : []), panelBox, ...days.map((d) => {
+      const list = on(r.events, d);
+      return h("section", { class: "today", "data-day": iso(d) }, h("h3", {}, d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })), list.length ? h("ul", {}, list.map((e) => line(e, open))) : h("p", { class: "small" }, "Nothing."));
+    }));
+  };
+
   // the Today panel, beside the cards: read when the cards are shown and after a change to the calendar
   D.today = async function (el) {
     const d = today(new Date()), r = await events(d, plus(d, 1), "calendars_in_today");

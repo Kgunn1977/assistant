@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS app_actions (id INTEGER PRIMARY KEY, tool TEXT NOT NU
 APP_TEXT_MOST = 20_000                   # an Allow's text is shown whole up to this many letters (note 49)
 
 # ---- who may use which tool (ROLES in build.py; gate.allowed's map text) -------------------------------------------
-LOOK = {"look.cards", "look.rules", "look.past_card", "look.texts", "look.text_file", "look.text_link"}
+LOOK = {"look.cards", "look.rules", "look.past_card", "look.texts", "look.text_file", "look.text_link", "look.formats"}
 MAIL_READ = {"mail.find", "mail.search", "mail.read", "mail.attachment", "mail.accounts", "mail.calendars",
              "mail.events", "mail.contacts"}
 NO_YES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "event_add", "event_change",
@@ -96,6 +96,8 @@ ROLE_TOOLS = {
     "addition": (CARD_TOOLS - {"look.text_link"}) | {"act.bring_in", "act.own_card"} | APP_TOOLS | {"apptools.answer"},
     "page": {"ask"} | APP_TOOLS | {"apptools.answer"},     # a page piece asks, and with a connection uses it and reads its own answers (decision 163)
     "app": {"app.mark", "app.send"},     # the Claude app connector
+    # a card's own interface (decision 183): it reads, and nothing else; its input goes back to the card's helper through the page (decision 187)
+    "interface": (LOOK - {"look.text_file", "look.text_link", "look.formats"}) | (MAIL_READ - {"mail.attachment"}),
 }
 
 TYPES = NO_YES | {"archive", "trash", "delete_forever", "contact_remove", "hide"}   # hide: a rule's, or your press; never in NO_YES (note 35)
@@ -118,6 +120,7 @@ EMAIL_KINDS = {"email", "reply", "reply_all", "forward", "invite_answer", "unsub
 KINDS = EMAIL_KINDS | {"text", "addition", "event"}
 CHANNEL = {"text": "text", "addition": "addition", "event": "event"}       # every other kind is "email"
 SENDABLE = ("waiting", "not_sent")
+SHOWN = ("waiting", "not_sent", "not_known")           # the draft states drafts() gives the page; one still being sent shows as "sending"
 ENDING = {"sent": True, "not sent": False}
 MATCH_WINDOW = dt.timedelta(minutes=2)
 MARK_LIFE = dt.timedelta(minutes=10)
@@ -698,12 +701,12 @@ class Gate:
         if match:
             return {"match": self._match(match)}
         with self._db.read() as con:
-            rows = con.execute("SELECT * FROM drafts WHERE state IN ('waiting','not_sent','not_known') "
-                               "OR handed_at IS NOT NULL ORDER BY id").fetchall()
+            rows = con.execute("SELECT * FROM drafts WHERE state IN (%s) OR handed_at IS NOT NULL ORDER BY id" % ",".join("?" * len(SHOWN)),
+                               SHOWN).fetchall()
         drafts, hand = [], []
         for r in rows:
             d = self._shown_row(r)
-            if r["state"] in ("waiting", "not_sent", "not_known"):
+            if r["state"] in SHOWN:
                 drafts.append(d)
             if r["handed_at"]:
                 conv = d.get("conversation") or ((d.get("to") or [None])[0] if r["kind"] == "text" else None)

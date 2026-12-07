@@ -28,6 +28,32 @@ var DeskCards = (function () {
     cal: ["This puts an event on your calendar after you check its details.", "Done."],
     rule: ["This makes a rule for mail like this and shows it to you before saving.", "Waiting for you to save the rule."],
   };
+  // Every word a card shows fits its channel (decision 194, widened under the owner's rule "Fix principles first"). STD above is an email card's;
+  // kindOf names the card's channel and WORDS holds what changes with it, so no line of a text card or an add-on's message card speaks of mail.
+  const WORDS = {
+    email: { one: "email", many: "mail", by: "Email address", where: "in your mailbox", title: "(no subject)", moved: "at the mail service" },
+    text: { one: "text", many: "texts", by: "This number", where: "in your texts", title: "(no title)", moved: "where it came from" },
+    other: { one: "message", many: "messages", by: "This sender", where: "where it came", title: "(no title)", moved: "where it came from" },
+    none: { one: "message", many: "cards", by: "This sender", where: "where it came", title: "(no title)", moved: "where it came from" },
+  };
+  // A draft is drawn by its own kind's words, whatever card it sits on (decision 194, under the owner's rule "Fix principles first"): one row for every
+  // kind the gate can make (gate.py KINDS), and a kind not listed gets the neutral row, never another channel's. head: the window's heading;
+  // one: what is sent; lines: which lines show what Send would send.
+  const DRAFT = {
+    email: { head: "Email to ", one: "email", lines: "email" }, reply: { head: "Reply to ", one: "email", lines: "email" },
+    reply_all: { head: "Reply to all, to ", one: "email", lines: "email" }, forward: { head: "Forward to ", one: "email", lines: "email" },
+    invite_answer: { head: "Invite answer to ", one: "email", lines: "email" }, unsubscribe: { head: "Unsubscribe email to ", one: "email", lines: "email" }, text: { head: "Text to ", one: "text", lines: "text" },
+    addition: { head: "Message to ", one: "message", lines: "plain" }, event: { head: "Invite to ", one: "invite", lines: "event" },
+  };
+  const draftWords = (k) => (Object.prototype.hasOwnProperty.call(DRAFT, k) ? DRAFT[k] : { head: "Message to ", one: "message", lines: "plain" });
+  const kindOf = (c) => { const a = (c || {}).about, ch = a ? str(a.channel) : null; return ch === null ? "none" : !ch || ch === "email" || ch === "mail" ? "email" : ch === "text" ? "text" : "other"; };
+  function stdSay(k, c) {                                // a standard button's [answer, what the card becomes] on this card
+    const w = STD[k] || ["", ""], n = kindOf(c);
+    if (n === "email" || !STD[k]) return w;
+    if (k === "got") return ["This card is closed. Nothing is sent.", w[1]];
+    if (k === "rule") return ["This makes a rule for " + WORDS[n].many + " like this and shows it to you before saving.", w[1]];
+    return w;
+  }
 
   // ------------------------------------------------------------------------------------------------ small helpers
   function el(tag, attrs) {
@@ -179,7 +205,360 @@ var DeskCards = (function () {
       if (theme.value) root.setAttribute("data-theme", theme.value); else root.removeAttribute("data-theme");
     }
     pick(look, [opts.look, keep("look"), "glass"]); pick(theme, [opts.theme, keep("theme"), "dark"]); applyStyle();       // what the desk has saved, then what this browser remembers
-    look.onchange = theme.onchange = () => { applyStyle(); keep("look", look.value); keep("theme", theme.value); placeFan(); if (opts.onStyle) opts.onStyle(look.value, theme.value); };
+    look.onchange = theme.onchange = () => { applyStyle(); keep("look", look.value); keep("theme", theme.value); placeFan(); if (opts.onStyle) opts.onStyle(look.value, theme.value); relook(); };      // the page's whole look first, so a card's frame takes all of it
+
+    // ------------------------------------------------------------------- decision 183: what a smart card shows besides its words
+    // A placed view: the page's own drawing of the thing itself, filled with this card's items. A file, an item found in the look-back and a mail
+    // conversation open here as the reader opens them; the others are drawn by their own tab (opts.view).
+    async function placeView(view, one, v) {
+      if (v.kind === "file" || v.kind === "item") { one.append(await showSource(v.source, kindOf(view.card))); return; }
+      if (v.kind === "thread" && v.channel === "email") { for (const s of list(v.messages)) one.append(await showSource(s, "email")); return; }
+      const n = opts.view ? opts.view(v, view.card.card) : null;
+      one.append(n || none("This can be seen in its own tab."));
+    }
+    function drawViews(view, box, vs) {
+      vs = vs.filter((v) => v.kind !== "allow");             // the Allow lines are drawn with the card's own lines and buttons
+      box.replaceChildren(...vs.map((v) => { const one = el("section", { class: "cview sunk col", "data-view": str(v.kind) }); placeView(view, one, v); return one; }));
+      box.hidden = !vs.length;
+    }
+    // Rules applied: a link that opens the list of each rule that shaped the card, how it changed it and why
+    function drawApplied(box, ra) {
+      box.hidden = !ra.length;
+      if (!ra.length) { box.replaceChildren(); return; }
+      const all = el("div", { class: "col", hidden: true }, ra.map((a) => el("div", { class: "fact" }, el("span", { class: "lab" }, str(a.title || "Rule " + str(a.rule))),
+        el("div", {}, el("div", {}, "How: " + str(a.how)), el("div", { class: "small" }, "Why: " + str(a.why))))));
+      const link = el("a", { href: "#", class: "bgk", "aria-expanded": "false", on: { click: (e) => { e.preventDefault(); all.hidden = !all.hidden; link.setAttribute("aria-expanded", String(!all.hidden)); } } }, "Rules applied");
+      box.replaceChildren(link, all);
+    }
+    // A card's own interface, in its own frame. It is drawn with the page's own style sheets and the page's own look, as the rest of the page is, and
+    // carries no formatting of its own (the program refuses any). It can read through the door with a reading pass and hand the user's input back to
+    // the card's helper; it cannot press, send or change anything. Its card is the one it is drawn on, never what its message says.
+    // frame -> {card, version, pass, said}; a frame is found from the page, so a card drawn before it is put on the page keeps its frame
+    const faces = new WeakMap();
+    const faceFrames = () => [...document.querySelectorAll("iframe.cfacef")].filter((x) => faces.has(x));
+    // a frame drawn in a folded card cannot measure itself; once it is shown (its width changes), it is asked to
+    const faceWatch = window.ResizeObserver ? new ResizeObserver((es) => es.forEach((x) => { if (x.contentRect.width && x.target.contentWindow) x.target.contentWindow.postMessage({ measure: 1 }, "*"); })) : null;
+    const esc = (s) => str(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    const attrs = (n) => (n ? [...n.attributes].filter((a) => a.name !== "style").map((a) => " " + a.name + '="' + esc(a.value) + '"').join("") : "");
+    const outerRoot = () => (root.parentNode && root.parentNode.closest ? root.parentNode.closest("#root") : null);
+    // The frame's first script, run before anything of the form's (decision 186). It takes the page's sheets as the frame's one sheet and freezes the
+    // look: nothing the form does (a style element even with the key copied, a link, a style attribute or cssText, a sheet it makes or adopts, a rule
+    // it inserts, an animation, a font, presentational attributes, a frame of its own) changes how it is drawn. It also tells the page of each real
+    // press inside the frame, under a word only it holds, so a hand-back counts only after one (decision 187). Sent as its own text, so it keeps no
+    // name from this file.
+    function faceBoot(word) {
+      "use strict";
+      // Under the owner's rule "Fix principles first": every built-in the guard calls is taken here, at its first line, before any of the form's code
+      // runs, and only these copies are called after it, so nothing the form's script replaces (a method or getter of a prototype, Reflect, Math, Map,
+      // Array) reaches what the guard does. Its lists and records are objects with no prototype, filled by defineProperty, so no setter of the form's runs.
+      var W = window, D = document, P = W.parent, O = Object, apply = Reflect.apply, dp = O.defineProperty, gd = O.getOwnPropertyDescriptor, names = O.getOwnPropertyNames,
+        keysOf = O.keys, create = O.create, exec = RegExp.prototype.exec, trimS = String.prototype.trim, lowerS = String.prototype.toLowerCase, ceil = Math.ceil,
+        wmGet = WeakMap.prototype.get, wmSet = WeakMap.prototype.set, MO = MutationObserver, moWatch = MO.prototype.observe, RO = W.ResizeObserver, roWatch = RO && RO.prototype.observe,
+        listen = EventTarget.prototype.addEventListener, replaceSheet = CSSStyleSheet.prototype.replaceSync, make = Document.prototype.createElement, clone = Node.prototype.cloneNode,
+        rmA = Element.prototype.removeAttribute, rmN = Element.prototype.remove, setA = Element.prototype.setAttribute, box = Element.prototype.getBoundingClientRect,
+        qE = Element.prototype.querySelectorAll, qF = DocumentFragment.prototype.querySelectorAll, qD = Document.prototype.querySelectorAll, nnmItem = NamedNodeMap.prototype.item,
+        nlItem = NodeList.prototype.item, iah = Element.prototype.insertAdjacentHTML, elRC = Element.prototype.replaceChildren, elRW = Element.prototype.replaceWith,
+        elBefore = Element.prototype.before, elAfter = Element.prototype.after, elPrepend = Element.prototype.prepend, elAppend = Element.prototype.append,
+        fragRC = DocumentFragment.prototype.replaceChildren;
+      function getter(C, n) { var d = gd(C.prototype, n); return d && d.get; }
+      var nodeType = getter(Node, "nodeType"), upOf = getter(Node, "parentNode"), attrsOf = getter(Element, "attributes"), tagOf = getter(Element, "localName"), idOf = getter(Element, "id"),
+        bodyOf = getter(Document, "body"), nameOf = getter(Attr, "name"), valueOf = getter(Attr, "value"), nnmLen = getter(NamedNodeMap, "length"), nlLen = getter(NodeList, "length"),
+        recType = getter(MutationRecord, "type"), recAdded = getter(MutationRecord, "addedNodes"), recTarget = getter(MutationRecord, "target"), evData = getter(MessageEvent, "data"),
+        evSource = getter(MessageEvent, "source"), rectH = getter(DOMRectReadOnly, "height"), kids = getter(HTMLTemplateElement, "content"),
+        innerD = gd(Element.prototype, "innerHTML"), outerD = gd(Element.prototype, "outerHTML"), shadowInner = W.ShadowRoot && gd(ShadowRoot.prototype, "innerHTML");
+      function put(a, x) { dp(a, a.length, { __proto__: null, value: x, writable: true, enumerable: true, configurable: true }); }
+      function test(re, s) { return apply(exec, re, [s]) !== null; }
+      function isNode(n) { try { apply(nodeType, n, []); return true; } catch (x) { return false; } }
+      var me = D.currentScript, keyed = D.querySelector("style");
+      if (me) me.remove();                                       // its word goes with it; the form never reads it
+      // the page's sheets, as a sheet the document adopts: no element holds it, so nothing done to the elements can take it away or change it
+      var sheet = new CSSStyleSheet(), adopted = gd(Document.prototype, "adoptedStyleSheets");
+      sheet.replaceSync(keyed ? keyed.textContent : "");
+      adopted.set.call(D, [sheet]);
+      if (keyed) { keyed.nonce = ""; keyed.remove(); }               // no key left to copy
+      // the sheet is out of the form's reach: no list gives it, so no rule of it can be changed (a rule's style takes any property by name)
+      var nothing = function () {};
+      dp(Document.prototype, "adoptedStyleSheets", { get: function () { return O.freeze([]); }, set: nothing });
+      // an element's own style and style map are a spare one's, never drawn: what the form writes there lands nowhere
+      var spares = new WeakMap(), styleOf = gd(HTMLElement.prototype, "style").get, mapD = gd(HTMLElement.prototype, "attributeStyleMap"), mapOf = mapD && mapD.get;
+      function spare(e) { var s = apply(wmGet, spares, [e]); if (!s) { s = apply(make, D, ["div"]); apply(wmSet, spares, [e, s]); } return s; }
+      [W.HTMLElement, W.SVGElement, W.MathMLElement].forEach(function (C) {
+        if (!C) return;
+        dp(C.prototype, "style", { get: function () { return apply(styleOf, spare(this), []); }, set: nothing, configurable: false });
+        if (mapOf) dp(C.prototype, "attributeStyleMap", { get: function () { return apply(mapOf, spare(this), []); }, configurable: false });
+      });
+      if (W.ShadowRoot) dp(ShadowRoot.prototype, "adoptedStyleSheets", { get: function () { return O.freeze([]); }, set: nothing });
+      // whatever changes a look does nothing: every setter, and every method that sets, adds, removes, inserts or plays, on the style objects
+      var CHANGES = /^(set|remove|insert|delete|add|append|replace|clear|play|update|reverse|pause|finish|cancel|commit|persist|animate|attachShadow|startViewTransition|execCommand|open|write|writeln|registerProperty)/;
+      function freeze(proto, all) {
+        if (!proto) return;
+        names(proto).forEach(function (n) {
+          var d = gd(proto, n);
+          if (!d || !d.configurable || n === "constructor") return;
+          if (d.set) dp(proto, n, { get: d.get, set: nothing, configurable: false });
+          else if (typeof d.value === "function" && (all || CHANGES.test(n))) dp(proto, n, { value: function () { return undefined; }, writable: false, configurable: false });
+        });
+      }
+      names(W).filter(function (n) { return /^(CSS\w*|StyleSheet|MediaList|StylePropertyMap|Animation|AnimationEffect|KeyframeEffect|FontFaceSet|ViewTransition)$/.test(n); })
+        .forEach(function (n) { if (W[n] && W[n].prototype) freeze(W[n].prototype); });
+      if (W.CSS) freeze(W.CSS);
+      ["animate", "attachShadow", "setHTMLUnsafe", "setHTML"].forEach(function (n) { if (Element.prototype[n]) dp(Element.prototype, n, { value: function () { return undefined; }, writable: false, configurable: false }); });
+      ["open", "write", "writeln", "execCommand", "startViewTransition"].forEach(function (n) { if (Document.prototype[n]) dp(Document.prototype, n, { value: function () { return undefined; }, writable: false, configurable: false }); });
+      ["designMode", "fgColor", "bgColor", "linkColor", "alinkColor", "vlinkColor"].forEach(function (n) { var d = gd(Document.prototype, n); if (d && d.set) dp(Document.prototype, n, { get: d.get, set: nothing, configurable: false }); });
+      // decision 186, an allow-list under the owner's rule "Fix principles first": only these tags, each with these attributes ("*": on any tag; any
+      // aria- name), stay in the document; anything else (a look tag, a look attribute, a frame with another window's untouched style objects) is taken
+      // out before it is drawn. The program refuses the same list where the form is written (cards.py INTERFACE_OK; a test keeps the two one).
+      var OK = {"*":["id","class","title","hidden","role","tabindex","lang","aria-*"],"html":[],"head":[],"body":[],"script":[],"div":[],"span":[],"p":[],"br":[],"hr":[],"b":[],"strong":[],"i":[],"em":[],"h1":[],"h2":[],"h3":[],"ul":[],"ol":["start","reversed"],"li":["value"],"dl":[],"dt":[],"dd":[],"section":[],"article":[],"header":[],"footer":[],"table":[],"caption":[],"thead":[],"tbody":[],"tfoot":[],"tr":[],"th":["colspan","rowspan","headers","scope","abbr"],"td":["colspan","rowspan","headers"],"form":["name"],"fieldset":["name","disabled"],"legend":[],"label":["for"],"input":["type","name","value","checked","disabled","readonly","required","min","max","step","minlength","maxlength","pattern","placeholder","multiple","list","autocomplete","inputmode"],"select":["name","multiple","disabled","required"],"option":["value","selected","disabled","label"],"optgroup":["label","disabled"],"textarea":["name","placeholder","disabled","readonly","required","minlength","maxlength"],"button":["type","name","value","disabled"],"output":["for","name"],"details":["open"],"summary":[],"time":["datetime"],"meter":["value","min","max","low","high","optimum"],"progress":["value","max"],"a":["href"],"img":["src","alt"]};
+      var ALLOW = O.create(null);                                // read with no prototype in the way, so nothing the form sets on one changes it
+      O.keys(OK).forEach(function (t) { var m = O.create(null); OK["*"].concat(OK[t]).forEach(function (a) { m[a] = true; }); ALLOW[t] = m; });
+      function every(n) {
+        var out = [], t = isNode(n) ? apply(nodeType, n, []) : 0, rest = t === 1 ? apply(qE, n, ["*"]) : t === 11 ? apply(qF, n, ["*"]) : t === 9 ? apply(qD, n, ["*"]) : null;
+        if (t === 1) put(out, n);
+        if (rest) for (var i = 0, k = apply(nlLen, rest, []); i < k; i++) put(out, apply(nlItem, rest, [i]));
+        return out;
+      }
+      // the page's two roots carry the page's look and theme; only the page sets them, so any other change to them is put back, and nothing else in
+      // the frame may wear their id or class (a root of the form's own would choose another look or theme)
+      var slots = [{ __proto__: null, id: "root", el: null, want: null }, { __proto__: null, id: "deskcards", el: null, want: null }];
+      function slotOf(e) { if (!e) return null; for (var i = 0; i < 2; i++) if (slots[i].el === e) return slots[i]; return null; }
+      function words(s) {
+        var out = [], w = "";
+        for (var i = 0; i < s.length; i++) { var ch = s[i]; if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f") { if (w) put(out, w); w = ""; } else w += ch; }
+        if (w) put(out, w);
+        return out;
+      }
+      function rootClass() {
+        var c = create(null);
+        for (var i = 0; i < 2; i++) { var w = slots[i].want, ws = w && typeof w["class"] === "string" ? words(w["class"]) : []; for (var j = 0; j < ws.length; j++) c[ws[j]] = true; }
+        return c;
+      }
+      var ARIA = /^aria-[a-z-]+$/, INSIDE = /^#/, CARRIED = /^data:image\//i, ROOTID = /^(root|deskcards)$/i;
+      function fits(t, n, v) {
+        v = apply(trimS, v, []);
+        if (!(ALLOW[t][n] || test(ARIA, n))) return false;
+        if (n === "href") return test(INSIDE, v);                                // no outside address: a link only within the form
+        if (n === "src") return test(CARRIED, v);                                // a picture only carried in it
+        return !(n === "id" && test(ROOTID, v));
+      }
+      // takes out what does not fit; true when the node it is given does not fit itself, so that node is never put in
+      function clean(n) {
+        var all = every(n), refused = false;
+        for (var i = 0; i < all.length; i++) {
+          var e = all[i];
+          if (slotOf(e)) continue;
+          var t = apply(tagOf, e, []);
+          if (!ALLOW[t] || t === "*") { if (e === n) refused = true; apply(rmN, e, []); continue; }
+          var map = apply(attrsOf, e, []), at = [], cw = rootClass(), j;
+          for (j = 0; j < apply(nnmLen, map, []); j++) put(at, apply(nnmItem, map, [j]));
+          for (j = 0; j < at.length; j++) {
+            var an = apply(nameOf, at[j], []), av = apply(valueOf, at[j], []);
+            if (!fits(t, an, av)) { apply(rmA, e, [an]); continue; }
+            if (an !== "class") continue;
+            var ws = words(av), was = "", keep = "";
+            for (var k = 0; k < ws.length; k++) { was += (k ? " " : "") + ws[k]; if (!cw[ws[k]]) keep += (keep ? " " : "") + ws[k]; }
+            if (keep !== was) apply(setA, e, ["class", keep]);
+          }
+        }
+        return refused;
+      }
+      // a node that does not fit is never put in (a frame of the form's own would hand it another window's untouched built-ins)
+      function guard(proto, n, pos) {
+        var d = gd(proto, n);
+        if (!d || typeof d.value !== "function") return;
+        var f = d.value;
+        dp(proto, n, { value: function () { for (var i = pos || 0; i < arguments.length; i++) if (clean(arguments[i])) return undefined; return apply(f, this, arguments); }, writable: false, configurable: false });
+      }
+      ["appendChild", "insertBefore", "replaceChild"].forEach(function (n) { guard(Node.prototype, n); });
+      ["append", "prepend", "before", "after", "replaceWith", "replaceChildren", "insertAdjacentElement", "moveBefore"].forEach(function (n) { guard(Element.prototype, n, n === "insertAdjacentElement" ? 1 : 0); });
+      ["append", "prepend", "replaceChildren"].forEach(function (n) { guard(DocumentFragment.prototype, n); guard(Document.prototype, n); });
+      ["before", "after", "replaceWith"].forEach(function (n) { guard(CharacterData.prototype, n); });
+      if (W.Range) { guard(Range.prototype, "insertNode"); guard(Range.prototype, "surroundContents"); }
+      // markup put in as text is read into an unseen template first, cleaned, and only then put in
+      var tpl = apply(make, D, ["template"]);
+      function parsed(html) { var t = apply(clone, tpl, []); apply(innerD.set, t, ["" + html]); var f = apply(kids, t, []); clean(f); return f; }
+      dp(Element.prototype, "innerHTML", { get: innerD.get, set: function (h) { var f = parsed(h); if (apply(tagOf, this, []) === "template") apply(fragRC, apply(kids, this, []), [f]); else apply(elRC, this, [f]); }, configurable: false });
+      dp(Element.prototype, "outerHTML", { get: outerD.get, set: function (h) { apply(elRW, this, [parsed(h)]); }, configurable: false });
+      dp(Element.prototype, "insertAdjacentHTML", { value: function (where, h) { var f = parsed(h), w = apply(lowerS, "" + where, []);
+        if (w === "beforebegin") apply(elBefore, this, [f]); else if (w === "afterend") apply(elAfter, this, [f]); else if (w === "afterbegin") apply(elPrepend, this, [f]);
+        else if (w === "beforeend") apply(elAppend, this, [f]); else apply(iah, this, [where, ""]); }, writable: false, configurable: false });
+      if (shadowInner) dp(ShadowRoot.prototype, "innerHTML", { get: shadowInner.get, set: nothing, configurable: false });
+      // and a look the parser or anything else puts in is taken out before it is drawn
+      function snap(e) { var o = create(null), map = apply(attrsOf, e, []); for (var i = 0; i < apply(nnmLen, map, []); i++) { var a = apply(nnmItem, map, [i]); o[apply(nameOf, a, [])] = apply(valueOf, a, []); } return o; }
+      // a root is held only where the page puts it: #root on the body, #deskcards on #root, the first of each
+      function hold(e) {
+        if (slotOf(e) || !isNode(e) || apply(nodeType, e, []) !== 1) return;
+        var id = apply(idOf, e, []), up = apply(upOf, e, []);
+        if (id === "root" && !slots[0].el && up === apply(bodyOf, D, [])) { slots[0].el = e; slots[0].want = snap(e); }
+        else if (id === "deskcards" && !slots[1].el && up && up === slots[0].el) { slots[1].el = e; slots[1].want = snap(e); }
+      }
+      function back(e) {
+        var want = slotOf(e).want, now = snap(e), ks = keysOf(now), i;
+        for (i = 0; i < ks.length; i++) if (!(ks[i] in want)) apply(rmA, e, [ks[i]]);
+        ks = keysOf(want);
+        for (i = 0; i < ks.length; i++) if (now[ks[i]] !== want[ks[i]]) apply(setA, e, [ks[i], want[ks[i]]]);
+      }
+      var seen = new MO(function (rs) {
+        for (var i = 0; i < rs.length; i++) {
+          var r = rs[i];
+          if (apply(recType, r, []) !== "attributes") {
+            var added = apply(recAdded, r, []);
+            for (var j = 0, k = apply(nlLen, added, []); j < k; j++) { var n = apply(nlItem, added, [j]), ns = every(n); for (var x = 0; x < ns.length; x++) hold(ns[x]); clean(n); }
+            continue;
+          }
+          var tg = apply(recTarget, r, []);
+          if (slotOf(tg)) back(tg); else clean(tg);
+        }
+      });
+      apply(moWatch, seen, [D, { subtree: true, childList: true, attributes: true }]);
+      clean(D.documentElement);
+      // each real press in the frame, told to the page before the form's own handler runs
+      apply(listen, W, ["click", function (e) { if (e.isTrusted) P.postMessage({ facePress: word }, "*"); }, true]);
+      // only the page's own messages: a request to measure, and a new look (the roots' look and the sheet for that look alone)
+      function ownOf(o, k) { var d = gd(o, k); return d ? d.value : undefined; }
+      apply(listen, W, ["message", function (e) {
+        if (!e.isTrusted || apply(evSource, e, []) !== P) return;
+        var d = apply(evData, e, []);
+        if (!d || typeof d !== "object") return;
+        if (ownOf(d, "measure")) { tell(); return; }
+        var css = ownOf(d, "sheet"), la = ownOf(d, "lookAttrs");
+        if (typeof css === "string") apply(replaceSheet, sheet, [css]);
+        if (!la || typeof la !== "object") return;
+        var pairs = [ownOf(la, "outer"), ownOf(la, "inner")];
+        for (var i = 0; i < 2; i++) {
+          var s = slots[i], p = pairs[i];
+          if (!s.el || !p || typeof p !== "object") continue;
+          var want = create(null), ks = keysOf(p);
+          want.id = s.id;
+          for (var j = 0; j < ks.length; j++) { var v = ownOf(p, ks[j]); if (ks[j] !== "id" && ks[j] !== "style" && typeof v === "string") want[ks[j]] = v; }
+          s.want = want;
+          back(s.el);
+        }
+      }]);
+      function tell() { var r = slots[0].el; P.postMessage({ faceHeight: r ? ceil(apply(rectH, apply(box, r, []), [])) : 0 }, "*"); }
+      apply(listen, W, ["load", function () { tell(); if (RO && slots[0].el) apply(roWatch, new RO(tell), [slots[0].el]); }]);
+    }
+    const attrMap = (n) => { const o = {}; if (n) [...n.attributes].forEach((a) => { if (a.name !== "style") o[a.name] = a.value; }); return o; };
+    // A frame with no origin of its own is refused linked sheets, so it gets the page's own sheets as their text, read from the page, under a key made
+    // for this one drawing: only that text applies, and any style the form brings is refused (decision 186). Addresses in it point back to the page.
+    // Decision 186, under the owner's rule "Fix principles first": the frame is given only the page's current look and theme. Each test the page's
+    // sheets make of a look or theme (data-look, data-theme, and the classes light, looked, boxed and light-page) is decided here against the page's
+    // roots as they are now: a selector that cannot hold now is left out, one that holds keeps its weight but tests nothing, and one that tests a look
+    // anywhere but on a root is left out. So no attribute or class anywhere in the frame can choose another look or theme.
+    const LOOKTEST = /\[data-(look|theme)(?:="([^"]*)")?\]|\.(light|looked|boxed|light-page)(?![\w-])/g, ANYLOOK = /data-(look|theme)|\.(light|looked|boxed|light-page)(?![\w-])/,
+      YES = "\u0001y", NO = "\u0001n", NOT_YES = ":not(" + YES + ")", NOT_NO = ":not(" + NO + ")", IS_NO = new RegExp(":is\\(\\s*" + NO + "(\\s*,\\s*" + NO + ")*\\s*\\)", "g");
+    const lookNow = () => ({ outer: attrMap(outerRoot()), inner: attrMap(root) });
+    // a selector cut where one of `at` stands outside every bracket and quote: [piece, the character, piece, ...]
+    function cut(s, at) {
+      const out = []; let depth = 0, q = "", from = 0;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (ch === "\\") { i++; continue; }
+        if (q) { if (ch === q) q = ""; continue; }
+        if (ch === '"' || ch === "'") q = ch;
+        else if (ch === "(" || ch === "[") depth++;
+        else if (ch === ")" || ch === "]") depth--;
+        else if (!depth && at.includes(ch)) { out.push(s.slice(from, i), ch); from = i + 1; }
+      }
+      out.push(s.slice(from));
+      return out;
+    }
+    function outside(s, mark) { let depth = 0; for (let i = 0; i < s.length; i++) { if (s[i] === "(") depth++; else if (s[i] === ")") depth--; else if (!depth && s.startsWith(mark, i)) return true; } return false; }
+    // one selector of a list, as it holds now; null when it cannot
+    function nowOnly(sel, now) {
+      let s = cut(sel, " >+~\n\t").map((seg, i) => {
+        if (i % 2) return seg;
+        const who = /(#deskcards|\.deskroot)(?![\w-])/.test(seg) ? now.inner : /(#root|\.desk)(?![\w-])/.test(seg) ? now.outer : /^(html|body)(?![\w-])/.test(seg) ? {} : null;
+        if (!who) return seg;
+        return seg.replace(LOOKTEST, (m, at, v, cls) => ((at ? ("data-" + at) in who && (v === undefined || who["data-" + at] === v) : (" " + (who.class || "") + " ").includes(" " + cls + " ")) ? YES : NO));
+      }).join("");
+      for (let was = ""; was !== s;) { was = s; s = s.split(NOT_YES).join(NO).split(NOT_NO).join(YES).replace(IS_NO, NO); }
+      if (outside(s, NO) || ANYLOOK.test(s)) return null;
+      return s.split(YES).join(":not(:nth-child(0))").split(NO).join(":nth-child(0)");
+    }
+    function nowRules(rules, now) {
+      let out = "";
+      for (const r of rules) {
+        if (r instanceof CSSStyleRule) {
+          const keep = cut(r.selectorText, ",").filter((p, i) => !(i % 2)).map((p) => nowOnly(p.trim(), now)).filter((p) => p !== null), t = r.cssText;
+          const body = t.startsWith(r.selectorText) ? t.slice(r.selectorText.length) : t.slice(t.indexOf("{"));
+          if (keep.length && !(r.cssRules && r.cssRules.length && ANYLOOK.test(body))) out += keep.join(", ") + body + "\n";
+        } else if (r.cssRules) {
+          const inner = nowRules(r.cssRules, now);
+          if (inner) out += r.cssText.slice(0, r.cssText.indexOf("{")) + "{\n" + inner + "}\n";
+        } else out += r.cssText + "\n";
+      }
+      return out;
+    }
+    function pageSheets(now) {
+      let out = "";
+      for (const s of document.styleSheets) {
+        const base = s.href || location.href;
+        let rules = null;
+        try { rules = s.cssRules; } catch (e) { /* a sheet the page may not read is not the page's own */ }
+        if (rules) out += nowRules(rules, now).replace(/url\((['"]?)([^'")]+)\1\)/g, (m, q, u) => 'url("' + new URL(u, base).href + '")');
+      }
+      // the page's two roots carry the page's frame (its padding, its full screen height, its backdrop); in a card they sit flush on the card instead
+      return out + "html{color-scheme:normal!important}html,body{margin:0;background:transparent!important}#root,#deskcards{min-height:0!important;margin:0!important;padding:0!important;background:transparent!important}#root{display:flow-root!important}\n";
+    }
+    const randomWord = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    function faceDoc(html, word) {
+      const key = randomWord();
+      const from = location.protocol === "file:" ? "file:" : location.origin + "/page/";
+      const rules = "default-src 'none'; script-src 'unsafe-inline'; style-src 'nonce-" + key + "'; font-src " + from + "; img-src data:";
+      const outer = outerRoot();
+      return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + esc(rules) + '">' +
+        '<style nonce="' + key + '">' + pageSheets(lookNow()).replace(/<\/style/gi, "<\\/style") + "</style><script>(" + faceBoot + ")(" + JSON.stringify(word) + ")<\/script></head><body>" +
+        "<div" + attrs(outer).replace(/ id="[^"]*"/, "") + ' id="root"><div' + attrs(root).replace(/ id="[^"]*"/, "") + ' id="deskcards">' + str(html) + "</div></div></body></html>";      // the page's own two roots, so its sheets apply as on the page
+    }
+    function relook() {
+      const lookAttrs = lookNow(), sheet = pageSheets(lookAttrs);       // the new look's roots and the sheet for that look alone
+      faceFrames().forEach((fr) => { if (fr.contentWindow) fr.contentWindow.postMessage({ lookAttrs, sheet }, "*"); });
+    }
+    function drawFace(box, c) {
+      const f = c.interface;
+      if (faceWatch) box.querySelectorAll("iframe.cfacef").forEach((x) => faceWatch.unobserve(x));
+      if (!f || c.status === "closed") { box.replaceChildren(); box.hidden = true; return; }
+      const fr = el("iframe", { class: "cfacef", title: str(f.name), sandbox: "allow-scripts", referrerpolicy: "no-referrer" });
+      fr.style.height = "220px";
+      const said = el("span", { class: "nl", role: "status" });
+      const word = randomWord();
+      fr.srcdoc = faceDoc(f.html, word);
+      faces.set(fr, { card: str(c.card), version: f.version, pass: null, said, word, pressed: 0 });
+      if (faceWatch) faceWatch.observe(fr);
+      box.replaceChildren(el("b", {}, str(f.name)), fr, said);
+      box.hidden = false;
+    }
+    async function faceSaid(e) {
+      const fr = faceFrames().find((x) => x.contentWindow === e.source), d = e.data || {};
+      if (!fr) return;
+      const f = faces.get(fr), view = views.get(f.card);
+      // its height as its own style: the page's sheets overrule a height attribute
+      if (typeof d.faceHeight === "number") { if (d.faceHeight <= 0) return;      // hidden, so not measured
+        fr.style.height = Math.min(900, Math.max(40, Math.round(d.faceHeight) + 4)) + "px"; return; }
+      if (d.facePress !== undefined) { if (d.facePress === f.word) f.pressed = performance.now(); return; }
+      if (typeof d.hand === "string" && view) {
+        // decision 187: a hand-back counts only from the user's own press inside this frame, just made: its boot told of a real press under its
+        // word, the page holds the user's activation and the frame has the focus. Any other (one at load, on a timer, after a press elsewhere) is
+        // dropped, so no helper turn starts and nothing is saved without the user. One press, one hand-back.
+        const ua = navigator.userActivation, real = f.pressed > 0 && performance.now() - f.pressed < 3000 && !!ua && ua.isActive && document.activeElement === fr;
+        if (!real) return;
+        f.pressed = 0;
+        f.said.textContent = "Handing it to this card.";
+        const r = await hold(view, () => press("interface_use", { card: f.card, version: f.version, hand: d.hand.slice(0, 40), input: d.input === undefined ? null : d.input }));
+        f.said.textContent = bad(r) ? unsure(r, "it was handed over", "Not handed over: ") : "Handed to this card. The answer comes on the card.";
+        return;
+      }
+      if (d.read && typeof d.read === "object") {
+        if (!f.pass) { const p = await read("interface_pass", { card: f.card }); f.pass = p && p.pass; }
+        const args = Object.assign({}, d.read); delete args.tool;
+        let result = { ok: false, why: "It could not be read." };
+        if (f.pass) {
+          try { result = await (await fetch("/door", { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Pass": f.pass }, body: JSON.stringify({ tool: str(d.read.tool), args }) })).json(); } catch (x) { /* stays could not be read */ }
+        }
+        if (fr.contentWindow) fr.contentWindow.postMessage({ readAnswer: { id: d.id, result } }, "*");
+      }
+    }
+    window.addEventListener("message", faceSaid);
     { const was = keep("sort"), v = OLD_SORT[was] || was; if (SORTS.some((x) => x[0] === v)) { sort = v; sortBy.value = v; if (v !== was) keep("sort", v); } }
     sortBy.onchange = () => { sort = sortBy.value; keep("sort", sort); arrange(true); };       // kept when the browser lets it; the choice holds either way
     kinds.onchange = () => { byKind = kinds.checked; if (byKind) areas.checked = byArea = false; arrange(true); };
@@ -356,9 +735,9 @@ var DeskCards = (function () {
 
     // -------------------------------------------------------------------------------------------------- the reader
     let from = null, readNo = 0, urls = [];
-    async function showSource(s) {
+    async function showSource(s, kind) {
       const box = el("article", { class: "mail-msg" });
-      if (!s || !s.message_id) { box.append(none("This line has no email behind it.")); return box; }
+      if (!s || !s.message_id) { box.append(none("This line has no " + (kind === "email" ? "email" : "message") + " behind it.")); return box; }
       if (s.part || s.name) return showFile(s, box);
       if (s.channel && s.channel !== "email") {
         const r = await read("addition_message", { channel: s.channel, message_id: s.message_id }), m = Array.isArray(r) ? r[0] : null;
@@ -395,10 +774,10 @@ var DeskCards = (function () {
       const ss = list(sources).filter(Boolean); if (!ss.length) return;
       const mine = ++readNo, wait = el("div", { class: "rd-many" }, "Opening it.");
       from = { a, view }; rdH.textContent = str(view.card.title);
-      rdBody.replaceChildren(...(ss.length > 1 ? [el("div", { class: "rd-many" }, "This line covers " + ss.length + " emails.")] : []), wait);
+      rdBody.replaceChildren(...(ss.length > 1 ? [el("div", { class: "rd-many" }, "This line covers " + ss.length + (ss.every((s) => !s.channel || s.channel === "email") ? " emails." : " messages."))] : []), wait);
       reader.hidden = false; reader.scrollTop = 0; document.body.style.overflow = "hidden"; rdBack.focus();
       for (const s of ss) {                                   // one at a time, never a burst
-        const box = await showSource(s);
+        const box = await showSource(s, kindOf(view.card));
         if (mine !== readNo) return;
         rdBody.insertBefore(box, wait);
       }
@@ -433,13 +812,15 @@ var DeskCards = (function () {
     // Hide these (note 50): what each choice hides on this card, with the card's own values; a title never shows on a touch screen,
     // so the line under the fan shows the same words
     function hideTitles(c) {
-      const from = str(c.hide_from), subj = str(c.hide_subject), kind = str(c.hide_kind), text = (c.about || {}).channel === "text";
+      const from = str(c.hide_from), subj = str(c.hide_subject), kind = str(c.hide_kind), n = kindOf(c), W = WORDS[n];
       const none = "There is no received message to hide by.";
       const t = {
-        addr: from ? "Hide every " + (text ? "text" : "email") + " from " + from + ". It stays in your mailbox; it just makes no cards." : none,
-        subj: !from ? none : subj ? "Hide emails from " + from + ' whose subject contains "' + subj + '" (you can change the words before Save). Their other email still makes cards.' : "There is no subject to hide by.",
+        addr: from ? "Hide every " + W.one + " from " + from + ". It stays " + W.where + "; it just makes no cards." : none,
+        email: n === "email",
       };
-      if (!text) t.kind = !from ? none : kind ? "Hide " + kind + " from " + from + "; their other email still makes cards." : "Hide this kind of mail from " + from + "; you write the kind before Save.";
+      if (!t.email) return t;                 // only an email has a subject and a kind (decision 194)
+      t.subj = !from ? none : subj ? "Hide emails from " + from + ' whose subject contains "' + subj + '" (you can change the words before Save). Their other email still makes cards.' : "There is no subject to hide by.";
+      t.kind = !from ? none : kind ? "Hide " + kind + " from " + from + "; their other email still makes cards." : "Hide this kind of mail from " + from + "; you write the kind before Save.";
       return t;
     }
     function placeFan() {
@@ -461,7 +842,10 @@ var DeskCards = (function () {
       openFan = w; w.classList.add("open");
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("class", "fanl"); svg.setAttribute("aria-hidden", "true");
       const opt = w.querySelector("button.opt"), v = views.get(str((w.closest(".ecard") || { id: "" }).id).slice(5)), t = opt.spec && opt.spec.name === "hide" && v ? hideTitles(v.card) : null;
-      const names = [["addr", "Email address"], ["subj", "Subject"]].concat(t && t.kind ? [["kind", "This kind"]] : []);
+      // Hide these and Mark as spam alike: off an email card the one choice is its sender, named for its channel (decision 194); an email card keeps
+      // Email address, Subject and, under Hide these, This kind
+      const n = v ? kindOf(v.card) : "email";
+      const names = n !== "email" ? [["addr", WORDS[n].by]] : [["addr", WORDS.email.by], ["subj", "Subject"]].concat(t && t.kind ? [["kind", "This kind"]] : []);
       const fan = el("span", { class: "fan" }, names.map((x) => el("button", { type: "button", class: "fanb", "data-fan": x[0], title: t ? t[x[0]] : null }, x[1])));
       w.append(svg, fan);
       if (t) {
@@ -535,7 +919,7 @@ var DeskCards = (function () {
     // what the main card becomes by a draft that one of its own buttons brought; asked: his last line before it, if the log has one
     function ownBecomes(d, view, asked) {
       if (!d || d.gone || (asked && !list(view.card.buttons).some((b) => b.kind !== "standard" && asked.startsWith("Do option ") && asked.includes(": " + str(b.face) + ".")))) return "";
-      if (d.then !== "wait") return "Closed once the " + (d.kind === "text" ? "text" : "email") + " goes.";
+      if (d.then !== "wait") return "Closed once the " + draftWords(d.kind).one + " goes.";
       const name = (str(d.wait_for) || people(d.to)).replace(/<.*/, "").trim().split(/[\s,]/)[0];
       return "Waiting for " + (name ? name + "'s" : "an") + " answer.";
     }
@@ -568,23 +952,28 @@ var DeskCards = (function () {
         note = note || told.get(key);
         editing = null; shown = print(); box.replaceChildren();
         if (!d || d.gone) { box.append(el("span", { class: "pvh" }, note || (d && d.state === "sent" ? "Sent." : "This draft is no longer waiting."))); return; }
-        const tt = text ? textTo(d) : "";
+        const tt = text ? textTo(d) : "", dw = draftWords(d.kind), ev = d.event && typeof d.event === "object" ? d.event : {};
         if (text && tt === null) { convNames().then(() => { if (drafts.get(key) === d) paint(note); }); }
-        const t = text ? "To: " + (tt || "this conversation") + "\n\n" + str(d.body)
-          : "From: " + str(d.mailbox) + "\nTo: " + people(d.to) + "\n" + (people(d.cc) ? "Cc: " + people(d.cc) + "\n" : "") + (people(d.bcc) ? "Bcc: " + people(d.bcc) + "\n" : "") + "Subject: " + str(d.subject) + "\n" +
-            (list(d.files).length ? "Attach: " + d.files.map((f) => f.name).join(", ") + "\n" : "") + "\n" + str(d.body);
+        const attach = list(d.files).length ? "Attach: " + d.files.map((f) => f.name).join(", ") + "\n" : "";
+        const when = [ev.start, ev.end].map((x) => { const v = toDate(x); return v ? longDay(v) + (ev.all_day ? "" : " " + clock(v)) : ""; }).filter(Boolean).join(" to ");
+        const t = dw.lines === "text" ? "To: " + (tt || "this conversation") + "\n\n" + str(d.body)
+          : dw.lines === "email" ? "From: " + str(d.mailbox) + "\nTo: " + people(d.to) + "\n" + (people(d.cc) ? "Cc: " + people(d.cc) + "\n" : "") + (people(d.bcc) ? "Bcc: " + people(d.bcc) + "\n" : "") + "Subject: " + str(d.subject) + "\n" +
+            attach + "\n" + str(d.body)
+          : dw.lines === "event" ? [["Event", ev.title], ["When", when], ["Where", ev.place], ["Guests", people(ev.guests)], ["Change", ev.action]].filter((x) => str(x[1])).map((x) => x[0] + ": " + str(x[1])).join("\n") +
+            (str(d.body) ? "\n\n" + str(d.body) : "")
+          : "To: " + (people(d.to) || "this conversation") + "\n" + attach + "\n" + str(d.body);
         // the window's heading names whom it goes to now, from the draft itself (note 33)
-        const to = text ? tt || "this conversation" : people(d.to) || "no one yet";
-        const top = el("span", { class: "pvh" }, (text ? "Text to " : d.kind === "reply" ? "Reply to " : "Email to ") + to + ". Ready, not sent. Send would send exactly this:"), said = el("span", { class: "nl", role: "status" }, note || "");
+        const to = text ? tt || "this conversation" : dw.lines === "event" ? people(ev.guests) || "no one yet" : dw.lines === "plain" ? people(d.to) || "this conversation" : people(d.to) || "no one yet";
+        const top = el("span", { class: "pvh" }, dw.head + to + ". Ready, not sent. Send would send exactly this:"), said = el("span", { class: "nl", role: "status" }, note || "");
         box.append(top, el("div", { class: "pvt" }, t));
-        if (working || d.state === "sending") { top.textContent = text ? "Text being sent:" : "Email being sent:"; box.append(bar(el("span", { class: "nl", role: "status" }, "Sending"))); return; }
+        if (working || d.state === "sending") { top.textContent = dw.one[0].toUpperCase() + dw.one.slice(1) + " being sent:"; box.append(bar(el("span", { class: "nl", role: "status" }, "Sending"))); return; }
         if (gap) {
           top.textContent = "Not known whether this " + { send: "went", save: "change was saved", drop: "was dropped" }[gap.what] + ". Send is off until the assistant says what happened.";
           said.textContent = "The assistant did not answer.";
           box.append(bar(el("button", { type: "button", class: "sendbtn", disabled: true }, "Send"), said)); return;
         }
         if (d.state === "not_known") {
-          top.textContent = "Not known whether this went. Send is off until the assistant finds it in Sent, or you check.";
+          top.textContent = "Not known whether this went. Send is off until the assistant sees that it went, or you check.";
           const b = el("button", { type: "button", class: "altbtn", on: { click: async () => {
             b.disabled = true; const r = await hold(view, () => press("checked_not_sent", { draft: d.id })); await readDrafts(); paint(r && r.send_again ? "Noted. Send is back." : unsure(r, "the assistant noted that"));
           } } }, "I checked: it was not sent");
@@ -732,7 +1121,9 @@ var DeskCards = (function () {
       const form = el("form", { class: "hform" }, inp, el("button", { class: "btn", type: "submit" }, "Send"));
       const extra = el("div", { class: "cextra", hidden: true });
       const rasks = el("div", { class: "rasks", hidden: true });          // each rule this card proposed that waits, or on a rule's own card that rule (decision 182), drawn as the Rule book draws it
-      const body = el("div", { class: "cbody", hidden: true }, fail, what, extra, cbg, cnc, copts, subs, rasks, ctim, hlog, dwin, form);
+      // decision 183: the Rules applied link, the views the card places and its own interface, under What this is
+      const crap = el("div", { class: "crap", hidden: true }), cviews = el("div", { class: "cviews col", hidden: true }), cface = el("div", { class: "cface col", hidden: true });
+      const body = el("div", { class: "cbody", hidden: true }, fail, what, crap, cviews, cface, extra, cbg, cnc, copts, subs, rasks, ctim, hlog, dwin, form);
       const card = view.el = el("article", { class: "hcard ecard", id: "card-" + str(first.card) }, head, body);
       const parts = new Map(), was = {}, inside = (n) => n.contains(document.activeElement);
       let ticked = null;                       // what Hide the ticked ones did: its words and a Take back for each sender, shown once the card is closed
@@ -821,7 +1212,7 @@ var DeskCards = (function () {
         [st, ar].forEach((t) => t.classList.toggle("long", /\S{18}/.test(t.textContent)));      // only an unusually long word may break in a tag
         who.textContent = [str(c.sender), age(c.date)].filter(Boolean).join(", "); who.setAttribute("data-when", str(c.date));
         due.hidden = !c.due || dueSeen;
-        title.textContent = str(c.title) || "(no subject)";
+        title.textContent = str(c.title) || WORDS[kindOf(c)].title;
         const ownRule = list(c.rule_asks).some((r) => r.own);                    // decision 182: a rule's own card shows the rule as drawn below, not its words twice
         piece("what", [c.what, c.about, !!c.failed, ownRule], inside(what), () => {
           const own = list(c.lines).map((l) => str(l.line));                     // a line with its own buttons is shown with them, below
@@ -830,6 +1221,9 @@ var DeskCards = (function () {
           cown.hidden = !about.message_id; what.hidden = !cwl.children.length && cown.hidden;
         });
         piece("extra", [c.ticks, c.lines, c.status === "closed"], inside(extra), drawExtra);
+        piece("applied", c.rules_applied, false, () => drawApplied(crap, list(c.rules_applied)));
+        piece("views", [c.views, c.card], inside(cviews) && document.activeElement.matches("textarea,input,select"), () => drawViews(view, cviews, list(c.views)));
+        piece("face", [c.interface, c.status === "closed"], false, () => drawFace(cface, c));
         piece("bg", b, inside(bgl), () => {
           bgt.textContent = "Background (" + b.length + ")"; bgt.hidden = !b.length;          // no Background button with nothing in it
           bgl.replaceChildren(...b.map((l) => el("li", {}, el("span", { class: "src" }, shortDay(l.date)), " ", list(l.source).length ? sourceLink(view, str(l.words), l.source) : str(l.words))));
@@ -927,7 +1321,7 @@ var DeskCards = (function () {
       }
       async function showFailedMail() {
         if (!view.card.about || fail.querySelector(".mail-msg") || fail.busy) return;
-        fail.busy = true; const box = await showSource(view.card.about); fail.busy = false;
+        fail.busy = true; const box = await showSource(view.card.about, kindOf(view.card)); fail.busy = false;
         if (view.card.failed && !fail.querySelector(".mail-msg")) still(() => fail.append(box));
       }
 
@@ -941,7 +1335,7 @@ var DeskCards = (function () {
         if (n.hasAttribute("data-reopen")) { reopen(n); return; }
         if (n.parentNode.classList.contains("fanw")) { showFan(n.parentNode); return; }
         closeFan();
-        const b = n.spec, k = b.kind === "standard" ? b.name : "", w = STD[k] || ["", ""], mine = "Do option " + (row().indexOf(n) + 1) + ": " + str(b.face) + ". " + str(b.hover), key = keyOf(b);
+        const b = n.spec, k = b.kind === "standard" ? b.name : "", w = stdSay(k, view.card), mine = "Do option " + (row().indexOf(n) + 1) + ": " + str(b.face) + ". " + str(b.hover), key = keyOf(b);
         if (k === "remind") {                                  // one picker: a second press goes to the one that is there
           const there = remindRow && remindRow.isConnected && remindRow.querySelector(".pickday");
           if (there) { there.focus(); return; }
@@ -966,7 +1360,7 @@ var DeskCards = (function () {
         await refresh();
         const c = view.card, ss = list(c.sub_cards), stays = c.status === "open" && ss.some((s) => s.state !== "closed");
         if (stays) { log.add("card", "Noted: you have seen this. The card stays while a part is open."); return; }
-        log.add("card", c.status === "waiting" ? gone() : [c.about && (c.about.channel || "email") === "email" ? STD.got[0] : "This card is closed. Nothing is sent.", becomes(STD.got[1])]);
+        log.add("card", c.status === "waiting" ? gone() : [stdSay("got", c)[0], becomes(STD.got[1])]);
         done(c.status === "waiting" ? gone() : "Closed with " + ((list(c.buttons).find((b) => b.name === "got") || {}).face || STD.got[0]) + "."); head.focus({ preventScroll: true }); clearOfTop(card);   // its own face, e.g. Not now
       }
       async function fanPressed(n, f) {
@@ -990,8 +1384,9 @@ var DeskCards = (function () {
           return;
         }
         if (how === "addr") {
-          log.add("card", [hide ? "There are no more cards for any mail from " + addr + ". All of it still arrives and stays in your mailbox" + acct + "."
-            : "Everything from " + addr + " is hidden in your assistant from now on. Nothing is moved at the mail service, and you can take it back.", back(r.undo, r.rule)]);
+          const W = WORDS[kindOf(view.card)];
+          log.add("card", [hide ? "There are no more cards for any " + (mail ? "mail" : W.one) + " from " + addr + ". All of it still arrives and stays " + W.where + acct + "."
+            : "Everything from " + addr + " is hidden in your assistant from now on. Nothing is moved " + W.moved + ", and you can take it back.", back(r.undo, r.rule)]);
           return;
         }
         // Subject: the words it matches; This kind (Hide these only, note 27): the kind of mail, a rule he corrects before Save
@@ -1132,6 +1527,8 @@ var DeskCards = (function () {
       stop() {
         stopped = true; clearTimeout(timer); clearTimeout(later); clearTimeout(watching);
         document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); document.removeEventListener("dragend", up);
+        window.removeEventListener("message", faceSaid);
+        if (faceWatch) faceWatch.disconnect();
         window.removeEventListener("resize", placeFan); window.removeEventListener("blur", up); document.removeEventListener("keydown", onKey);
         if (!reader.hidden) closeReader();
         if (typeof unlisten === "function") unlisten();

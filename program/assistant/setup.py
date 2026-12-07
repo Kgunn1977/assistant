@@ -26,6 +26,7 @@ from assistant.index import line
 WEEK_S = 7 * 86400
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FUNNEL_PORT = 10000                        # the public port of the phone address; 443 and 8443 belong to the old desk and another page
+ADDON_CARD = "thunderbird-addon"            # the card asking to update the mail add-on in Thunderbird (decision 193)
 STEPS = (("password", "Choose the page password", False), ("claude", "Sign in to Claude", False), ("addon", "Put the mail add-on in Thunderbird", False),
          ("mailboxes", "Your mailboxes", False), ("texts", "Link your phone for texts", True), ("you", "Getting to know you", False),
          ("calendar", "Where new events go", True), ("windows", "Start with Windows", True), ("backup", "Nightly backup", True),
@@ -1330,7 +1331,7 @@ class Setup:
         """At every 15-minute look and at each start: GitHub is asked for the newest released version, and Claude Code fetches one newer than any
         here (in the background, never two at once). A newer version on this computer gets one card at the top saying it is ready, with Update; the
         card closes itself once no newer version is waiting (it was put in). addon: the add-on version Thunderbird's link reports, when linked; once
-        it is the one an update brought, the What's new card's Thunderbird steps are marked done (decision 176).
+        it is the one an update brought, the card asking to update it in Thunderbird closes itself (decision 193).
         Gives: {"ready": version} or {"ready": None}."""
         here = self._installed()
         self._look_github(here)
@@ -1342,7 +1343,8 @@ class Setup:
             w = self._st.get("addon_wait")
             if not w or not addon or _number(addon) < _number(w.get("version")):
                 return
-            line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content=self._changes_content(w, done=True)))
+            line(self.desk, "cards.close_note", lambda: self.desk.cards.close_note(
+                key=ADDON_CARD, reason="Thunderbird runs the new mail add-on.", evidence=f"add-on version {addon}"))
             self._st.pop("addon_wait", None)
             self._save()
 
@@ -1365,7 +1367,7 @@ class Setup:
                 "kind": "question", "key": "update-ready", "top": True, "as_is": True, "title": f"Version {new['version']} of your assistant is ready",
                 "text": f"Version {new['version']} is on this computer. This assistant runs version {here.get('version')}. Update puts it in; the page reloads by itself."
                         + (" What it changes:" if lines else ""),
-                "lines": lines,
+                "lines": lines, "views": [{"kind": "updates"}],                                  # the Settings Updates view (decision 190)
                 "buttons": [{"face": "Update", "hover": f"Puts in version {new['version']}. The assistant restarts and the page reloads.",
                              "does": {"call": "setup.update", "args": {}}}],
                 "close_face": "Not now", "close_hover": "Closes this card without updating. Update in Settings puts it in later."}))
@@ -1376,32 +1378,35 @@ class Setup:
     def _changelog(self, was, now, copy=None):
         """After an update: one card, just below the rebuild countdown, with what changed in every version after the one you had, up to this one,
         from CHANGES.md beside the program. It stays until you press Got it. When the Thunderbird add-on's code differs from the one in the copy kept
-        before the update, the card ends with the steps to update it in Thunderbird now (decision 176); otherwise it says nothing of Thunderbird."""
+        before the update, a card of its own at the top asks to update it in Thunderbird, with the steps, written by its helper like every card; it
+        closes itself once Thunderbird runs the new add-on (decision 193). What's new says nothing of Thunderbird."""
         lines = self._lines(os.path.join(os.path.dirname(os.path.abspath(__file__)), "CHANGES.md"), was, now)
         addon = self._addon_changed(copy)
-        if not lines and not addon:
-            return
-        w = {"was": was, "now": now, "lines": lines, "version": addon}
         if addon:
             with self._lock:
-                self._st["addon_wait"] = w
+                self._st["addon_wait"] = {"version": addon}
                 self._save()
-        line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content=self._changes_content(w, done=False)))
+            line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content=self._addon_card(addon)))
+        if lines:
+            line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content=self._changes_content({"was": was, "now": now, "lines": lines})))
 
     @staticmethod
-    def _changes_content(w, done):
-        """The What's new card: its change lines, and when the add-on changed, the Thunderbird steps, or once done, that they are done. Done is
-        written only on a card still open (only_open), never as a new one."""
-        lines = list(w["lines"])
-        if w.get("version") and done:
-            lines.append(f"Done: Thunderbird runs the new add-on, version {w['version']}.")
-        elif w.get("version"):
-            lines.append(f"This update changes the Thunderbird add-on (version {w['version']}). Update it now in Thunderbird: press the menu button "
-                         "(three lines, top right), then Add-ons and Themes. Press the gear button (Tools for all add-ons), then Check for Updates. "
-                         "If Thunderbird says the add-on will be updated when it restarts, close Thunderbird and open it again.")
-        c = {"kind": "summary", "key": f"changes-{w['now']}", "top": True, "as_is": True, "title": f"What's new in version {w['now']}",
-             "text": f"You had version {w['was']}. What changed since then:", "lines": lines}
-        return {**c, "only_open": True} if done else c
+    def _changes_content(w):
+        """The What's new card: its change lines only (decision 193)."""
+        return {"kind": "summary", "key": f"changes-{w['now']}", "top": True, "as_is": True, "title": f"What's new in version {w['now']}",
+                "text": f"You had version {w['was']}. What changed since then:", "lines": list(w["lines"]), "views": [{"kind": "updates"}]}     # decision 190
+
+    @staticmethod
+    def _addon_card(version):
+        """The card asking the user to update the mail add-on in Thunderbird, at the top like every update card (decision 102), its matter written up
+        by the card's helper (decision 193)."""
+        return {"kind": "question", "key": ADDON_CARD, "top": True, "title": "Update the mail add-on in Thunderbird",
+                "text": f"This update changes the mail add-on in Thunderbird (version {version}). Update it there now.",
+                "lines": ["In Thunderbird, press the menu button (three lines, top right), then Add-ons and Themes.",
+                          "Press the gear button (Tools for all add-ons), then Check for Updates.",
+                          "If Thunderbird says the add-on will be updated when it restarts, close Thunderbird and open it again.",
+                          "This card closes itself once Thunderbird runs the new add-on."],
+                "views": [{"kind": "updates"}]}
 
     def _addon_changed(self, copy):
         """The add-on version this program ships when its code differs from the add-on in copy (the program kept before the update); None when the
@@ -1473,4 +1478,5 @@ class Setup:
 
     def _note(self, key, title, text):
         """A card about an update, opened at the top (decision 102). A new add-on version makes none: Thunderbird updates the add-on itself."""
-        line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={"kind": "problem", "key": key, "title": title, "text": text, "top": True}))
+        line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={"kind": "problem", "key": key, "title": title, "text": text, "top": True,
+                                                                                     "views": [{"kind": "updates"}]}))     # its fitting view (decision 190)
