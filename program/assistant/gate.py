@@ -1917,6 +1917,8 @@ class Gate:
         if p.get("role") != "apprun" or str(tool) not in set(p.get("run_tools") or []):
             return {"allow": False, "why": "that tool is not allowed in this run"}
         if p.get("action") is None:
+            if p.get("exact") is not None and json.dumps(input, sort_keys=True, default=str) != p["exact"]:
+                return {"allow": False, "why": "only the one read asked for, with its exact input"}
             if self._app_marks().get(str(tool)) == "reads":
                 return {"allow": True}
             return {"allow": False, "why": "it acts, so it needs the owner's Allow first"}

@@ -42,6 +42,7 @@ WITHHELD = ("cred", "creds", "credential", "credentials", "secret", "secrets", "
             "keys", "apikey", "cvv", "cvc", "otp", "auth", "oauth", "login")
 SECRET_NAMES = frozenset(WITHHELD) | {"pass", "cookie", "authorization", "signin", "expiration", "exp", "expiry", "cvv2"}
 PEOPLE_FIELDS = frozenset({"from_key", "to_keys", "cc_keys", "bcc_keys"})
+PAGING_PARTS = frozenset({"next", "prev", "previous", "page", "cursor", "pagination", "token"})
 KEPT_TOP = ("tokens", "note_key")                  # the one exception: a record line's own top-level fields
 LENGTH_ONLY = ("body", "html", "content", "data")
 _CARD = re.compile(r"(?<![\w-])\d(?:[ -]?\d){12,18}(?![\w-])")
@@ -60,6 +61,8 @@ def secret_name(name):
     whole, parts = _parts(name)
     if whole in PEOPLE_FIELDS:                         # the message store's own fields for who sent and who got it, never a secret (decision 165)
         return False
+    if parts and set(parts) <= PAGING_PARTS and {"page", "cursor", "pagination"} & set(parts):    # a next-page marker, such as next_cursor or
+        return False                                                                          # nextPageToken, is a place in a list (decision 167)
     return whole in SECRET_NAMES or whole == "security_code" or any(p in SECRET_NAMES for p in parts) or {"card", "number"} <= set(parts)
 
 

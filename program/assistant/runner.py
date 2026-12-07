@@ -358,21 +358,30 @@ class Runner:
         return self.take_turn(job=job, fill=fill, new=True) if out.get("gone") else out      # the notes are in its brief
 
     # ------------------------------------------------------------------------------------------- apprun (note 49)
-    def apprun(self, connector=None, task=None, asker=None, action=None, press=None, job=None):
+    def apprun(self, connector=None, task=None, asker=None, action=None, press=None, job=None, read=None):
         """A connector run: one of his Claude app's connectors or servers, on the assistant's own normal sign-in in %USERPROFILE%\\.assistant-app.
         Takes: connector (its server name, as in its tools' names), task (what to look up or do, in plain words), asker {"call", "args"} (the asking
-        card's cards.say, or main.chat); or action (a waiting action's id, from the gate) and press (your press, with its id): the Allow run of that one
+        card's cards.say, or main.chat); or read {tool, input} instead of task: an exact read, one reading tool called once with that input, its own
+        result the answer's words (decision 167); or action (a waiting action's id, from the gate) and press (your press, with its id): the Allow run of that one
         action. Internal: job.  Gives: {"queued": job} (its answer goes to the asker) / {"ok": False, "why"} (a press refused; nothing started)."""
         if job is not None:
             return self._app_go(job)
         if action is not None:
             return self._app_press(action, press)
+        if read:
+            tool, given = str(read["tool"]), read.get("input") or {}
+            if tool in self._app_plan(connector)["off"]:        # switched off in the Claude app: never called, as for every run (decision 167)
+                return {"ok": False, "why": f"{tool} is switched off in the Claude app"}
+            task = (f"Call the tool {tool} exactly once, with exactly this input, and then answer only: done. Call no other tool.\n\nThe input:\n"
+                    + json.dumps(given, ensure_ascii=False))
         if not connector or not task:
             raise ValueError("a connector run names its connector and what to do")
         if not asker:
             raise ValueError("say who asks")
-        j = self._job("apprun", "apprun", message=f"Connector: {connector}\n\nWhat to do: {task}", asker=asker)
-        j["app"] = {"connector": str(connector), "task": str(task)}
+        j = self._job("apprun", "apprun", message=task if read else f"Connector: {connector}\n\nWhat to do: {task}", asker=asker)
+        j["app"] = {"connector": str(connector), "task": str(task)[:300]}
+        if read:
+            j["app"].update(tool=tool, read={"tool": tool, "input": given})
         return self.take_turn(job=j)
 
     def app_look(self):
@@ -464,7 +473,14 @@ class Runner:
     def _app_got(self, job, got):
         """A connector run's result: a hand-back taken out whole (the exact input), then its words and failure words through app.redact."""
         got = dict(got)
-        if job["app"].get("action") is None and isinstance(got.get("words"), str):
+        read = job["app"].get("read")
+        if read and got.get("ok"):                              # an exact read: its words are the tool's own result, never the run's retelling
+            want = json.dumps(read["input"], sort_keys=True, default=str)
+            hit = next((r for r in got.get("results") or [] if r["tool"] == read["tool"] and json.dumps(r["input"], sort_keys=True, default=str) == want), None)
+            got = ({**got, "ok": False, "words": None, "why": f"the run did not call {read['tool']}"} if hit is None else
+                   {**got, "ok": False, "words": None, "why": "the tool failed: " + hit["text"][:300]} if hit["error"] else
+                   {**got, "words": hit["text"]})
+        elif job["app"].get("action") is None and isinstance(got.get("words"), str):
             found = list(_HANDBACK.finditer(got["words"]))
             if found:
                 try:
@@ -475,8 +491,8 @@ class Runner:
                     job["handback"] = {"tool": found[-1][1], "input": given}
                 got["words"] = _HANDBACK.sub("", got["words"]).strip()
         for k in ("why", "words"):
-            if isinstance(got.get(k), str):
-                got[k] = _app.redact(got[k])
+            if isinstance(got.get(k), str):                     # an exact read keeps its long ids and cursors whole: its program pages by them
+                got[k] = _app.redact(got[k], long_words=not (read and k == "words"))
         if job["app"].get("action") is not None:
             job["message"] = None                                # the exact input is kept only in the gate's action
         return got
@@ -1086,7 +1102,10 @@ class Runner:
         if app:
             plan = self._app_plan(job["app"]["connector"], tool=job["app"].get("tool"))
             pass_file = os.path.join(self.desk.data_dir, "runs", f"pass-{job['job']}")
-            given = self.desk.tools.issue_pass(role="apprun", job=job["job"], action=job["app"].get("action"), run_tools=plan["allowed"])["pass"]
+            read = job["app"].get("read")
+            allowed = [t for t in plan["allowed"] if t not in plan["off"]] if read else plan["allowed"]     # switched off while it waited: refused
+            given = self.desk.tools.issue_pass(role="apprun", job=job["job"], action=job["app"].get("action"), run_tools=allowed,
+                                               exact=json.dumps(read["input"], sort_keys=True, default=str) if read else None)["pass"]
         else:
             given = self.desk.tools.issue_pass(role=job["role"], card=job["card"] if job["role"] == "card" else None, turn=turn)["pass"]
         live = self._live.setdefault(job["job"], {"job": job, "key": _key(job)})
@@ -1232,7 +1251,7 @@ class Runner:
     def _read(out, err, code, late, resume):
         """What a run said: its last result line. Only what Claude itself reports as an error is read as one, never the words of an answer."""
         res, acted, last, rate, used, retry = {}, False, "", {}, {}, None      # last: the last message's own error; a notice before it does not count
-        calls, offered = {}, None                                # its tool calls outside the door, for the log (note 51); the tools it was offered
+        calls, offered, results = {}, None, []                   # its tool calls outside the door, for the log (note 51); the tools it was offered
         for x in out.splitlines():
             try:
                 e = json.loads(x)
@@ -1264,11 +1283,13 @@ class Runner:
                         said = c.get("content")
                         said = " ".join(str(x.get("text", "")) for x in said if isinstance(x, dict)) if isinstance(said, list) else str(said or "")
                         calls[str(c["tool_use_id"])]["result"] = ("failed: " if c.get("is_error") else "ok: ") + said[:300]
+                        results.append({"tool": calls[str(c["tool_use_id"])]["tool"], "input": calls[str(c["tool_use_id"])]["input"],
+                                        "text": said, "error": bool(c.get("is_error"))})     # whole, for an exact read; never logged
         # a run that ended says it all; one that was stopped has only what its messages said
         models = res.get("modelUsage") if isinstance(res.get("modelUsage"), dict) else {}
         tokens = max(_tokens(res.get("usage")), sum(used.values()), sum(
             _sum(u, "inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens") for u in models.values()))
-        got = {"tokens": tokens, "acted": acted, "calls": list(calls.values()), "offered": offered}
+        got = {"tokens": tokens, "acted": acted, "calls": list(calls.values()), "offered": offered, "results": results}
         if late:
             if retry is not None:                                # Claude Code was still trying to reach Claude
                 status = retry.get("error_status")

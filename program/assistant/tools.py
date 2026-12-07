@@ -166,10 +166,10 @@ class Tools:
         return getattr(self.desk, part, None) is not None
 
     # -------------------------------------------------------------------------------------------- issue_pass
-    def issue_pass(self, role=None, card=None, turn=None, tools=None, end=None, job=None, action=None, run_tools=None, connection=None):
+    def issue_pass(self, role=None, card=None, turn=None, tools=None, end=None, job=None, action=None, run_tools=None, connection=None, exact=None):
         """A pass naming the role and the card, new each turn, refused once the turn has ended.
         Takes: role (card, sorting, main, builder, addition, page, app, apprun), job, action, run_tools (role apprun
-        only: the connector run's job, its one waiting action, its own allowed tools), card, turn (the server's record of the turn:
+        only: the connector run's job, its one waiting action, its own allowed tools, exact: an exact read's one input, as JSON), card, turn (the server's record of the turn:
         {message_id, words} of your own message for a main turn, or what was typed on a card), tools (an addition's or a
         page piece's named tools), connection (an addition's or page piece's one Claude connection, by its record; none: it gets no apptools,
         and a page piece's asks start main turns held to that one, or to none); or end (a pass): the turn has ended, drop it.
@@ -196,7 +196,7 @@ class Tools:
         with self._lock:
             self._passes[token] = {"role": role, "card": None if card is None else str(card), "turn": dict(turn or {}),
                                    "tools": list(tools or []), "made": dt.datetime.now().isoformat(),
-                                   **({"job": job, "action": action, "run_tools": list(run_tools or [])} if role == "apprun" else {}),
+                                   **({"job": job, "action": action, "run_tools": list(run_tools or []), "exact": exact} if role == "apprun" else {}),
                                    **({"connection": str(connection) if connection else None} if role in ("addition", "page") else {})}
         return {"pass": token}
 
@@ -429,7 +429,18 @@ class Tools:
             ask, token = str(request.get("ask") or "")[:80] or secrets.token_hex(8), secrets.token_hex(8)
             self.desk.changes.app_asked(addition=run.get("card"), ask=ask, token=token)          # kept first, so no answer comes before it
             asker = {"call": "changes.app_answer", "args": {"addition": run.get("card"), "ask": ask, "token": token}}
-            got = self.desk.runner.apprun(connector=request["connector"], task=request.get("task"), asker=asker)
+            if request.get("tool"):                             # an exact read: one reading tool of its own connection, its own result back (decision 167)
+                tool = str(request["tool"])
+                marks = {t["name"]: t["marks"] for c in shown["connectors"] for t in c["tools"]}
+                why = ("input must be the tool's input, as an object" if not isinstance(request.get("input", {}), dict) else
+                       f"{tool} is not one of {mine}'s tools" if not tool.startswith(f"mcp__{mine}__") or tool not in marks else
+                       f"{tool} is not marked as a reading tool, so it is only asked for in plain words" if marks[tool] != "reads" else None)
+                if why:
+                    self.desk.changes.app_answer(**asker["args"], done={"ok": False, "why": why})
+                    return _refused(why)
+                got = self.desk.runner.apprun(connector=request["connector"], read={"tool": tool, "input": request.get("input", {})}, asker=asker)
+            else:
+                got = self.desk.runner.apprun(connector=request["connector"], task=request.get("task"), asker=asker)
             if isinstance(got, dict) and "queued" in got:
                 return {"queued": got["queued"], "ask": ask}
             self.desk.changes.app_answer(**asker["args"], done={"ok": False, "why": (got or {}).get("why") if isinstance(got, dict) else "it could not be asked"})

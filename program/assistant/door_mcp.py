@@ -37,6 +37,8 @@ HELP = {
                 "marked reads or acts), use (connector, task: what to look up or do, in plain words; the answer comes as your next turn, "
                 "and anything that acts waits for the owner's Allow on the page). An add-on's program or page gives use an ask id of its own "
                 "and gets the answer back by answer (ask): waiting, or answered with its words; it never shows in the chat. "
+                "Instead of a task it may give tool and input: one of its connection's reading tools, called once with exactly that input, "
+                "and its answer's words are that tool's own result. "
                 "Never propose a new tool for an app listed here.",
 }
 # What each op takes, by the names assistant\tools.py reads (a change, a draft: the gate's). tests\test_tools.py holds the two together.
@@ -54,7 +56,7 @@ FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops i
             "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text"},
     "main": {"ask_card": "card_asked question", "reserved": "tool input why", "propose_change": "plan", "open_card": _MSG + " channel thread", "close_card": "card_asked"},
     "app": {"mark": "session mode email fingerprint", "send": "email"},
-    "apptools": {"list": "", "use": "connector task ask", "check": "tool input job", "answer": "ask"},
+    "apptools": {"list": "", "use": "connector task ask tool input", "check": "tool input job", "answer": "ask"},
 }.items()}
 FIELDS["ask"] = {None: ["request"]}
 _STR, _OBJ = {"type": "string"}, {"type": "object"}

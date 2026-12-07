@@ -462,17 +462,23 @@ class Changes:
             + {"check": " It is given {\"message\"} as JSON on standard input (from_key, to_keys, subject, body, date, channel) and prints make a card, or nothing. 30 seconds at most.",
                "tool": " It is given what the session asks as a JSON object on standard input and prints its answer as JSON. 90 seconds at most.",
                "timed job": " It does its work once and ends." + (
-                   " When its connection carries messages, it keeps them as mail and texts are kept: each run asks its connection, as JSON, for every message in "
-                   "and out since its last run (the time it keeps in a small file beside main.py; with none yet, the last 30 days), and brings each one in at the "
-                   "door with act, bring_in: message {message_id (the app's own id), thread (its conversation or thread id), date, from_key (the sender's name and "
-                   "address or handle), to_keys (a list), subject (the conversation's or channel's name), body, direction (in, or out for the owner's own)}. "
-                   "One already kept is known by its id and changes nothing. It writes the time only after every message of the run came in." if connection else ""),
+                   " When its connection carries messages, it keeps them as mail and texts are kept: each run gets every message in and out since its last run "
+                   "(the time it keeps in a small file beside main.py; with none yet, the last 30 days) by exact reads, never by a task in plain words: it names "
+                   "one of the reading tools listed below and its exact input (a search or a channel read with a date filter, as many results a page as the "
+                   "tool allows), parses the tool's own result itself, and follows the result's next-page cursor until the result says there are no more. It "
+                   "takes each message's time from the message's own id or timestamp when the printed time is local. It brings each one in at the door with "
+                   "act, bring_in: message {message_id (the app's own id), thread (its conversation or thread id), date, from_key (the sender's name and "
+                   "address or handle), to_keys (a list), subject (the conversation's or channel's name), body (empty when the message has no text), "
+                   "direction (in, or out for the owner's own)}. One already kept is known by its id and changes nothing. It counts what it parsed against "
+                   "the count the result gives; a result it cannot parse is a failure that names the result's first 300 characters. What came in stays "
+                   "in, and the time is written only up to where every page was got. One run makes as few reads as it can." if connection else ""),
                "connector": " It runs until it is stopped. It brings a message in at the door with act, bring_in: message {message_id, thread, date, from_key, body, direction "
                             "(in, or out for the owner's own)}. A send the owner approved comes as one JSON line on standard input, {\"send\": {id, to, body, files, "
                             "conversation}}; it answers with one JSON line on standard output, flushed: {\"answer\": that id, \"sent\": true or false, \"why\", "
                             "\"id\": the message's own id}. It sends nothing else."}[kind]
             + (" Its connection is reached at the door as apptools, op use, {connector: its name, task: what to do in plain words and the exact form to "
-               "answer in, ask: an id of its own}; it gives {queued, ask}, and apptools, op answer, {ask} gives {state: waiting or answered, ok, words}: "
+               "answer in, ask: an id of its own}, or for an exact read {connector, tool: one of its reading tools, input: that tool's exact input, ask}, "
+               "whose words are the tool's own result text; it gives {queued, ask}, and apptools, op answer, {ask} gives {state: waiting or answered, ok, words}: "
                "ask again every few seconds until it is answered (state allow: it waits for the owner's Allow; keep asking). Anything that acts waits for the owner's Allow first, so its answer can take long." if connection else ""))
         return f"Write its one starting file there as {FILES[kind]}. {how}\nEnd with a line of its own: MADE, or NOT MADE."
 
@@ -605,6 +611,8 @@ class Changes:
         kept as state allow, and its Allow run's ending answers the same ask later.  Gives: {"kept": bool}."""
         done = done if isinstance(done, dict) else {}
         state = "allow" if done.get("allow") else "answered"
+        if done.get("ok") and len(str(done.get("words") or "")) > 200_000:      # never a cut answer that reads as whole
+            done = {"ok": False, "why": f"the answer was too long ({len(str(done['words']))} characters); ask for less at once"}
         with self._db.write() as con:
             n = con.execute("UPDATE changes_answer SET state=?, ok=?, words=?, at=? WHERE addition=? AND ask=? AND token=?",
                             (state, int(bool(done.get("ok"))), dbx.safe(str(done.get("words") if done.get("ok") else done.get("why") or "it failed")[:200_000]),

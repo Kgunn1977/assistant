@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.30
+- An add-on that keeps an app's messages now reads them with exact lookups instead of open-ended questions, so it gets every message and uses far less of your AI allowance.
+
 ## 0.1.29
 - Messages brought in from an app keep who sent them and who got them.
 - A new add-on that runs on a schedule runs for the first time at once.
