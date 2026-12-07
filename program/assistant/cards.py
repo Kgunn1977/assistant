@@ -515,7 +515,7 @@ class Cards:
         if not rows:
             return {"card": None, "made": False, "ok": False, "why": "That message could not be found."}
         first, rows = rows[0], sorted(rows, key=lambda m: (m["date"], m["id"]))
-        older = line(self.desk, "index.search", lambda: self.desk.index.search(thread=first["thread"], channel="text" if first["channel"] == "text" else "mail",
+        older = line(self.desk, "index.search", lambda: self.desk.index.search(thread=first["thread"], channel="mail" if first["channel"] in (None, "", "email") else first["channel"],
                                                                                page={"n": 20}))
         mids = {m["message_id"] for m in rows}
         inv = self._invite(rows)

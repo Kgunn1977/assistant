@@ -11,7 +11,7 @@ Message as add() takes it (any of these shapes; keys not given are left as they 
   a whole message (it has a sender, a subject or a "date" key) with no date that can be read counts as come when received ("received", or the store's
       "ingested_at"), else now
   any of these with "if_missing": True: left alone when that mailbox's copy is already held
-  as the store holds it (gate and texts): {"channel": "email" | "text", "mailbox", "message_id", "thread", "folder", "date" (iso), "direction", "from_key", "to_keys", "subject", "body", "in_reply_to", "refs"}; any other channel is skipped.
+  as the store holds it (gate and texts): {"channel": "email" | "text", "mailbox", "message_id", "thread", "folder", "date" (iso), "direction", "from_key", "to_keys", "subject", "body", "in_reply_to", "refs"}; an add-on's ("addition:<name>") is kept as a text is; any other channel is skipped.
 Header as search and list give it: {"id", "channel" ("mail" or "text"), "mailbox", "message_id", "thread", "date" (ms), "from", "to", "subject", "sent",
   "read", "flagged", "folders": [paths], "words_wanted" (True while only the header is held)}.
 """
@@ -144,6 +144,8 @@ def _hidden(role, path):
 def _key(channel, mailbox, mid, sender, date, subject):
     if channel == "text":
         s = "text|%s|%s" % (mailbox, mid)
+    elif channel.startswith("addition:"):                  # an add-on's messages, kept as texts are (decision 165)
+        s = "%s|%s|%s" % (channel, mailbox, mid)
     else:
         s = "mail|" + mid if mid else "|".join(("none", sender, str(date), subject))
     return hashlib.sha1(s.encode("utf-8", "replace")).digest()[:16]
@@ -152,7 +154,7 @@ def _key(channel, mailbox, mid, sender, date, subject):
 def _norm(m):
     """One message in any shape add() takes -> the one shape the index keeps; None when it cannot be used."""
     ch = m.get("channel")
-    channel = "text" if ch == "text" else "mail" if ch in (None, "", "email", "mail") else None
+    channel = "text" if ch == "text" else "mail" if ch in (None, "", "email", "mail") else ch if str(ch).startswith("addition:") else None
     if channel is None:
         return None
     mailbox = str(m.get("mailbox") or "")
@@ -166,7 +168,7 @@ def _norm(m):
     date = _ms(m.get("date"))
     refs = str(m.get("references") if m.get("references") is not None else m.get("refs") or "")
     irt = str(m.get("in_reply_to") or "")
-    if channel == "text":
+    if channel != "mail":
         thread = str(m.get("thread") or mid)
     else:
         thread = (_ids(refs) or _ids(irt) or [_bare(m.get("thread")) or mid])[0]
@@ -448,7 +450,7 @@ class Index:
             i = max(0, min(m["date"] // 1000, 1 << 33)) << 8
             while c.execute("SELECT 1 FROM msgs WHERE id=?", (i,)).fetchone():
                 i += 1
-            state = 0 if (m["words"] or m["channel"] == "text") else 1
+            state = 0 if (m["words"] or m["channel"] != "mail") else 1
             c.execute("INSERT INTO msgs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (i, m["key"], m["mid"], m["channel"], m["date"], m["sender"], m["recips"], m["subject"], m["size"], state, m["sent"] or 0, 0,
                        m["thread"], m["in_reply_to"], m["refs"], m["unsub"], m["unsub_post"]))
@@ -456,7 +458,7 @@ class Index:
             kind, sent = "added", m["sent"] or 0
         else:
             i, sent = row["id"], row["sent"]
-            if m["words"] and (row["state"] == 1 or m["channel"] == "text"):     # the header (or a text's placeholder) came first; the words arrive later
+            if m["words"] and (row["state"] == 1 or m["channel"] != "mail"):     # the header (or a text's placeholder) came first; the words arrive later
                 c.execute("DELETE FROM fts WHERE rowid=?", (i,))
                 c.execute("INSERT INTO fts(rowid, sender, recips, subject, words) VALUES(?,?,?,?,?)",
                           (i, m["sender"] or "", m["recips"] or "", m["subject"] or "", m["words"]))
@@ -467,7 +469,7 @@ class Index:
         old = c.execute("SELECT read, flag FROM copies WHERE acct=? AND msg=? LIMIT 1", (acct, i)).fetchone()
         rd = m["read"] if m["read"] is not None else (old["read"] if old else 0)
         fl = m["flag"] if m["flag"] is not None else (old["flag"] if old else 0)
-        if m["channel"] == "text":
+        if m["channel"] != "mail":                              # a text, or an add-on's message: one copy, under its own account
             c.execute("INSERT OR REPLACE INTO copies VALUES(?,?,?,?,?)", (acct, TEXT_FOLDER, i, rd, fl))
         elif m["folders"] is not None:
             c.execute("DELETE FROM copies WHERE acct=? AND msg=?", (acct, i))

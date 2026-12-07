@@ -461,7 +461,12 @@ class Changes:
             "as DESK_KEY. The call is in door_mcp.py (_door), in the assistant's program folder " + os.path.dirname(os.path.abspath(__file__)) + ". It ends with an error when it fails."
             + {"check": " It is given {\"message\"} as JSON on standard input (from_key, to_keys, subject, body, date, channel) and prints make a card, or nothing. 30 seconds at most.",
                "tool": " It is given what the session asks as a JSON object on standard input and prints its answer as JSON. 90 seconds at most.",
-               "timed job": " It does its work once and ends.",
+               "timed job": " It does its work once and ends." + (
+                   " When its connection carries messages, it keeps them as mail and texts are kept: each run asks its connection, as JSON, for every message in "
+                   "and out since its last run (the time it keeps in a small file beside main.py; with none yet, the last 30 days), and brings each one in at the "
+                   "door with act, bring_in: message {message_id (the app's own id), thread (its conversation or thread id), date, from_key (the sender's name and "
+                   "address or handle), to_keys (a list), subject (the conversation's or channel's name), body, direction (in, or out for the owner's own)}. "
+                   "One already kept is known by its id and changes nothing. It writes the time only after every message of the run came in." if connection else ""),
                "connector": " It runs until it is stopped. It brings a message in at the door with act, bring_in: message {message_id, thread, date, from_key, body, direction "
                             "(in, or out for the owner's own)}. A send the owner approved comes as one JSON line on standard input, {\"send\": {id, to, body, files, "
                             "conversation}}; it answers with one JSON line on standard output, flushed: {\"answer\": that id, \"sent\": true or false, \"why\", "

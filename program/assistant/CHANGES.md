@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.28
+- An add-on for an app that carries messages, like Slack, also keeps every message in and out with your mail and texts, every 15 minutes, so they are searched and sorted into cards the same way.
+
 ## 0.1.27
 - An add-on page no longer says an app is missing or signed out when the app was only slow to connect; it waits and tries again.
 - Links on an add-on page, such as Open in Slack, open in a new tab.

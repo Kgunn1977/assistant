@@ -1,4 +1,4 @@
-// The search box: one search over mail and stored texts (the desk's index), shown by pages.
+// The search box: one search over mail, stored texts and add-ons' messages (the desk's index), shown by pages.
 "use strict";
 (function () {
   const S = { q: "", scope: {}, headers: [], next: null, loading: false };
@@ -9,6 +9,12 @@
       return h("div", { class: "mrow" }, h("a", { href: "#texts", on: { click: (e) => { e.preventDefault(); open(); } } }, D.avatar(hd.from),
         h("span", { class: "grow" }, h("b", {}, hd.from || "Text"), h("span", { class: "s" }, hd.subject || hd.body || "")),
         h("span", { class: "tag ch" }, "Text"), h("span", { class: "small" }, D.when(hd.date))));
+    }
+    if (String(hd.channel || "").startsWith("addition:")) {        // an add-on's message (decision 165): opens on that add-on's page
+      const name = hd.channel.slice(9), go = () => D.sections["addon:" + name] ? D.go("addon:" + name) : D.note("That add-on is off or gone.", true);
+      return h("div", { class: "mrow" }, h("a", { href: "#", on: { click: (e) => { e.preventDefault(); go(); } } }, D.avatar(hd.from),
+        h("span", { class: "grow" }, h("b", {}, hd.from || name), h("span", { class: "s" }, hd.subject || "")),
+        h("span", { class: "tag ch" }, name.replace(/-page$/, "").replace(/-/g, " ")), h("span", { class: "small" }, D.when(hd.date))));
     }
     return D.mailRow(hd, { open: (x) => D.openMail(x) });
   }
