@@ -18,7 +18,7 @@
   const working = () => C.lines.some((l) => l.working);
 
   function lineView(l) {
-    const you = l.who === "you", out = [h("div", { class: you ? "say-me" : "say-it", title: D.when(l.time, true) }, String(l.words || ""))];
+    const you = l.who === "you", out = [h("div", { class: you ? "say-me" : "say-it", title: D.when(l.time, true) }, you ? String(l.words || "") : D.fold(l.words))];      // row 252: code folded away
     if (l.undo != null) out[0].append(" ", undo(l.undo));
     if (l.working) out.push(h("div", { class: "say-it small" }, "Working on it."));
     if (l.failed) out.push(h("div", { class: "say-it" }, "This got no answer" + (l.why ? ": " + l.why : ".") + " ", D.button("Send it again", (e) => { e.target.disabled = true; send(l.words, l.card); }, "sm")));

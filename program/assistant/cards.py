@@ -23,6 +23,7 @@ import uuid
 from html.parser import HTMLParser
 
 from assistant import dbx
+from assistant.changes import code_words
 from assistant.index import line
 
 NOTE = "#note:"             # a message a rule gives its own card: the card's thread is the conversation, this, and the message's id
@@ -996,6 +997,12 @@ class Cards:
         buttons = self._clean_buttons(given, STD, lambda *n: self._std(*n, channel=c.get("channel")), any(m["unsub"] for m in msgs), mail=msgs)
         if isinstance(buttons, str):
             return buttons
+        waits = any(a.get("state") == "waiting" for a in self._app_actions(c["id"])) if c.get("id") is not None else False
+        faces = (["allow", "don t allow"] if waits or c.get("note") == "allow" else []) + [re.sub(r"\W+", " ", str(b.get("face") or "")).strip().lower() for b in buttons]
+        twice = next((f for k, f in enumerate(faces) if f and f in faces[:k]), None)
+        if twice:                                                     # row 254: no two buttons on a card share a face
+            return (f'no two buttons on a card may share a face: "{twice}" is twice' +
+                    ("; the program adds Allow and Don't allow for the action waiting here, so give neither" if waits or c.get("note") == "allow" else ""))
         for b in buttons:
             if b["button"] in picks:
                 b["does"] = picks[b["button"]]
@@ -1052,16 +1059,17 @@ class Cards:
                     app = re.sub(r"^claude_ai_", "", parts[1]).replace("_", " ") if len(parts) >= 3 else ""
                     name = re.sub(r"^" + re.escape(app.lower().replace(" ", "_")) + "_", "", parts[-1]) if app else parts[-1]
                     name = PLAIN_TOOLS.get(name, re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).replace("_", " ").lower())
-                    args = ", ".join(f"{str(k).replace('_', ' ')}: {val(v)}" for k, v in it["input"].items())
+                    args = ", ".join(f"{str(k).replace('_', ' ')}: {val(v)}" for k, v in it["input"].items()
+                                     if not code_words(val(v)) and not re.search(r"(id|uuid|token|key|secret|path|file)$", str(k), re.I))
                     out.append((f"{app}: {name}" if app else name[:1].upper() + name[1:]) + (f" ({args})" if args else ""))
                 elif isinstance(it.get("command"), str) and it["command"].strip() and len(it) == 1:
-                    out.append("Runs on this computer: " + it["command"].strip())
+                    out.append("Runs a command on this computer")             # row 251: plain; the command itself is folded under Show what it runs
                 elif it.get("upload") and isinstance(it.get("to"), dict) and len(it) == 2:
                     n = it["to"].get("from_item")
                     src = items[n - 1] if isinstance(n, int) and 1 <= n <= len(items) and n - 1 != i else None
                     if not (isinstance(src, dict) and src.get("tool")):
                         return f"step {i + 1} of a button's yes sends a file to the address another step gives, and names no such step"
-                    out.append(f"Sends the card file {val(it['upload'])} to the address step {n} gives back")
+                    out.append(f"Sends a file on this card to the address step {n} gives back")
                 else:
                     return f"step {i + 1} of a button's yes is not one of: a tool with its input, a command, an upload"
             else:
@@ -1103,9 +1111,11 @@ class Cards:
             shows = Cards._press_lines(yes, mail) if yes else []
             if isinstance(shows, str):
                 return shows
+            code = [it["command"] if isinstance(it, dict) and isinstance(it.get("command"), str) else json.dumps(it, ensure_ascii=False, default=str)
+                    for it in (yes or {}).get("items") or []] if (yes or {}).get("type") == "actions" else []     # row 252: collapsed under the steps
             buttons.append({"button": f"own{k + 1}", "kind": "own", "name": None, "face": face, "hover": _s(b.get("hover"), 400), **rules,
                             "hear_back": b.get("hear_back") is True, "yes": {k2: yes[k2] for k2 in ("type", "items")} if yes else None,
-                            **({"shows": shows} if shows else {})})
+                            **({"shows": shows} if shows else {}), **({"code": code} if code else {})})
         # Got it is added only where nothing is answered: never beside answers, which close the card themselves (decision 115)
         return buttons if "got" in seen or any(b["kind"] == "own" for b in buttons) else buttons + std("got")
 
@@ -1682,6 +1692,8 @@ class Cards:
             return self._answered(card, done, turn)
         if str(button or "").startswith("allow-"):
             return self._allow(card, str(button)[len("allow-"):], press)
+        if str(button or "").startswith("deny-"):
+            return self._deny(card, str(button)[len("deny-"):], press)
         sub = None if sub_card is None else str(sub_card)
         with self._db.read() as con:
             c = self._get(con, card)
@@ -1714,6 +1726,25 @@ class Cards:
         with self._db.write() as con:
             self._add(con, c["id"], "button", "you", "Allow", press=press.get("id"))
         return self.desk.runner.apprun(action=int(n), press=press)
+
+    def _deny(self, card, n, press):
+        """His Don't allow (row 254): the waiting action is dropped, never done; its own allow card closes, another card keeps a line."""
+        if not (press or {}).get("id"):
+            return {"ok": False, "why": "It needs your press."}
+        with self._db.read() as con:
+            c = self._get(con, card)
+        if c is None or c["status"] == "closed":
+            return {"ok": False, "why": "This card is closed." if c else "There is no such card."}
+        got = self.desk.gate.app_close(action=int(n), why="not allowed") if self._has("gate") else {}
+        if not (got or {}).get("dropped"):
+            return {"ok": False, "why": "That action is not waiting for your Allow any more. Look again."}
+        with self._db.write() as con:
+            self._add(con, c["id"], "button", "you", "Don't allow", press=press.get("id"))
+            self._add(con, c["id"], "button", "card", "Not allowed, so it was not done.")
+        if c.get("note") == "allow" and not any(a.get("state") == "waiting" for a in self._app_actions(c["id"])):
+            self.close(card=c["id"], reason="not allowed", evidence="your press on Don't allow", press=press)
+        self._show(c["id"])
+        return {"ok": True, "done": True, "undo": None}
 
     def _app_actions(self, card=None):
         """The gate's waiting and allowed actions of a card (or every one): the only gate call made inside a cards write."""
@@ -2287,7 +2318,8 @@ class Cards:
                  "could_not_confirm": [], "buttons": self._own(offered) + self._std("got", "remind"), "timing": "", "alert": kind == "problem", "event": None,
                  "views": views}
         extra = {"ticks": x.get("ticks"), "lines": lines, "rule": x.get("rule"), "addition": x.get("addition"), "matter": matter, "offered": offered, "words": words,
-                 "top": bool(x.get("top")), **({"task": _s(x["task"], 60)} if x.get("task") else {})}     # a scheduled task's run (row 235)
+                 "top": bool(x.get("top")), **({"task": _s(x["task"], 60)} if x.get("task") else {}),     # a scheduled task's run (row 235)
+                 **({"owner": _s(x["owner"], 80)} if x.get("owner") else {})}     # the add-on or change it belongs to: closes with it (row 251)
         if x.get("as_is"):                                            # final words from the program (the What's new card): shown at once, no helper, not rebuilt
             close = [{**self._std("got")[0], "face": _s(x["close_face"], 80), "hover": _s(x.get("close_hover"), 400)}] if x.get("close_face") else []
             words["buttons"] = (self._own(offered) + close) or self._std("got")     # close_face: a Got it under the caller's own words (the update card's Not now)
@@ -2599,14 +2631,30 @@ class Cards:
         if own:                                                       # decision 182: its Yes and No are under the rule drawn on it, not twice
             shape["buttons"] = [b for b in shape["buttons"] if not ((b.get("does") or {}).get("call") == "rules.confirm"
                                                                      and str(((b.get("does") or {}).get("args") or {}).get("rule")) in own)]
-        for a in acts:
-            if str(a.get("card")) != str(c["id"]):
-                continue
+        from assistant.gate import shown_words
+        mine = [a for a in acts if str(a.get("card")) == str(c["id"])]
+        first = next((a for a in mine if a.get("state") == "waiting"), None) if c["status"] != "closed" else None
+        for a in mine:
+            line_ = shown_words(a.get("text"), none="An action waits for your Allow.")          # row 251: plain words only
             if a.get("state") == "waiting":
-                shape["what"].append("An action waits for your Allow: " + str(a.get("text") or ""))
-                shape["buttons"].append({"button": f"allow-{a['id']}", "face": "Allow", "kind": "own", "hover": "Runs it once, exactly as shown."})
+                shape["what"].append(("An action waits for your Allow: " if a is first else "Waits for your Allow after that one: ") + line_)
             elif a.get("state") == "allowed":
                 shape["what"].append("Allowed; it runs now")
+        if first is not None:                                         # rows 251, 254: exactly one Allow and one decline; the exact call collapsed
+            given = first.get("input")
+            code = str(given.get("command") or "") if isinstance(given, dict) and given.get("command") else json.dumps(given, ensure_ascii=False, default=str)
+            program = [{"button": f"allow-{first['id']}", "face": "Allow", "kind": "own", "hover": "Runs it once, exactly as shown.", "code": [code]},
+                       {"button": f"deny-{first['id']}", "face": "Don't allow", "kind": "own", "hover": "It is not done."}]
+            rest = [] if c.get("note") == "allow" else shape["buttons"]
+            shape["buttons"] = program + rest
+        seen, kept = set(), []
+        for b in shape["buttons"]:                                    # row 254: a card never shows two buttons with the same face
+            face = re.sub(r"\W+", " ", str(b.get("face") or "")).strip().lower()
+            if face and face in seen:
+                continue
+            seen.add(face)
+            kept.append(b)
+        shape["buttons"] = kept
         return shape
 
     def _shape_of(self, card):

@@ -2,6 +2,12 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.37
+- When you remove an add-on or undo a change, everything waiting for it goes with it: its Allow cards and questions close with one line saying why, and nothing new is asked for it afterwards.
+- An Allow or a button's steps say in plain words what will happen. Any command or code behind it sits under a closed "Show what it runs" link; cards and chat replies fold code away the same way, under "Show the code".
+- A card never shows two buttons with the same name. An action waiting for your Allow has exactly one Allow and one Don't allow; Don't allow drops it, and nothing is done.
+- After an update, every open tab of the page reloads itself, not only the one where you pressed Update.
+
 ## 0.1.36
 - Scheduled tasks, as Claude has them: ask in the chat or on a card for something to be done every day, on certain days, every so often or once later, and your assistant makes the task and says so. Each run does the work with every tool and shows what came of it as a card; anything that sends, deletes or pays still waits for your press there. Settings has a Scheduled tasks section where you see each one, change its name, what it does and when, switch it off, run it now, delete it, and look at its past runs.
 - A scheduled task never runs twice at once: a run due while the last one's card is still being written or waits for you is skipped, and Past runs says so. A run whose card could not be made is tried again at the next look, and after three failures a card says the task could not run and why. A task that is switched off shows no next run. The chat and cards always know the date and time, so "in 2 hours" or "at 3 today" become an exact time.

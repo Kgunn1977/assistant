@@ -57,6 +57,8 @@ Hand in with it:
 - For example, "Did you give Autosync access to your Gmail?" gets "Yes, that was me" (closes the card) and "No, that wasn't me" (opens the place to take the access away), and no Got it, Remind me or Hide these.
 - The program does the standard buttons and has their hover words; give only the name.
 - Every button acts on this card's matter and records a decision. Nothing that merely happens to be possible.
+- No two buttons on a card share a face, counting the standard ones and the program's own. When an action waits for {first name}'s Allow, the program shows Allow and Don't allow for it: never make a button of your own for either.
+- Words on the card are plain: never a command, code or a file path in them. Say what will happen, to what, and why; the program keeps the exact call and folds it under the line.
 - Your own button may promise anything Claude can do; what sends, deletes or spends money it does on the press, with the exact calls in its yes (type actions). A Trash or Archive button gives its type (trash or archive) and the exact messages.
 - Each button names the rule it follows or goes against, if there is one.
 - A button that needs a yes, such as deleting a contact, also gives its action type and the exact items.

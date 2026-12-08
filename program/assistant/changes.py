@@ -820,10 +820,19 @@ class Changes:
             line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Undone. It is as it was before." if pressed else
                                                                        "It was not made. The copy saved before it is back."))
             if pressed:
+                self._close_owned(c)
                 line(self.desk, "cards.close", lambda: self.desk.cards.close(card=c["card"], reason="undone", evidence="your press on Undo"))
             if c["kind"] == "connector":
                 self.load(kind="connector")                 # the one before it, if there was one
             return {"undone": True}
+
+    def _close_owned(self, c):
+        """Row 251: what belongs to an undone change closes with it, with one plain line: its waiting Allows are dropped (and none is kept for it
+        afterwards), and every card raised for it closes."""
+        why = f"{c['name']} was removed, so this is no longer needed."
+        for owner in dict.fromkeys(f"change-{x}" for x in (c["change"], c.get("group") or c["change"])):
+            line(self.desk, "gate.app_close", lambda owner=owner: self.desk.gate.app_close(owner=owner, cards=[c["card"]] if c.get("card") else [], why=why))
+            line(self.desk, "cards.close_note", lambda owner=owner: self.desk.cards.close_note(key=f"{owner}:", reason=why, evidence="your press on Undo"))
 
     def _set(self, version, at=None):
         """The saved set of one install: before-<version>-<at> (note 24), or before-<version> for an install that gave no time."""

@@ -191,7 +191,7 @@ class Tools:
 
     # -------------------------------------------------------------------------------------------- issue_pass
     def issue_pass(self, role=None, card=None, turn=None, tools=None, end=None, job=None, action=None, run_tools=None, connection=None, exact=None,
-                   folder=None, cwd=None, seen=None, asker=None, show_card=None):
+                   folder=None, cwd=None, seen=None, asker=None, show_card=None, owner=None):
         """A pass naming the role and the card, new each turn, refused once the turn has ended.
         Takes: role (card, sorting, checker, main, builder, addition, page, app, apprun), job (the run's job), action (an Allow run's one kept call),
         run_tools and exact (an exact read: its one tool and its one input, as JSON), folder (a builder's additions folder), cwd (where the run
@@ -224,7 +224,7 @@ class Tools:
             self._passes[token] = {"role": role, "card": None if card is None else str(card), "turn": dict(turn or {}),
                                    "tools": list(tools or []), "made": dt.datetime.now().isoformat(), "job": job, "action": action,
                                    "run_tools": list(run_tools or []), "exact": exact, "folder": folder, "cwd": cwd, "seen": list(seen or []),
-                                   "asker": asker, "show_card": None if show_card is None else str(show_card),
+                                   "asker": asker, "show_card": None if show_card is None else str(show_card), "owner": owner or None,
                                    **({"connection": str(connection) if connection else None} if role in ("addition", "page") else {})}
         return {"pass": token}
 

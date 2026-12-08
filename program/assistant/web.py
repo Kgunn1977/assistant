@@ -512,6 +512,19 @@ class Web:
                 q.put(msg)
             return {"sent_to": len(self._clients)}
 
+    @staticmethod
+    def _page_id():
+        """What the page's files are now (names, sizes, times): a tab whose first answer differs from a later one reloads (row 253)."""
+        folder, h = os.path.join(os.path.dirname(os.path.abspath(__file__)), "page"), hashlib.sha256()
+        for at, _, names in sorted(os.walk(folder)):
+            for n in sorted(names):
+                try:
+                    s = os.stat(os.path.join(at, n))
+                except OSError:
+                    continue
+                h.update(f"{os.path.relpath(os.path.join(at, n), folder)}|{s.st_size}|{s.st_mtime_ns}\n".encode())
+        return h.hexdigest()[:16]
+
     # ------------------------------------------------------------------------------------------------ handler
     def _handler(self):
         web = self
@@ -726,7 +739,7 @@ class Web:
             def _events(self):
                 q = queue.Queue()
                 with web._clients_lock:
-                    for m in [web._banner or '{"banner": ""}', *web._asked.values()]:
+                    for m in [json.dumps({"page": web._page_id()}), web._banner or '{"banner": ""}', *web._asked.values()]:
                         q.put(m)
                     web._clients.append(q)
                 try:

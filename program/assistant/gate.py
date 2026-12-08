@@ -67,9 +67,11 @@ CREATE TABLE IF NOT EXISTS gate_capped (id INTEGER PRIMARY KEY, at TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS gate_marks (id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, session TEXT, mode TEXT,
   made_at TEXT NOT NULL, used_at TEXT);
 CREATE TABLE IF NOT EXISTS app_actions (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, input TEXT NOT NULL, connector TEXT,
-  asker TEXT, card TEXT, text TEXT NOT NULL, state TEXT NOT NULL, press TEXT, made TEXT NOT NULL, updated TEXT NOT NULL, kind TEXT, role TEXT)
+  asker TEXT, card TEXT, text TEXT NOT NULL, state TEXT NOT NULL, press TEXT, made TEXT NOT NULL, updated TEXT NOT NULL, kind TEXT, role TEXT);
+CREATE TABLE IF NOT EXISTS app_owners_closed (owner TEXT PRIMARY KEY, why TEXT, at TEXT NOT NULL);
 """
-ADDED_COLUMNS = (("app_actions", "kind", "TEXT"), ("app_actions", "role", "TEXT"))     # 0.1.35: what kind of call waits, and which role asked
+ADDED_COLUMNS = (("app_actions", "kind", "TEXT"), ("app_actions", "role", "TEXT"),     # 0.1.35: what kind of call waits, and which role asked
+                 ("app_actions", "owner", "TEXT"))                                     # 0.1.37 (row 251): the add-on or change it belongs to
 APP_TEXT_MOST = 20_000                   # an Allow's text is shown whole up to this many letters (note 49)
 
 # ---- who may use which tool (ROLES in build.py; gate.allowed's map text) -------------------------------------------
@@ -709,22 +711,28 @@ def _short_input(given):
     return ", ".join(v[:60] for v in vals[:3]) or "as shown in Details"
 
 
+def shown_words(text, none=""):
+    """The one plain-words step for what an Allow or a press shows (row 251): an old stored Details part goes, then changes.plain (decision 205)
+    takes out every sentence naming code, a command, a path or the program's own names; none when nothing plain is left."""
+    from assistant.changes import plain
+    text = re.split(r"\.?\s*Details:", str(text or ""), maxsplit=1)[0]
+    return plain(text, none=none)
+
+
 def _plain_action(tool, given, why):
-    """What an Allow shows: what it does in plain words, why it waits, and the exact call folded under Details."""
+    """What an Allow shows (row 251): what it does and why, in plain words only; the exact call is kept in the action for its run, never shown.
+    A command's own one-line description (its run gives one) says what it is for, when it is plain."""
+    given = given if isinstance(given, dict) else {}
     if tool in ("Bash", "PowerShell"):
         what = "Runs " + PLAIN_BUILTIN[tool]
-        detail = str((given or {}).get("command") or "")
     elif tool == "WebFetch":
-        what = "Opens " + (_host(str((given or {}).get("url") or "")) or "a web page")
-        detail = str((given or {}).get("url") or "")
+        what = "Opens " + (_host(str(given.get("url") or "")) or "a web page")
     elif tool in WRITE_TOOLS:
-        what = "Writes " + os.path.basename(str((given or {}).get(WRITE_TOOLS[tool]) or "a file"))
-        detail = str((given or {}).get(WRITE_TOOLS[tool]) or "")
+        what = "Writes " + PLAIN_BUILTIN.get(tool, "a file on this computer")
     else:
         what = _plain_tool(tool)
-        detail = json.dumps(given, ensure_ascii=False, sort_keys=True, default=str)
-    from assistant import app as _app
-    return f"{what}" + (f" ({why})" if why else "") + ". Details: " + _app.redact(detail, long_words=False)
+    said = shown_words(str(given.get("description") or "").strip().rstrip("."))
+    return shown_words(what + (f": {said}" if said else "") + (f" ({why})" if why else "") + ".", none=what + ".")
 
 
 class Gate:
@@ -2293,22 +2301,60 @@ class Gate:
 
     # ----------------------------------------------------------------------------------------------------- log
     # ----------------------------------------------------------------------------------- the Allow (note 49)
-    def app_wait(self, tool, input, connector, asker, card, text, kind=None, role=None):  # noqa: A002 - the map's name
+    def app_wait(self, tool, input, connector, asker, card, text, kind=None, role=None, owner=None):  # noqa: A002 - the map's name
         """Keeps any run's waiting call (0.1.35: every tool, not only a connector's), the one owner of the Allow's state.  Takes: tool, input (the
         exact input), connector (its server, "" for a built-in tool), asker (who hears the Allow run's answer), card (where it shows), text (the
-        Allow text, at most 20,000 letters), kind (send, delete, system, screen, web, act, unknown), role (the run's).
-        Gives: {"action": id}, or {"action": None, "why"}."""
-        text = str(text or "")
+        Allow text, at most 20,000 letters, plain words only), kind (send, delete, system, screen, web, act, unknown), role (the run's), owner
+        (the add-on or change it belongs to, "change-<n>", row 251).  Gives: {"action": id}, or {"action": None, "why"}."""
+        text = shown_words(text, none="An action waits for your Allow.")
         if len(text) > APP_TEXT_MOST:
             return {"action": None, "why": "it is too long to show, so nothing was done"}
+        if owner and self._owner_closed(owner):
+            return {"action": None, "why": "what it belongs to was removed, so nothing was done"}
         now = _iso()
         with self._db.write() as con:
-            n = con.execute("INSERT INTO app_actions(tool, input, connector, asker, card, text, state, made, updated, kind, role) "
-                            "VALUES(?,?,?,?,?,?, 'waiting', ?,?,?,?)",
+            n = con.execute("INSERT INTO app_actions(tool, input, connector, asker, card, text, state, made, updated, kind, role, owner) "
+                            "VALUES(?,?,?,?,?,?, 'waiting', ?,?,?,?,?)",
                             (str(tool), json.dumps(input, sort_keys=True, default=str), connector, json.dumps(asker, default=str),
                              None if card is None else str(card), text, now, now, kind or ("act" if str(tool).startswith("mcp__") else None),
-                             role)).lastrowid
+                             role, owner or None)).lastrowid
         return {"action": n}
+
+    def _owner_closed(self, owner):
+        with self._db.read() as con:
+            return con.execute("SELECT 1 FROM app_owners_closed WHERE owner=?", (str(owner),)).fetchone() is not None
+
+    def _card_owner(self, card):
+        """The add-on or change a card belongs to, as the card keeps it (open_note's owner); the cards share this database and are only read."""
+        if card is None:
+            return None
+        try:
+            with self._db.read() as con:
+                r = con.execute("SELECT json_extract(data, '$.owner') AS o FROM cards WHERE id=?", (_int(card),)).fetchone()
+        except sqlite3.OperationalError:                         # no cards table: no card has an owner
+            return None
+        return (r["o"] or None) if r else None
+
+    def app_close(self, owner=None, action=None, cards=None, why=None):
+        """Row 251: closes what waits for an Allow.  Takes: owner (an add-on or change that was removed or undone: every waiting or allowed action
+        it owns, or that shows on one of its cards or on cards, is dropped, and nothing new is kept for it afterwards), or action (one waiting
+        action the user declined), why (the plain line).  Gives: {"dropped": [{"action", "card"}]}."""
+        with self._db.write() as con:
+            if owner:
+                con.execute("INSERT OR REPLACE INTO app_owners_closed(owner, why, at) VALUES(?,?,?)", (str(owner), str(why or ""), _iso()))
+                try:
+                    owned = [str(r["id"]) for r in con.execute("SELECT id FROM cards WHERE json_extract(data, '$.owner')=?", (str(owner),))]
+                except sqlite3.OperationalError:
+                    owned = []
+                on = owned + [str(c) for c in cards or []]
+                rows = con.execute("SELECT id, card FROM app_actions WHERE state IN ('waiting','allowed') AND (owner=? OR card IN (%s))"
+                                   % ",".join("?" * len(on)), (str(owner), *on)).fetchall()
+            elif action is not None:
+                rows = con.execute("SELECT id, card FROM app_actions WHERE state='waiting' AND id=?", (_int(action),)).fetchall()
+            else:
+                rows = []
+            con.executemany("UPDATE app_actions SET state='dropped', updated=? WHERE id=?", [(_iso(), r["id"]) for r in rows])
+        return {"dropped": [{"action": r["id"], "card": r["card"]} for r in rows]}
 
     def app_waiting(self, card=None):
         """A card's waiting and allowed actions, or with no card every one with its card (read inside a cards write).
@@ -2985,12 +3031,15 @@ class Gate:
         name = (self.desk.settings.get("first_name") if self._has("settings") else "") or "the user"
         card = p.get("card") if p.get("card") is not None else (p.get("turn") or {}).get("card")
         card = card if card is not None else p.get("show_card")
+        owner = p.get("owner") or self._card_owner(card)
+        if owner and self._owner_closed(owner):                  # row 251: nothing new is raised for a removed add-on or undone change
+            return {"allow": False, "why": "what it belongs to was removed, so it is not done"}
         text = _plain_action(tool, given, why)
         if len(text) > APP_TEXT_MOST:
             return {"allow": False, "why": "it is too long to show for an Allow, so it is not done"}
         if card is None and self._has("cards"):
-            got = self.desk.cards.open_note(content={"kind": "allow", "key": f"allow-run-{p.get('job')}-{secrets.token_hex(3)}",
-                                                     "title": "Allow " + _plain_tool(tool) + "?", "top": True}) or {}
+            got = self.desk.cards.open_note(content={"kind": "allow", "key": (f"{owner}:" if owner else "") + f"allow-run-{p.get('job')}-{secrets.token_hex(3)}",
+                                                     "title": "Allow " + _plain_tool(tool) + "?", "top": True, **({"owner": owner} if owner else {})}) or {}
             card = got.get("card")
         if card is None:
             return {"allow": False, "why": "it waits for an Allow, and there is no card to show it on, so it is not done"}
@@ -3001,7 +3050,7 @@ class Gate:
         with self._db.read() as con:
             had = con.execute("SELECT id FROM app_actions WHERE state='waiting' AND tool=? AND input=? AND card=?", (tool, want, str(card))).fetchone()
         n = had["id"] if had else self.app_wait(tool=tool, input=given, connector=tool.split("__")[1] if tool.startswith("mcp__") else "", asker=asker,
-                                                 card=card, text=text, kind=kind, role=p.get("role")).get("action")
+                                                 card=card, text=text, kind=kind, role=p.get("role"), owner=owner).get("action")
         if n is None:
             return {"allow": False, "why": "it could not be kept for an Allow, so it is not done"}
         if self._has("web"):
@@ -3045,8 +3094,14 @@ class Gate:
                     con.execute("SELECT * FROM app_actions WHERE id=?", (_int(action),))).fetchall()
         moved = []
         for r in rows:
-            got = (self.desk.cards.open_note(content={"kind": "allow", "key": f"allow-{r['id']}", "title": "Allow " + _plain_tool(r["tool"]) + "?",
-                                                      "top": True}) or {}) if self._has("cards") else {}
+            owner = r["owner"] if "owner" in r.keys() else None
+            if owner and self._owner_closed(owner) and r["state"] in ("waiting", "allowed"):    # row 251: nothing new for a removed add-on
+                with self._db.write() as con:
+                    con.execute("UPDATE app_actions SET state='dropped', updated=? WHERE id=?", (_iso(), r["id"]))
+                continue
+            got = (self.desk.cards.open_note(content={"kind": "allow", "key": (f"{owner}:" if owner else "") + f"allow-{r['id']}",
+                                                      "title": "Allow " + _plain_tool(r["tool"]) + "?", "top": True,
+                                                      **({"owner": owner} if owner else {})}) or {}) if self._has("cards") else {}
             if got.get("card") is None:
                 continue
             with self._db.write() as con:

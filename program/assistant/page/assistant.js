@@ -25,7 +25,14 @@ const desk = {
     let lost = false;
     es.onerror = () => { lost = true; };
     es.onopen = () => { if (lost) { lost = false; onChange({ again: true }); } };       // what came while it was away is read again
-    es.onmessage = (e) => { let c; try { c = JSON.parse(e.data); } catch (err) { return; /* a change the page cannot read */ } onChange(c); };
+    es.onmessage = (e) => {
+      let c; try { c = JSON.parse(e.data); } catch (err) { return; /* a change the page cannot read */ }
+      if (c && c.page) {                                    // every open tab: the page's files changed (an update or a put-back), so load them afresh
+        if (desk.pageId && desk.pageId !== c.page) { location.reload(); return; }
+        desk.pageId = c.page; return;
+      }
+      onChange(c);
+    };
     return es;
   },
 };
@@ -99,6 +106,28 @@ const D = {
     D.el.note.className = "note" + (bad ? " bad" : "");
   },
   empty(text) { return h("p", { class: "empty" }, text); },
+  // row 252: code is never in the words shown. The same test as changes.code_words (CODE is its pattern, kept one by a test): a sentence that names
+  // code, a command or a path, and every fenced block, goes into one collapsed "Show the code" under the plain words, closed until clicked.
+  CODE: "`|\\b[A-Za-z]:\\\\|\\w[\\\\/][\\w.-]+\\.\\w{1,4}\\b|\\b\\w+\\.(?:py|pyw|js|md|json|html|css|db|txt|bat|ps1)\\b|\\.\\w+:\\d+|\\bline \\d+|\\b[a-z_]{2,}\\.(?!(?:com|org|net|io|test|gov|edu|ca|us)\\b)[a-z_]{2,}\\b|\\b[a-z]+_[a-z0-9_]+\\b|\\b\\w+\\(\\)|\\bmcp__\\w+|\\bapptools\\b",
+  codeIn(text) { return new RegExp(D.CODE).test(String(text || "")); },
+  fold(text, code, summary) {
+    const plain = [], hid = (Array.isArray(code) ? code : code == null ? [] : [code]).map(String).filter(Boolean);
+    const rows = String(text == null ? "" : text).split("\n");
+    for (let i = 0; i < rows.length; i++) {
+      if (/^\s*```/.test(rows[i])) {                                // a fenced block: all of it is code
+        const block = [rows[i]];
+        while (++i < rows.length) { block.push(rows[i]); if (/^\s*```/.test(rows[i])) break; }
+        hid.push(block.join("\n"));
+        continue;
+      }
+      const keep = [];
+      for (const s of rows[i].split(/(?<=[.!?:])\s+/)) (D.codeIn(s) ? hid : keep).push(s);
+      if (keep.join(" ").trim()) plain.push(keep.join(" "));
+    }
+    const out = [plain.join("\n")];
+    if (hid.length) out.push(h("details", { class: "codefold" }, h("summary", {}, summary || "Show the code"), h("pre", { class: "src-text" }, hid.join("\n"))));
+    return out;
+  },
   button(face, fn, cls, title) { return h("button", { type: "button", class: "btn" + (cls ? " " + cls : ""), title, on: { click: fn } }, face); },
   // the frame every plain section has: its title, then what is in it
   frame(el, title, ...kids) { el.append(h("section", { class: "sec" }, h("div", { class: "sec-h" }, h("h2", {}, title)), h("div", { class: "sec-b" }, kids))); },

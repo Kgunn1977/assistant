@@ -914,7 +914,7 @@ var DeskCards = (function () {
             const mine = rows.find((r) => r.local && (r.who === "you") === you && r.words && (r.words === words || (you && r.face && words.includes(r.face))));
             if (mine) mine.local = false;
             if (draft != null && api.has(draft)) return;
-            const n = mine ? mine.n : row(l.who, words);
+            const n = mine ? mine.n : row(l.who, you ? words : D.fold(words));      // row 252: code folded away under the words
             const asked = [...rows].reverse().find((r) => r.who === "you");
             if (!mine) { box.append(n); rows.push({ n, local: false, who: l.who, words }); }
             if (draft != null) {
@@ -1108,8 +1108,9 @@ var DeskCards = (function () {
     }
     // what a press will do, drawn under its button in plain words from the press's own items (shows; never the hover words)
     function withShows(b, n) {
-      const s = list(b.shows).map(str).filter(Boolean);
-      return s.length ? el("span", { class: "pshoww" }, n, el("ul", { class: "pshows" }, s.map((l) => el("li", {}, l)))) : n;
+      const s = list(b.shows).map(str).filter(Boolean), code = list(b.code).map(str).filter(Boolean);     // row 252: the exact calls, collapsed
+      const fold = code.length ? D.fold("", code, "Show what it runs") : [];
+      return s.length || code.length ? el("span", { class: "pshoww" }, n, s.length ? el("ul", { class: "pshows" }, s.map((l) => el("li", {}, D.fold(l)))) : null, ...fold.slice(1)) : n;
     }
     // what the desk answered, put in the log of the card or of the sub-card; gives true when the desk did it or took it on
     async function answer(r, view, log, words, state) {
@@ -1234,7 +1235,7 @@ var DeskCards = (function () {
         const ownRule = list(c.rule_asks).some((r) => r.own);                    // decision 182: a rule's own card shows the rule as drawn below, not its words twice
         piece("what", [c.what, c.about, !!c.failed, ownRule], inside(what), () => {
           const own = list(c.lines).map((l) => str(l.line));                     // a line with its own buttons is shown with them, below
-          cwl.replaceChildren(...(unwritten() ? ["Being written"] : ownRule ? [] : list(c.what).filter((w) => !own.includes(w))).map((w) => el("li", {}, w)));
+          cwl.replaceChildren(...(unwritten() ? ["Being written"] : ownRule ? [] : list(c.what).filter((w) => !own.includes(w))).map((w) => el("li", {}, D.fold(w))));
           cown.replaceChildren(...(about.message_id ? [sourceLink(view, !other ? "Open the email this card is about" : about.channel === "text" ? "Open the text this card is about" : "Open the message this card is about", c.about)] : []));
           cown.hidden = !about.message_id; what.hidden = !cwl.children.length && cown.hidden;
         });

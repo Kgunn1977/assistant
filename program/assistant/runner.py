@@ -203,6 +203,13 @@ def _typed(job):
     return bool(job["yours"] and (job["kind"] == "words" if job["role"] == "card" else (job["asker"] or {}).get("call") == "main.chat"))
 
 
+def _owner(job):
+    """The add-on change a run belongs to (row 251): a builder's or a layout check's change, from its asker; what it raises closes with it."""
+    a = job.get("asker") or {}
+    change = (a.get("args") or {}).get("change") if a.get("call") == "changes.apply" else None
+    return job.get("owner") or (f"change-{change}" if change is not None else None)
+
+
 def _key(job):
     """What may have only one turn at a time: a card (its helper, its edit and its check), the main session."""
     if job["role"] == "main":
@@ -1139,7 +1146,7 @@ class Runner:
                                                exact=json.dumps(read["input"], sort_keys=True, default=str) if read else None)["pass"]
         else:
             given = self.desk.tools.issue_pass(role=job["role"], card=job["card"] if job["role"] == "card" else None, turn=turn, job=job["job"], cwd=cwd,
-                                               seen=seen, folder=job["folder"] if job["role"] == "builder" else None)["pass"]
+                                               seen=seen, folder=job["folder"] if job["role"] == "builder" else None, owner=_owner(job))["pass"]
         live = self._live.setdefault(job["job"], {"job": job, "key": _key(job)})
         box = None
         try:
