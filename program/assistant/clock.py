@@ -54,8 +54,8 @@ class Clock:
     # -------------------------------------------------------------------------------------------------------- start
     def start(self):
         """Starts the desk at Windows sign-in. If the last update did not start (its marker is still there, already tried), puts the old version back
-        first; setup.restore starts that one as a new process, so this one ends. Then the one server, the 15-minute tick, the saved queue, the added
-        connectors and the index's work back through older mail. A server that does not start: nothing else is started and the update's marker stays.
+        first; setup.restore starts that one as a new process, so this one ends. Then the one server, the 15-minute tick, the saved queue, the one-time
+        move of timed jobs to scheduled tasks, the added connectors and the index's work back through older mail. A server that does not start: nothing else is started and the update's marker stays.
         Thunderbird starts on its own, before or after the desk: a missing add-on link makes a problem card only if it is still missing at the second
         look (see tick).
         Takes: sign-in to Windows. Gives: {"running": bool, "restored": bool, "why" when not running}."""
@@ -81,6 +81,7 @@ class Clock:
             return {"running": False, "restored": False, "why": "the page server did not start: %s: %s" % (type(e).__name__, e)}
         self._begin()
         line(self.desk, "runner.resume", lambda: self.desk.runner.resume())
+        line(self.desk, "changes.to_tasks", lambda: self.desk.changes.to_tasks())       # once: timed jobs become scheduled tasks (row 237)
         line(self.desk, "changes.load", lambda: self.desk.changes.load(kind="connector"))
         line(self.desk, "index.build", lambda: self.desk.index.build())
         try:
@@ -96,14 +97,24 @@ class Clock:
             self._thread.start()
 
     def _loop(self):
-        wait = FIRST_TICK
+        """The 15-minute tick; between ticks it also wakes at the next scheduled task's time, so a task runs at its time (row 235)."""
+        wait, tick_at = FIRST_TICK, time.monotonic() + FIRST_TICK
         while not self._halt.wait(wait):
-            began = time.monotonic()
+            soon = None
             try:
-                self.tick()
+                if time.monotonic() >= tick_at - 0.5:
+                    tick_at = time.monotonic() + INTERVAL
+                    self.tick()
+                else:
+                    got = line(self.desk, "tasks.due", lambda: self.desk.tasks.due())
+                    soon = got.get("next_s") if isinstance(got, dict) else None
             except Exception as e:  # noqa: BLE001 - the timer must outlive any one tick
                 self.desk.log.exception("clock tick failed: %s", e)
-            wait = max(1.0, INTERVAL - (time.monotonic() - began))
+            if soon is None:                                 # after a tick: when the next task is due
+                got = line(self.desk, "tasks.due", lambda: self.desk.tasks.due())
+                soon = got.get("next_s") if isinstance(got, dict) else None
+            left = tick_at - time.monotonic()
+            wait = max(1.0, min(left, soon + 1 if isinstance(soon, (int, float)) else left))
 
     def _stop(self):
         """Stops the timer thread (the server's stop, and tests)."""
@@ -114,7 +125,7 @@ class Clock:
 
     # --------------------------------------------------------------------------------------------------------- tick
     def tick(self):
-        """Every 15 minutes: timed additions; if checking is on, whether the add-on is linked, and then the look for new mail; cards that are due; the
+        """Every 15 minutes: timed additions; scheduled tasks whose time has come; if checking is on, whether the add-on is linked, and then the look for new mail; cards that are due; the
         text link; sends whose ending is not known; your own messages whose sorting failed; the nightly work at the first tick after midnight (and
         again when part of it failed); a problem card, once, for Thunderbird closed or the add-on not linked (second look in a row; with its version
         read from its program folder, and a note if that changed), or a text link down; the add-on's tests when a new Thunderbird version was seen.
@@ -126,6 +137,8 @@ class Clock:
             ran, problems, wanted, now = [], [], [], self._now()
             line(self.desk, "changes.load", lambda: self.desk.changes.load(kind="timed job"))
             ran.append("changes.load")
+            line(self.desk, "tasks.due", lambda: self.desk.tasks.due())      # scheduled tasks whose time has come (row 235)
+            ran.append("tasks.due")
             checking = line(self.desk, "settings.get", lambda: self.desk.settings.get("checking"), True)
             setup_done = bool(line(self.desk, "settings.get", lambda: self.desk.settings.get("setup_finished"), ""))
             version, new_version, was = self._thunderbird()

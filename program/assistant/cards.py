@@ -124,7 +124,18 @@ ADDON_CARD = ("This card is one add-on. The bullets on the card are its build li
               "it stands: not built yet, being built, built, or not made and why. When the user's words here change how the add-on is built, answer "
               "with act build_list and the whole revised plan, every part; the card is then written again from it, and a list that was not made is "
               "talked over and offered for Approve again the same way. Say the add-on's state only as the State line or build_list's answer says it, "
-              "never from memory: one that was not made is never said to be being built. Never change the list without the user's words.")
+              "never from memory: one that was not made is never said to be being built. Never change the list without the user's words. "
+              "A new add-on starts here, from Settings' Add an add-on button, with nothing on its list yet; all talk about it happens on this card. "
+              "Work out with the user, one short question at a time, what the add-on should do. An add-on has every tool Claude has, as any card's "
+              "helper does; what sends, deletes or pays waits for the user's press on its card. When it works in an app, it uses a connection the user "
+              "has already hooked up to Claude (apptools list shows them): ask which. If none fits, say to connect it to Claude first (in the Claude app, "
+              "under its connectors), then come back, and stop there. When it is clear, answer with act build_list: a title, what the add-on does as a "
+              "whole, and its parts, each with what it does, its kind, a name of small letters, digits and dashes that never starts with as-, and "
+              "connection set to the connector it works in. The first part is kind page, which draws the app's own items itself and can use every tool, "
+              "reads freely and acts only after the user's Allow. When its app carries messages between people, a second part, kind timed job every 15 "
+              "minutes on the same connection, brings every message in and out into the assistant's messages. A timed job is only that: something the "
+              "user wants done on a schedule is a scheduled task (tasks make), never an add-on. Anything else it needs is a part too. Never ask whether "
+              "to keep a part the add-on needs; its pass comes with its connection, so never ask about passes.")
 CARD_BRIEFS = ("card.md", "card_check.md", "card_edit.md", "writing.md")    # the briefs that write a card; a change in any of them rebuilds the cards
 STD = {"got": ("Got it", "Closes this card. Nothing is sent."),
        "hide": ("Hide these", "No more cards for mail like this. It still arrives in your mailbox."),
@@ -2248,7 +2259,8 @@ class Cards:
         """A card with no message behind it: what the caller gives is the card's matter, and its helper writes the card (note 52). Takes: content {kind
         (problem, question, junk, summary, change, allow, app_send, addition), key (one card per key while it is open; the same key gives its helper a new
         turn), only_open (as_is only: change the open card of that key, never make one), title, text, draft, buttons [{face, hover, does {call, args}}] (offered actions), lines, ticks, rule, addition (the add-on that made
-        it: its helper has every tool, as on any card), system (a problem with the system itself)}.  Gives: {"card": id}."""
+        it: its helper has every tool, as on any card), system (a problem with the system itself), task (the scheduled task whose run it is),
+        listed (True: shown at once, Being written, as a problem is: the add-on card the Settings button opens)}.  Gives: {"card": id}."""
         x = content or {}
         kind, key = str(x.get("kind") or "question"), _s(x.get("key"), 300) or None
         tag = NOTE_TAGS.get(kind, ("fyi", "For you to know"))
@@ -2275,7 +2287,7 @@ class Cards:
                  "could_not_confirm": [], "buttons": self._own(offered) + self._std("got", "remind"), "timing": "", "alert": kind == "problem", "event": None,
                  "views": views}
         extra = {"ticks": x.get("ticks"), "lines": lines, "rule": x.get("rule"), "addition": x.get("addition"), "matter": matter, "offered": offered, "words": words,
-                 "top": bool(x.get("top"))}
+                 "top": bool(x.get("top")), **({"task": _s(x["task"], 60)} if x.get("task") else {})}     # a scheduled task's run (row 235)
         if x.get("as_is"):                                            # final words from the program (the What's new card): shown at once, no helper, not rebuilt
             close = [{**self._std("got")[0], "face": _s(x["close_face"], 80), "hover": _s(x.get("close_hover"), 400)}] if x.get("close_face") else []
             words["buttons"] = (self._own(offered) + close) or self._std("got")     # close_face: a Got it under the caller's own words (the update card's Not now)
@@ -2307,7 +2319,7 @@ class Cards:
                 data = {"about": None, "sender": "Your assistant", "date": _iso(), "title": title, "covers": [], "shown": 0, "fails": 0, "own_sent": False, "questions": [],
                         "due": False, "note": kind, "program": None, **extra}
                 n = con.execute("INSERT INTO cards(status, note_key, listed, made, find, data) VALUES('open',?,?,?,?,?)",   # a problem is listed at once, Being written
-                                (key, int(kind == "problem"), _iso(), f"your assistant {title}".lower(), dbx.safe(json.dumps(data, default=str)))).lastrowid
+                                (key, int(kind == "problem" or x.get("listed") is True), _iso(), f"your assistant {title}".lower(), dbx.safe(json.dumps(data, default=str)))).lastrowid
                 c = self._get(con, n)
                 self._add(con, n, "made", None, title)
                 turn = self._turn(con, n, "write", message={"matter": matter}, messages=[])
@@ -2494,7 +2506,8 @@ class Cards:
                 self._put(con, c)
             shape["due"] = False
         out = {"card": shape, "history": hist, "opened_days": c.get("opened_days", []), "old_card": c.get("old_card"),
-               **({"addition": c["addition"]} if c.get("addition") else {})}          # the add-on that made it (act attach checks it)
+               **({"addition": c["addition"]} if c.get("addition") else {}),          # the add-on that made it (act attach checks it)
+               **({"task": c["task"]} if c.get("task") else {})}                       # the scheduled task whose run it is (row 235)
         if mine:
             rows = self.desk.store.get(ids=[m["message"] for m in msgs]) if msgs else []
             seen = bool(c["listed"] and (c.get("shown") or c.get("program"))) and not self._unseen(msgs, c)

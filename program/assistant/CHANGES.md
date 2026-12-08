@@ -2,6 +2,20 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.36
+- Scheduled tasks, as Claude has them: ask in the chat or on a card for something to be done every day, on certain days, every so often or once later, and your assistant makes the task and says so. Each run does the work with every tool and shows what came of it as a card; anything that sends, deletes or pays still waits for your press there. Settings has a Scheduled tasks section where you see each one, change its name, what it does and when, switch it off, run it now, delete it, and look at its past runs.
+- A scheduled task never runs twice at once: a run due while the last one's card is still being written or waits for you is skipped, and Past runs says so. A run whose card could not be made is tried again at the next look, and after three failures a card says the task could not run and why. A task that is switched off shows no next run. The chat and cards always know the date and time, so "in 2 hours" or "at 3 today" become an exact time.
+- Add an add-on in Settings now opens the new add-on's own card, and all talk about the add-on happens on that card. The chat no longer makes add-ons; asked for one, it points you to the button.
+- A timed job the chat made for you before this version, standing alone with no page, becomes a scheduled task with the same timing, once, when the assistant starts, and a copy of the old one is kept; a card says what moved and where the copy is. One that ran more often than once a day arrives switched off, since each run uses AI; tick On in Settings, Scheduled tasks to have it run. Add-ons you asked for as add-ons, and anything with a page, stay as they are.
+- Greenscreen looks like an old terminal: the whole page sits inside a small faceted metal bezel, lit from the upper right, behind raised green glass with a rolled edge that catches the same light. When the screen changes after sitting still, the old screen lingers on the glass for a moment, like burn-in.
+- Cards' corners follow the look: square in the square looks, rounded in the rounded ones.
+- Broadsheet looks like a newspaper's front web page: plain white, a blackletter masthead, file tabs for the sections, and cards as tiles in two columns showing headline, points and byline. Moving between sections turns pages, and cards flip open and closed.
+- Glass has no dark strips behind its headings and section bar; the bar looks clear and hides what scrolls under it.
+- Five looks now: Glass, Broadsheet, Retro, Starship and Greenscreen, each with its own one theme; the light and dark choice is gone from Settings. A look that was taken out opens as Glass.
+- Retro looks like Windows 95: a program window on the teal desktop, a taskbar along the bottom with a Start menu and a clock, and Windows 95 buttons, fields, tabs and scroll bars.
+- Starship looks like the TNG ship's computer: a frame of colour bars with curved corners on black, the sections as the stacked blocks down the side, and tall narrow lettering throughout.
+- The chat always knows what you are looking at: each message carries the open tab and what it shows (the open card and the cards in view, the open Settings parts, an add-on's name and what it does, the open email or conversation), so the chat never says it cannot see your page.
+
 ## 0.1.35
 - An add-on's card always says where the add-on stands: not built yet, being built, built, or not made and why. One that was not made can be talked over on its card again, and Approve comes back for the changed list.
 - When an add-on is not made, the card says why in plain words, without the program's own names.

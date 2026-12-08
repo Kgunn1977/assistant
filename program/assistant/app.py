@@ -15,7 +15,7 @@ import re
 
 # map id -> module file in assistant\ (the map's "calendar" is assistant\cal.py, attribute desk.cal)
 PARTS = ["accounts", "settings", "store", "gate", "tools", "web", "mailsvc", "cal", "contacts", "texts", "collect",
-         "index", "sort", "rules", "cards", "runner", "main", "notify", "changes", "clock", "setup"]
+         "index", "sort", "rules", "cards", "runner", "main", "notify", "changes", "tasks", "clock", "setup"]
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD_ROOT = os.path.dirname(HERE)
 DEV_DATA = os.path.join(BUILD_ROOT, "devdata")

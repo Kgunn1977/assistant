@@ -38,6 +38,10 @@ RENAMED = "~renamed.json"
 ANSWERS_KEPT = 200                                       # an add-on's newest answers kept; older ones go
 CONNECTION_PASS = ["apptools.list", "apptools.use", "apptools.answer"]           # what any add-on with a connection gets by itself (decision 163)
 NOT_BUILT = "Not built yet. One Approve builds every part on this list. Talk here to change the list first."
+NEW_ADDON = ("The user pressed Add an add-on in Settings. Nothing is on this add-on's build list yet. State: not described yet; talk here about what it "
+             "should do.")
+MOVED = "tasks_moved.json"                               # in the data folder: the one-time move of timed jobs to scheduled tasks is done (row 237)
+_ASKS_ADDON = re.compile(r"\badd[- ]?ons?\b", re.I)       # words that asked for an add-on: what they made was made on purpose and stays (row 237)
 CODE_CONNECTION_PASS = CONNECTION_PASS + ["act.bring_in", "act.own_card", "act.attach"]      # and its program: its messages in, its own cards, files on them
 
 
@@ -122,6 +126,8 @@ class Changes:
         # an add-on's own questions to its Claude connection, and their answers: they come back to that add-on, never to the chat (decision 163)
         self._db.ensure("CREATE TABLE IF NOT EXISTS changes_answer(id INTEGER PRIMARY KEY AUTOINCREMENT, addition TEXT NOT NULL, ask TEXT NOT NULL, "
                         "token TEXT NOT NULL, state TEXT NOT NULL, ok INTEGER, words TEXT, at TEXT NOT NULL)")
+        # an add-on card the Settings button opened (row 236): its key, and the group its build list became
+        self._db.ensure("CREATE TABLE IF NOT EXISTS changes_talk(id INTEGER PRIMARY KEY AUTOINCREMENT, card TEXT, grp INTEGER, made TEXT NOT NULL)")
         self._move_once()
         self._moved_aside()
 
@@ -330,9 +336,10 @@ class Changes:
             line(self.desk, "tools.issue_pass", lambda: self.desk.tools.issue_pass(end=given))
 
     # ------------------------------------------------------------------------------------------------------ propose
-    def _parts(self, plan):
+    def _parts(self, plan, card=False):
         """An add-on's plan, checked: (title, says, [part]) or a why. plan {title, says, parts [{says, kind, name, pass, replaces, brief, every,
-        connection}]}; a plan with no parts is its own one part (as before decision 181)."""
+        connection}]}; a plan with no parts is its own one part (as before decision 181). card: the plan comes from an add-on's card (revise), where
+        a timed job is only the add-on's message channel (row 236)."""
         title, says = str(plan.get("title") or "").strip(), str(plan.get("says") or "").strip()
         if not title or not says:
             return "the plan needs a title and what it says"
@@ -372,6 +379,9 @@ class Changes:
             if p["kind"] == "brief" and p["brief"] not in BRIEFS:
                 return "brief says which one the lines go in: " + ", ".join(BRIEFS)
             if p["kind"] == "timed job":
+                if card and not p["connection"]:            # only an add-on's message channel; a task on a schedule is a scheduled task (row 236)
+                    return ("a timed job only brings an add-on's messages in and out, on its connection. Something done on a schedule is a "
+                            "scheduled task: make it with tasks, not as an add-on")
                 if isinstance(every, str) and every.isdigit():
                     every = int(every)
                 if not (type(every) is int and 15 <= every <= 525_600 or isinstance(every, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", every)):
@@ -410,11 +420,13 @@ class Changes:
         text.append("State: " + (state or NOT_BUILT))
         return "\n".join(text)
 
-    def _insert(self, con, words, parts, group=None, card=None):
-        """Each part as its own change, all of one group (the first one's number) and one card."""
+    def _insert(self, con, words, parts, group=None, card=None, by=None):
+        """Each part as its own change, all of one group (the first one's number) and one card; by "addon button": talked over on the card the
+        Settings button opened (row 236)."""
         ids = []
         for p in parts:
-            data = {**{k: v for k, v in p.items() if k != "was"}, "words": str(words), "why": "", "proposed": _now(), "group": group}
+            data = {**{k: v for k, v in p.items() if k != "was"}, "words": str(words), "why": "", "proposed": _now(), "group": group,
+                    **({"by": by} if by else {})}
             n = con.execute("INSERT INTO changes_change(name, state, card, made, data) VALUES(?,'proposed',?,?,?)",
                             (p["name"], card, _now(), dbx.safe(json.dumps(data)))).lastrowid
             if group is None:
@@ -430,6 +442,19 @@ class Changes:
         with self._db.read() as con:
             rows = con.execute("SELECT change FROM changes_change WHERE json_extract(data,'$.group')=? ORDER BY change", (c["group"],)).fetchall()
         return [self._change(r["change"]) for r in rows] or [c]
+
+    def begin(self):
+        """Settings' Add an add-on button (row 236): opens a new add-on card, shown at once, where all talk about the add-on happens with that card's
+        helper, never in the page chat. Its helper works out the add-on with the user and answers with its build list (act build_list, revise); one
+        Approve then builds it.  Gives: {"card"} or {"ok": False, "why"}."""
+        if getattr(self.desk, "cards", None) is None:
+            return {"ok": False, "why": "cards are not built yet"}
+        with self._db.write() as con:
+            n = con.execute("INSERT INTO changes_talk(made) VALUES(?)", (_now(),)).lastrowid
+        card = self.desk.cards.open_note(content={"kind": "change", "key": f"change-talk-{n}", "title": "A new add-on", "listed": True, "text": NEW_ADDON})["card"]
+        with self._db.write() as con:
+            con.execute("UPDATE changes_talk SET card=? WHERE id=?", (str(card), n))
+        return {"card": str(card)}
 
     def propose(self, words, plan):
         """Turns what you asked into one card for the whole add-on: its build list, one bullet a part (a page, a timed job, anything else), and one
@@ -478,21 +503,29 @@ class Changes:
         with self._lock:
             with self._db.read() as con:
                 rows = [self._change(r["change"]) for r in con.execute("SELECT change FROM changes_change WHERE card=? ORDER BY change", (str(card),)).fetchall()]
-            if not rows:
+                talk = con.execute("SELECT id FROM changes_talk WHERE card=?", (str(card),)).fetchone()
+            if not rows and talk is None:
                 return no("this card proposes no add-on")
             if any(r["state"] == "approved" for r in rows):
                 return no("it is being built now; what comes of it is said on this card, and the list can be changed after that", "building")
-            if not any(r["state"] in ("proposed", "failed") for r in rows):
-                return no("it is built already; a further change is a new add-on talk in the chat", "made")
-            got = self._parts(plan)
+            if rows and not any(r["state"] in ("proposed", "failed") for r in rows):
+                return no("it is built already; a further change is a new add-on, from Settings' Add an add-on button", "made")
+            got = self._parts(plan, card=True)
             if isinstance(got, str):
                 return no(got)
             title, says, parts = got
+            by = "addon button" if talk is not None or rows[0].get("by") else None
+            if not rows:                                    # the first build list of the card the Settings button opened (row 236)
+                with self._db.write() as con:
+                    group, _ = self._insert(con, str(words).strip(), parts, card=str(card), by=by)
+                    con.execute("UPDATE changes_talk SET grp=? WHERE id=?", (group, talk["id"]))
+                self._show_card(group)
+                return {"change": group, "card": str(card), "state": "proposed", "approve": True, "says": "The build list is made. Approve builds it."}
             failed = [r for r in rows if r["state"] == "failed"]
             group, said = rows[0].get("group") or rows[0]["change"], rows[0]["words"] + "\nThen, on its card: " + str(words).strip()
             with self._db.write() as con:
                 con.execute("DELETE FROM changes_change WHERE card=? AND state IN ('proposed','failed')", (str(card),))
-                self._insert(con, said, parts, group=group, card=str(card))
+                self._insert(con, said, parts, group=group, card=str(card), by=by)
             self._show_card(group)
         was = ("It was not made last time: " + _cut(plain(failed[0].get("why")), 600).rstrip(".") + ". ") if failed else ""
         return {"change": group, "card": str(card), "state": "proposed", "approve": True,
@@ -522,10 +555,12 @@ class Changes:
         if not parts or not parts[0].get("card"):
             return
         first, have = parts[0], {a["name"] for a in self._additions()}
+        with self._db.read() as con:                        # a card the Settings button opened keeps its own key (row 236)
+            talk = con.execute("SELECT id FROM changes_talk WHERE grp=?", (first.get("group") or first["change"],)).fetchone()
         state, approve = self._state_words(parts)
         shown = [{**x, "was": x["name"] in have and x["state"] != "made"} for x in parts]
         line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
-            "kind": "change", "key": f"change-{first.get('group') or first['change']}", "title": first.get("title") or first["name"],
+            "kind": "change", "key": f"change-talk-{talk['id']}" if talk else f"change-{first.get('group') or first['change']}", "title": first.get("title") or first["name"],
             "text": self._build_list(first.get("title"), first.get("plan_says") or first.get("says"), first.get("words"), shown, state),
             "buttons": [{"face": "Approve", "hover": "Every part on the build list not built yet is built now, after a copy of each is saved. "
                                                      "You can undo each part in Settings.",
@@ -841,6 +876,63 @@ class Changes:
         if r is None:
             return {"state": None}
         return {"state": r["state"], "ok": None if r["ok"] is None else bool(r["ok"]), "words": r["words"], "at": r["at"]}
+
+    def to_tasks(self):
+        """Once, at the first start after the update (row 237, changed 12/7): the move never removes anything the user may have built on purpose.
+        Only a standalone timed job (no other part, such as a page, in its add-on; not a message channel, whose pass brings messages in) whose own
+        record shows the page chat proposed it from the user's words, words that never ask for an add-on (the Settings button before 0.1.36 put
+        "I want to add an add-on." in the chat), becomes a scheduled task with the same timing and its plain description as what it does; then it
+        goes, after a copy is kept in additions_saved\\moved-to-tasks. One that ran more often than once a day arrives switched off, since each run
+        of a task is an AI run. Everything else stays as it was. One whose task could not be made stays, and is said in the log. One card names what
+        moved, where its copy is, and any that arrived switched off with how to turn it on.  Gives: {"moved": [names]}, or {"moved": [], "done_before": True}."""
+        marker = os.path.join(self.desk.data_dir, MOVED)
+        if os.path.exists(marker):
+            return {"moved": [], "done_before": True}
+        moved, said, where = [], [], os.path.join(self._saved, "moved-to-tasks")
+        with self._lock:
+            have = {a["name"]: a for a in self._additions()}
+            for a in list(have.values()):
+                if a["kind"] != "timed job" or a.get("official") or "act.bring_in" in (a.get("pass") or []):
+                    continue
+                c = self._change(a["change"]) if a.get("change") is not None else None
+                words = str((c or {}).get("words") or "").strip()
+                if c is None or c.get("by") or not words or _ASKS_ADDON.search(words) or \
+                        any(x["name"] != a["name"] and x["name"] in have for x in self._group(c)):
+                    continue
+                try:
+                    os.makedirs(where, exist_ok=True)
+                    self._save_copy(where, a["name"])
+                except OSError as e:
+                    self.desk.log.error("the timed job %s was not moved to a scheduled task: its copy could not be kept: %s", a["name"], e)
+                    continue
+                every = a.get("every")
+                when = {"every": int(every)} if isinstance(every, int) or str(every).isdigit() else {"time": str(every)}
+                on = "every" not in when or when["every"] >= 24 * 60          # a move never raises cost on its own
+                title = c.get("title") or a["name"]
+                prompt = str(a.get("says") or c.get("plan_says") or "").strip() or a["name"].replace("-", " ")
+                got = line(self.desk, "tasks.make", lambda: self.desk.tasks.make(task={"name": a["name"], "title": title, "prompt": prompt, "when": when, "on": on},
+                                                                                by="moved"), default={})
+                if not (isinstance(got, dict) and got.get("made")):
+                    self.desk.log.error("the timed job %s was not moved to a scheduled task: %s", a["name"], (got or {}).get("why") if isinstance(got, dict) else got)
+                    continue
+                self._stop_it(a["name"], a["kind"])
+                shutil.rmtree(os.path.join(self._dir, a["name"]), ignore_errors=True)
+                self._keep(a["name"], None)
+                have.pop(a["name"], None)
+                if c.get("state") != "undone":
+                    self._state(c, "undone", "moved to a scheduled task")
+                moved.append(a["name"])
+                said.append(f"Your timed job \"{title}\" is now a scheduled task with the same timing, in Settings, Scheduled tasks. A copy of the old add-on is "
+                            f"kept in {os.path.join(where, a['name'])}." + ("" if on else f" It ran every {when['every']} minutes, and each run of a scheduled task "
+                                                                                 "is an AI run, so it starts switched off; to have it run, tick On beside it there."))
+                self.desk.log.warning("record %s %s", "moved", {"timed job": a["name"], "to scheduled task": got["made"], "on": on, "copy": where})
+        if said:
+            line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
+                "kind": "summary", "key": "moved-to-tasks", "top": True, "as_is": True, "text": "\n".join(said),
+                "title": "Timed jobs moved to scheduled tasks" if len(said) > 1 else "A timed job moved to scheduled tasks"}))
+        with open(marker, "w", encoding="utf-8") as f:
+            json.dump({"at": _now(), "moved": moved}, f)
+        return {"moved": moved}
 
     def load(self, kind=None, brief=None, message=None, page=False, added_tool=None, request=None, who=None, switch=None):
         """The one plug-in place: your additions of that kind. One that fails is switched off and named ("off": [{name, why}]); with none it answers at once.

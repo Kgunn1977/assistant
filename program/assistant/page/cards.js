@@ -3,12 +3,12 @@
 //   read(part, args)   gives a promise of data, the same parts and answers as desk.data
 //   press(kind, args)  gives a promise of the answer, the same kinds and answers as desk.press
 //   listen(fn)         calls fn(change) for every live change; a change only makes the page read again
-// Also: title (the top line's words, "" for none), look and theme (to start with), onStyle(look, theme) when he picks another, openText(thread, message_id) to show a text in its conversation.
+// Also: title (the top line's words, "" for none), look (to start with; its theme comes with it), onStyle(look) when the user picks another, openText(thread, message_id) to show a text in its conversation.
 // Gives {open(card id), refresh(), stop()}. Every word from mail, people or a card is put in as text, never as markup.
 "use strict";
 var DeskCards = (function () {
-  const LOOKS = ["glass", "workshop", "broadsheet", "dense", "expressive", "tiles", "paper", "retro", "soft", "frost", "grid", "haze", "monolith", "panel", "starship", "terminal", "greenscreen"];
-  const THEMES = [["dark", "Dark"], ["light", "Light"], ["", "Match the computer"]];
+  const LOOKS = ["glass", "broadsheet", "retro", "starship", "greenscreen"];
+  const THEME = { glass: "dark", broadsheet: "light", retro: "light", starship: "dark", greenscreen: "dark" };      // each look has its one theme (decision 232)
   const DAY = 86400000;
   const SHOWABLE = /^(image\/(png|jpe?g|gif|webp)|application\/pdf|text\/plain)$/i;
   const EDITABLE = ["email", "reply", "reply_all", "forward", "invite_answer", "text"];
@@ -153,9 +153,8 @@ var DeskCards = (function () {
 
     // ---------------------------------------------------------------------------------------------- the frame
     const look = el("select", { id: "look", "aria-label": "Style" }, LOOKS.map((l) => el("option", { value: l }, l.charAt(0).toUpperCase() + l.slice(1))));
-    const theme = el("select", { id: "theme", "aria-label": "Theme" }, THEMES.map((t) => el("option", { value: t[0] }, t[1])));
     const pinbar = el("div", { id: "pinbar" },                // the two menus are shown in Settings only, which copies them from here
-      el("header", { class: "mast" }, opts.title === "" ? null : el("h1", { id: "title" }, opts.title || "Your assistant"), el("span", { class: "mast-r", style: "display:none" }, look, theme)));
+      el("header", { class: "mast" }, opts.title === "" ? null : el("h1", { id: "title" }, opts.title || "Your assistant"), el("span", { class: "mast-r", style: "display:none" }, look)));
     const count = el("span", { class: "n", id: "n-feed" }), line = el("p", { class: "cline", role: "status" }, "Reading the cards."), banner = el("p", { class: "cline", role: "status" });
     const filters = el("div", { class: "cfil", role: "group", "aria-label": "Which cards" }, FILTERS.map((f) =>
       el("button", { type: "button", class: "btn", "data-filter": f[0], "aria-pressed": String(f[0] === filter), on: { click: () => setFilter(f[0]) } }, f[1])));
@@ -201,13 +200,10 @@ var DeskCards = (function () {
         el("div", { class: "csort" }, el("label", { class: "cfil-pick" }, "Show", filterPick), el("label", {}, "Sort by", sortBy), el("label", {}, kinds, "Group by kind"), el("label", {}, areas, "Group by area")), banner, line, feed, olderBtn)), reader);
     const pick = (sel, choices) => { const v = choices.find((c) => c != null && [...sel.options].some((o) => o.value === c)); sel.value = v; };
     function applyStyle() {
-      root.setAttribute("data-look", look.value);
-      if (theme.value) root.setAttribute("data-theme", theme.value); else root.removeAttribute("data-theme");
+      root.setAttribute("data-look", look.value); root.setAttribute("data-theme", THEME[look.value]);
     }
-    pick(look, [opts.look, keep("look"), "glass"]); pick(theme, [opts.theme, keep("theme"), "dark"]); applyStyle();       // what the desk has saved, then what this browser remembers
-    look.onchange = theme.onchange = () => { applyStyle(); keep("look", look.value); keep("theme", theme.value); placeFan(); if (opts.onStyle) opts.onStyle(look.value, theme.value); relook(); };      // the page's whole look first, so a card's frame takes all of it
-    // a theme that follows Windows: when Windows switches between light and dark, the page repaints itself first, then every open card frame takes the new look
-    if (window.matchMedia) matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => setTimeout(relook, 0));
+    pick(look, [opts.look, keep("look"), "glass"]); applyStyle();       // what the desk has saved, then what this browser remembers
+    look.onchange = () => { applyStyle(); keep("look", look.value); placeFan(); if (opts.onStyle) opts.onStyle(look.value); relook(); };      // the page's whole look first, so a card's frame takes all of it
 
     // ------------------------------------------------------------------- decision 183: what a smart card shows besides its words
     // A placed view: the page's own drawing of the thing itself, filled with this card's items. A file, an item found in the look-back and a mail

@@ -19,7 +19,7 @@ Each time this file is dragged in, before saying anything else, find the first u
 
 1. Find the Assistant folder: the folder this session is open in, if it holds `Setup progress.txt`; otherwise look for `Setup progress.txt` in `%USERPROFILE%\Documents\Assistant`, `%USERPROFILE%\Assistant`, and the root of any folder named Claude in Documents or the user folder. Found: read it (the choices made so far are in it: texts or not, the phone or not, seen or silent, the folders).
 2. Check each step's "Done when" below, in order, using what is on the computer: the folders, the programs (see "Finding the programs"), `<ASSISTANT>\Assistant\installed.json`, whether the page answers at http://127.0.0.1:8770 (a reply whose Server header starts with `assistant`), the page's own step list (the assistant keeps it in `<ASSISTANT>\Assistant\data\setup_state.json`: the steps under "done" are finished, each with its proof; that file is what the page's step list shows, and the page itself needs the password, so read the file, never ask for the password), and the note's `Step 23` lines for the nightly backup.
-3. The first step whose check fails is where you start. Say in one or two lines what is already done and which step comes next, then carry on. Steps the person did by hand inside Thunderbird (11 to 13), and step 26 on their phone, cannot be seen from outside: if the note says they confirmed them, take them as done.
+3. The first step whose check fails is where you start. Say in one or two lines what is already done and which step comes next, then carry on. Steps the person did by hand inside Thunderbird (11 to 13), and step 26 on their phone, cannot be seen from outside: if the note says they confirmed them, take them as done. Step 16b is done when the note has `Step 16b done`.
 4. Before step 2's check, if `<ASSISTANT>\Desk` holds an old install (`installed.json`), the plugin `desk@desk` is still installed, or a move's trace is there (see "Moving from the desk"), do "Moving from the desk" at the end of this file first; the steps here go on after it.
 
 **The progress note** is `<ASSISTANT>\Setup progress.txt`, plain text, made in step 2 (before then, keep step 1's answer in mind and write it when the folder exists). Add one line when a step is done, after its check passed, for example `Step 5 done 2026-12-04 10:12: git version 2.47.1`; the one exception is step 23, whose own lines say how it ended (a covered, no or no-drive outcome writes no `Step 23 done`). Also keep the choices on their own lines: `Texts: yes` or `Texts: no`, `Phone: yes` or `Phone: no`, `Thunderbird: seen` or `Thunderbird: silent` (and `Notifications: off` if chosen), `Assistant folder: <ASSISTANT>`, `Plugin folder: <PLUGIN>`, `Python: <PYTHON>`. Add the line in place; never rewrite the note from scratch.
@@ -35,6 +35,7 @@ python --version
 "Thunderbird: " + (Test-Path "$env:ProgramFiles\Mozilla Thunderbird\thunderbird.exe")
 "Firefox: " + (Test-Path "$env:ProgramFiles\Mozilla Firefox\firefox.exe")
 "Tailscale: " + (Test-Path "$env:ProgramFiles\Tailscale\tailscale.exe")
+"Chrome: " + ((Test-Path "$env:ProgramFiles\Google\Chrome\Application\chrome.exe") -or (Test-Path "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") -or (Test-Path "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"))
 ```
 
 A `python` under `WindowsApps` that prints no version is only Windows' shortcut to the Store, not Python. A program that is found only after the first line (the fresh list) is on the computer, but the Claude app does not see it yet: the person closes the Claude app fully (right-click its icon by the clock, Quit, if it is there), opens it again, opens this same session, and drags this file in again.
@@ -60,6 +61,7 @@ No winget, or winget fails: give them the official download page for that progra
 | Thunderbird | Mozilla.Thunderbird | https://www.thunderbird.net/ |
 | Firefox (only for texts) | Mozilla.Firefox | https://www.mozilla.org/firefox/new/ |
 | Tailscale (only for the phone) | Tailscale.Tailscale | https://tailscale.com/download/windows |
+| Google Chrome (step 16b) | Google.Chrome | https://www.google.com/chrome/ |
 
 ---
 
@@ -71,7 +73,7 @@ They installed the Claude app and signed in with a paid plan, saved this file, o
 
 ### Step 1, Welcome
 
-- **Claude does:** Greets them warmly and says what will happen, in a few lines: we make one folder for the assistant, install a few free programs (Git, Python, the Claude command, Thunderbird for mail, Firefox only if they want texts, and Tailscale only if they want the page on their phone), connect their mailboxes in Thunderbird, install the assistant, and finish on the assistant's own page in their browser. It takes a while; they can stop any time and drag this file in again to carry on. You will ask before anything changes their computer, and you never need their passwords: those go only on the page or in the program asking. Then asks two questions:
+- **Claude does:** Greets them warmly and says what will happen, in a few lines: we make one folder for the assistant, install a few free programs (Git, Python, the Claude command, Thunderbird for mail, Firefox only if they want texts, Tailscale only if they want the page on their phone, and Google Chrome with Claude's extension, so the assistant can work in websites for them), connect their mailboxes in Thunderbird, install the assistant, and finish on the assistant's own page in their browser. It takes a while; they can stop any time and drag this file in again to carry on. You will ask before anything changes their computer, and you never need their passwords: those go only on the page or in the program asking. Then asks two questions:
   - "Do you want the assistant to show your text messages too? That needs an Android phone with Google Messages. You can say no now and add it later."
   - "Do you want to open the assistant's page on your phone too, from anywhere, with alerts when something needs you? That gives the page an internet address, still behind your page password. You can say no now and add it later."
 - **The user does:** Answers each yes or no.
@@ -116,7 +118,7 @@ They installed the Claude app and signed in with a paid plan, saved this file, o
   - Backup: set up in step 23.
   - Log: everything the assistant does is in data\assistant.log, one line per event, past days in data\log\; search it for record run, record tool, record card, record rule or record action.
 
-  How to help: answer questions about the assistant and their mail, find emails with the assistant's mail tools, make files in Files, and help with updates. Updating: run "claude plugin marketplace update assistant", then "claude plugin update assistant@assistant", close and reopen the Claude app, then press Update in the assistant's Settings. Then, if "claude auth status --json", run with CLAUDE_CONFIG_DIR set to %USERPROFILE%\.assistant-app, does not say signed in, do the setup file's step 14b, the sign-in for app tools.
+  How to help: answer questions about the assistant and their mail, find emails with the assistant's mail tools, make files in Files, and help with updates. Updating: run "claude plugin marketplace update assistant", then "claude plugin update assistant@assistant", close and reopen the Claude app, then press Update in the assistant's Settings. Then, if "claude auth status --json", run with CLAUDE_CONFIG_DIR set to %USERPROFILE%\.assistant-app, does not say signed in, the owner presses Sign in on the card at the top of the assistant's page, then Authorize on the browser page that opens.
 
   Ask the owner before every send, every time. Never ask for a password, code or key in the chat.
   ```
@@ -134,7 +136,7 @@ They installed the Claude app and signed in with a paid plan, saved this file, o
 
 ### Step 4, Check the computer
 
-- **Claude does:** Reads the Windows version (`[Environment]::OSVersion.Version` and `(Get-CimInstance Win32_OperatingSystem).Caption`): Windows 10 or 11 is needed. Looks for the programs already there ("Finding the programs") and whether `winget --version` works. Lists in plain words what is there, what it will install (steps 5 to 10, skipping any already there, Firefox only if they want texts and Tailscale only if they want the phone), and that each install may show a Windows question to press Yes on. Asks for their OK to install those.
+- **Claude does:** Reads the Windows version (`[Environment]::OSVersion.Version` and `(Get-CimInstance Win32_OperatingSystem).Caption`): Windows 10 or 11 is needed. Looks for the programs already there ("Finding the programs") and whether `winget --version` works. Lists in plain words what is there, what it will install (steps 5 to 10, skipping any already there, Firefox only if they want texts and Tailscale only if they want the phone; Google Chrome, if it is not there, comes at step 16b), and that each install may show a Windows question to press Yes on. Asks for their OK to install those.
 - **The user does:** Reads the list and says OK (or no).
 - **Done when:** Windows 10 or 11 is confirmed and they gave their OK, written in the progress note. Older Windows: say the assistant needs Windows 10 or 11 and stop.
 
@@ -237,20 +239,9 @@ The user clicks; Claude says where, one click at a time, and waits for them.
 - **The user does:** Says OK; waits; closes the black window when it stops.
 - **Done when:** `<ASSISTANT>\Assistant\installed.json` exists; the last lines of `<ASSISTANT>\Assistant copies\install.log` say `installed:` and do not say `not installed` or `failed`; http://127.0.0.1:8770 answers with a Server header starting `assistant`; and `Assistant.lnk` is on their desktop. If the log says phone alerts are off, tell them as it says; everything else works. If it failed, say what its last line says, in plain words, and stop there: do not change its files or start it another way.
 
-### Step 14b, Sign-in for app tools
-
-- **Claude does:** Explains: so the assistant can use the tools of their Claude app (when they ask it to), it needs one Claude sign-in of its own, kept in its own Claude folder, `.assistant-app` in their Windows user folder. Asks their OK, then starts the sign-in, `claude auth login --claudeai`, with no window and that folder as `CLAUDE_CONFIG_DIR`:
-  ```powershell
-  $env:CLAUDE_CONFIG_DIR = "$env:USERPROFILE\.assistant-app"
-  Start-Process claude -ArgumentList 'auth', 'login', '--claudeai' -WindowStyle Hidden
-  ```
-  Tells them: a browser page opens from Claude; sign in if it asks, then press Authorize, and say when it is done.
-- **The user does:** Presses Authorize in the browser.
-- **Done when:** `claude auth status --json`, run with `CLAUDE_CONFIG_DIR` set to `%USERPROFILE%\.assistant-app`, says signed in.
-
 ## On the assistant's page
 
-From here the steps are on the assistant's page in their browser, which lists them in order: Choose the page password, Sign in to Claude, Put the mail add-on in Thunderbird, Your mailboxes, Link your phone for texts, Getting to know you, Where new events go, Start with Windows, Nightly backup, The address for your phone, Fetch the past week and start. Claude explains each one in the chat before they do it. Passwords and codes go only on the page. Each page step is done when it shows as done on the page's step list; you check that in `<ASSISTANT>\Assistant\data\setup_state.json` (its name under "done", with its proof). The page's step names are in brackets below.
+From here the steps are on the assistant's page in their browser, which lists them in order: Choose the page password, Sign in to Claude, Put the mail add-on in Thunderbird, Your mailboxes, Link your phone for texts, Getting to know you, Where new events go, Start with Windows, Nightly backup, The address for your phone, Fetch the past week and start. Claude explains each one in the chat before they do it. Step 16b, Claude in Chrome, sits between two page steps and is done in the chat. Passwords and codes go only on the page. Each page step is done when it shows as done on the page's step list; you check that in `<ASSISTANT>\Assistant\data\setup_state.json` (its name under "done", with its proof). The page's step names are in brackets below.
 
 ### Step 15, Page password (page step "Choose the page password")
 
@@ -260,13 +251,28 @@ From here the steps are on the assistant's page in their browser, which lists th
 
 ### Step 16, Claude sign-in (page step "Sign in to Claude")
 
-- **Claude does:** Explains: the assistant needs its own sign-in to Claude to run its helpers. Opens a new, visible black window with the sign-in already running:
-  ```powershell
-  Start-Process cmd.exe -ArgumentList '/k', 'claude setup-token'
-  ```
-  Then tells them: their browser opens; sign in to Claude and allow it. The black window then shows one long code starting with sk-ant-oat. Select it, copy it, and paste it into the box on the assistant's page, then press "Try it and keep it". Never paste it into this chat. When the page takes it, close the black window.
-- **The user does:** Signs in, copies the code into the page.
-- **Done when:** `claude` is under "done" in the page's step list.
+- **Claude does:** Explains: the assistant needs one Claude sign-in of its own, kept in its own Claude folder (`.assistant-app` in their Windows user folder). Every part of it uses that one sign-in: its helpers, and the tools of their Claude app when they ask for them. No code is copied anywhere. Then the steps the page shows: press Sign in; a browser page opens from Claude; sign in if it asks, then press Authorize; back on the assistant's page, press Check.
+- **The user does:** Presses Sign in, Authorize in the browser, then Check.
+- **Done when:** `claude` is under "done" in the page's step list (its proof: Claude is signed in for the assistant).
+
+### Step 16b, Claude in Chrome (done here in the chat)
+
+- **Claude does:** Explains: when they ask the assistant to do something on a website (for example fetch a receipt), it works in their own Google Chrome, with the sites they are already signed in to, through Claude's extension for Chrome. Anything that sends, buys, pays or deletes still waits for their Allow on the card. Then, one thing at a time:
+  1. If "Finding the programs" says `Chrome: False`, with their OK installs Google.Chrome ("Installing a program").
+  2. Opens the extension's page in Chrome for them:
+     ```powershell
+     Start-Process chrome 'https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn'
+     ```
+     Tells them, click by click: on that page press "Add to Chrome", then "Add extension" in the box that shows. Press the puzzle-piece icon at the top right of Chrome, then the pin beside Claude, so Claude's icon stays there. Press Claude's icon and sign in with the same Claude account they use in the Claude app (and the same organization, if it asks). Signing in is in Chrome, never in the chat.
+  3. Connects it, with their OK, by one short check run in the assistant's own Claude folder (the first one also sets up the link between the Claude command and Chrome; Chrome may open a tab about connecting the extension: tell them to leave it):
+     ```powershell
+     Get-ChildItem Env: | Where-Object Name -match '^(CLAUDE|ANTHROPIC)' | ForEach-Object { Remove-Item "Env:$($_.Name)" }
+     $env:CLAUDE_CONFIG_DIR = "$env:USERPROFILE\.assistant-app"
+     claude -p --chrome --model sonnet --allowedTools 'mcp__claude-in-chrome__tabs_context_mcp' 'Call the tool tabs_context_mcp once. If it answers, reply only CONNECTED. If it fails, reply only with its error words.'
+     ```
+     If it does not reply CONNECTED: ask them to close every Chrome window, open Chrome again (Chrome reads the new link only when it starts), and run the check once more. If it still fails, say its words plainly and what to look at: the extension is on in Chrome's menu, Extensions, Manage Extensions, and signed in to the same Claude account.
+- **The user does:** Installs the extension, pins it, signs in to it, and restarts Chrome if asked.
+- **Done when:** The check replies CONNECTED. Write `Step 16b done` in the note.
 
 ### Step 17, Mail add-on (page step "Put the mail add-on in Thunderbird")
 
@@ -276,8 +282,8 @@ From here the steps are on the assistant's page in their browser, which lists th
 
 ### Step 18, Check the mailboxes (page step "Your mailboxes")
 
-- **Claude does:** Explains: the page lists the mailboxes Thunderbird gave the assistant. If one is missing, add it in Thunderbird (step 11) and press Look again. When the list is right, press "These are right".
-- **The user does:** Checks the list and presses "These are right".
+- **Claude does:** Explains: the page lists the mailboxes Thunderbird gave the assistant. If one is missing, add it in Thunderbird (step 11) and press Look again. When the list is right, press "These are right". Pressing it also makes Thunderbird show every folder of each Microsoft mailbox, not only the subscribed ones, and checks it took. If the page says Thunderbird still shows only some folders of a mailbox: in Thunderbird, right-click that mailbox, choose Settings, then Server Settings, Advanced, untick "Show only subscribed folders", press OK, then press "These are right" again. If it says the add-on could not read it: close Thunderbird, open it again, and press "These are right" again.
+- **The user does:** Checks the list and presses "These are right" (and fixes the folder setting if the page asks).
 - **Done when:** `mailboxes` is under "done" in the page's step list.
 
 ### Step 19, Texts (page step "Link your phone for texts")
@@ -292,7 +298,7 @@ From here the steps are on the assistant's page in their browser, which lists th
   - First: "What is your name?" First and last, always asked, even if the assistant seems to know it.
   - Then, for each email address the assistant found: "I see this email address: (the address). What area(s) of your life do you use this for?" If they name more than one, the next three are asked for each. An area already given is not asked about again.
   - "What is your role in that area of life?"
-  - "Is there anyone in particular that you work closely with in that area?" The people they name become that area's priority people: their mail is never hidden by itself and their cards come first in the list. The assistant looks for each one's address in their contacts and mail and shows it to confirm.
+  - "Is there anyone in particular that you work closely with in that area?" The people they name become that area's priority people: their mail is never hidden by itself and their cards come first when the cards are sorted by Importance. The assistant looks for each one's address in their contacts and mail and shows it to confirm.
   - "Is there anything else you want me to know about that area?"
   - After the last address: "Are there any other areas that you want me to keep track of?" Each one named gets the same questions, until they press No.
   - At the end the page shows the areas it has, to correct. All of it can be changed later in Settings, where the priority people and email domains are too.
@@ -607,7 +613,7 @@ Tell them to leave the black window open until its last line says it is finished
    - "Not finished: <what is left>. You can close this window; tell Claude in your Assistant session." Putting it back could not finish. Tell them in plain words what is left (for example "close the Explorer window on the Assistant folder"), then, with their OK, run the recovery line from the first look above.
    Check: `<ASSISTANT>\Assistant\installed.json` exists; the last lines of `<ASSISTANT>\Assistant copies\install.log` say it is finished; http://127.0.0.1:8770 answers with a Server header starting `assistant`; `Assistant.lnk` is on their desktop.
 5. **The Assistant folder's note.** Show them each change and make it with their OK: in `<ASSISTANT>\CLAUDE.md`, the folder names, the page's name and the update commands (`claude plugin marketplace update assistant`, `claude plugin update assistant@assistant`, and where this file is kept, `<ASSISTANT>\Files\Assistant setup.md`); in `Setup progress.txt`, the names. Then do step 23's points 1 to 3 only (list the tasks, open the backups, judge), which change nothing. When a task covers the Assistant folder, with their OK write step 23's covered lines and no others: the note's `Step 23 skipped: already backed up by <task>` and the backup line, the one line of `<ASSISTANT>\CLAUDE.md` starting `- Backup:`, as "- Backup: backed up by <task>, a backup already on this computer.". When none covers, change nothing and say so; the next run of this file offers step 23. The move makes no task, and changes or removes none.
-6. **Reopen the app.** They close and reopen the Claude app, so the mail tools come back under their new name; check them with one mail search. Then, if `claude auth status --json`, run with `CLAUDE_CONFIG_DIR` set to `%USERPROFILE%\.assistant-app`, does not say signed in, do step 14b, the sign-in for app tools.
+6. **Reopen the app.** They close and reopen the Claude app, so the mail tools come back under their new name; check them with one mail search. Then, if `claude auth status --json`, run with `CLAUDE_CONFIG_DIR` set to `%USERPROFILE%\.assistant-app`, does not say signed in, they press Sign in on the card at the top of the assistant's page, then Authorize on the browser page that opens (as step 16).
 7. **The mail add-on.** The page shows a card for the new mail add-on; they put it in Thunderbird from the path it shows (as step 17).
 8. **The nightly backup.** The move changes no backup task and no backup script. Tell them what step 5's reading found and whether the note now marks step 23 as covered. With no Assistant Backup task there, go on: it is not an error and stops nothing; a task that is there is left as it is. Undo: nothing to undo.
 

@@ -43,9 +43,40 @@
     if (stay) C.box.scrollTop = C.box.scrollHeight;
   }
 
+  // decision 250: what is open on the page, in a few plain words, goes with each message, so the chat always knows what you are looking at
+  function view() {
+    const say = (x, n) => { const s = String(x ? x.textContent : "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 3) + "..." : s; };
+    const one = (root, sel) => (root ? root.querySelector(sel) : null), all = (root, sel) => (root ? [...root.querySelectorAll(sel)] : []);
+    const inView = (x) => { const r = x.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+    const sec = String(D.section || ""), el = D.el || {}, out = ["Tab: " + (say(one(el.nav, ".on[data-sec]"), 40) || sec)];
+    if (sec === "cards") {
+      const open = one(el.cards, ".big .ctitle"), shown = all(el.cards, ".ctitle").filter(inView).map((t) => say(t, 80)).filter(Boolean).slice(0, 8);
+      out.push(open ? "Open card: " + say(open, 120) : "No card is open");
+      if (shown.length) out.push("Cards in view: " + shown.join("; "));
+    } else if (sec === "settings") {
+      const open = all(el.main, 'section h2 [aria-expanded="true"]').map((x) => say(x, 40)).filter(Boolean);
+      out.push(open.length ? "Open in Settings: " + open.join("; ") : "Every Settings part is folded");
+    } else if (sec.startsWith("addon:")) {
+      const about = say(one(el.main, ".addonpage > p.small"), 240);
+      out.push("Add-on: " + (say(one(el.main, ".sec-h h2"), 40) || sec.slice(6)) + (about ? ", " + about : ""));
+    } else if (sec === "mail") {
+      const open = all(el.main, "h2").find((x) => !x.closest("[hidden]") && !x.closest(".sec-h"));
+      if (open) out.push("Open email: " + say(open, 120));
+    } else if (sec === "texts") {
+      const conv = one(el.main, ".box.on");
+      if (conv) out.push("Conversation: " + say(conv, 60));
+    }
+    return out.join(". ").slice(0, 600);
+  }
+  function args(words, card) {
+    let v = "";
+    try { v = view(); } catch (e) { v = "Tab: " + String(D.section || ""); }          // never keeps a message back
+    return card != null && card !== "" ? { words, card, view: v } : { words, view: v };
+  }
+
   async function send(words, card) {
     C.said.textContent = "";
-    const r = await desk.press("chat", card != null && card !== "" ? { words, card } : { words });
+    const r = await desk.press("chat", args(words, card));
     if (r && r.queued != null) { C.extra = []; await load(); return true; }
     const lost = !r || /^The (?:desk|assistant) (did not answer|gave an answer)/.test(r.why || "");
     const read = await load();
@@ -128,6 +159,6 @@
       D.listeners.push(heard);
       load(); drafts();
     },
-    say(words) { return send(words, null); },         // words a button of the page sends as yours (Settings' Add an add-on)
+    args,                                             // what a message carries: the words, the open card, and what is open (decision 250)
   };
 })();

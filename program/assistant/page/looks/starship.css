@@ -1,0 +1,281 @@
+/* The Starship look (dark only). */
+/* its typefaces, served from this computer */
+@font-face {
+  font-family: 'Antonio';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(../fonts/Antonio-400.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Antonio';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(../fonts/Antonio-400.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Antonio';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(../fonts/Antonio-400.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Antonio';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(../fonts/Antonio-400.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* from cards.css */
+div#deskcards[data-look="starship"][data-theme]{--bg:#000000;--surface:#000000;--sunk:#14121a;--line:#ff9c00;--line-soft:#3a3040;--field-line:#cc99cc;--fg:#ffcc99;--fg-2:#f2d6b8;--fg-3:#b8a3c8;--accent:#ff9c00;--accent-fg:#000000;--accent-soft:#3a2400;--c1:#ff9c00;--c2:#cc99cc;--c3:#9999ff;--c4:#ffcc66;--crit:#ff5555;--crit-soft:#3d0f0f;--warn:#ffcc66;--warn-soft:#3a2e10;--ok:#99ccff;--ok-soft:#14243a;--f-display:"Antonio","Arial Narrow",sans-serif;--f-body:"Inter",system-ui,sans-serif;--f-mono:"Roboto Mono",ui-monospace,Consolas,monospace;--r:0px;--r-sm:12px;--r-btn:999px;--bw:0px;--shadow:none;--fs:.94rem;--lh:1.45;--card-pad:12px 16px 12px 22px;--cards-gap:16px;--col-gap:30px;--grid-gap:28px;--panel-pad:12px 16px;--h-case:uppercase;--h-track:.06em;--h-size:1.5rem;--h-weight:700;--h1-size:1.7rem;--q-weight:700;--btn-weight:700;color-scheme:dark}
+div#deskcards[data-look="starship"] :is(h1,h2,h3,.q,.tag,.st-row,.btn,th,.subhead,.set-sub,.held-day,details.grp > summary,.panel-box label,.meta,.feed article.card::before,.feed-bar button,.feed-sort button.fs-group,.cal-key,.cp-name,.cp-rkind){font-family:var(--f-display);text-transform:uppercase;letter-spacing:.05em}
+div#deskcards[data-look="starship"] #pinbar{border-bottom:14px solid var(--c2);border-bottom-left-radius:28px;padding-left:14px}
+div#deskcards[data-look="starship"] #pinbar .mast h1{color:var(--c1-ink,var(--c1));font-size:1.6rem}
+div#deskcards[data-look="starship"] .sec-h{display:flex;align-items:center;gap:10px}
+div#deskcards[data-look="starship"] .sec-h h2{color:var(--c1-ink,var(--c1));order:1}
+div#deskcards[data-look="starship"] .sec-h::after{content:"";order:2;flex:1 1 40px;height:10px;background:var(--c2);border-radius:0 5px 5px 0}
+div#deskcards[data-look="starship"] .sec-h .n{order:0;background:var(--c4);color:#000;border-radius:999px 0 0 999px;padding:2px 12px}
+div#deskcards[data-look="starship"] .sec-h .note{order:3;margin-left:0}
+div#deskcards[data-look="starship"] .q{color:var(--fg);font-size:1.25rem;line-height:1.15}
+div#deskcards[data-look="starship"] .tag{border-radius:999px;background:var(--c4);color:#000;padding:1px 10px;font-size:.78rem}
+div#deskcards[data-look="starship"] .btn{border:0;border-radius:999px;background:var(--c2);color:#000;min-width:110px;padding:10px 16px 4px 16px;text-align:right;font-size:.92rem}
+div#deskcards[data-look="starship"] .btn:hover{filter:brightness(1.12)}
+div#deskcards[data-look="starship"] :is(.talk,.strip,.settings,.rail .panel,.draft,.set-home,.mail-msg,.mail-bulk,.tx-link,.cmd-box){border-style:solid;border-color:var(--c2);border-width:6px 0 0 10px;border-top-left-radius:22px;border-radius:22px 0 0 0}
+div#deskcards[data-look="starship"] :is(.find input[type=search],.find select,.talk-form textarea,.ask-box textarea,.panel-box textarea,.panel-box select,.panel-box input:not([type=checkbox]):not([type=radio]):not([type=range]),.mail-bar select,.mail-bar input,.mail-msg textarea,.tx-comp textarea,.tx-comp input,.cp-pill textarea,.feed-sort select,.settings select,.settings textarea){border:2px solid var(--field-line);border-radius:12px;background:var(--sunk);color:var(--fg)}
+@media (max-width:700px){
+div#deskcards[data-look="starship"] #pinbar .mast h1{font-size:1rem;letter-spacing:.02em;overflow:visible;text-overflow:clip}
+}
+/* from looks.css */
+.desk[data-look="starship"] .deskbar{border-bottom-color:var(--c2);border-bottom-left-radius:28px;box-shadow:inset 0 -10px 0 var(--c2)}
+.desk[data-look="starship"] .deskhead>h1{color:var(--c1-ink,var(--c1))}
+.desk[data-look="starship"] nav[aria-label=Sections]{border-bottom-color:transparent}
+.desk[data-look="starship"] nav[aria-label=Sections] .btn{border-color:transparent;border-radius:999px;background:var(--c3);color:#000}
+.desk[data-look="starship"] nav[aria-label=Sections] .btn:nth-child(3n+2){background:var(--c2)}
+.desk[data-look="starship"] nav[aria-label=Sections] .btn:nth-child(3n){background:var(--c4)}
+.desk[data-look="starship"] nav[aria-label=Sections] .btn:hover{filter:brightness(1.12);color:#000}
+.desk[data-look="starship"] nav[aria-label=Sections] .btn.on{background:var(--c1);color:#000}
+.desk[data-look="starship"] .sec-h>:is(h2,button):first-child{color:var(--c1-ink,var(--c1))}
+.desk[data-look="starship"] .lnk{color:var(--a-ink,var(--accent))}
+div#deskcards[data-look="starship"] :is(.cown a,.bgl a){color:var(--a-ink,var(--accent))}
+.desk[data-look="starship"] .glass:has(>.chatlog) form label, .desk[data-look="starship"] .side .box.name{color:var(--a-ink,var(--accent))}
+div#deskcards[data-look="starship"] .hform label{color:var(--a-ink,var(--accent))}
+.desk[data-look="starship"] .mrow{border-color:var(--c1);border-top-left-radius:26px;background:var(--surface);border-right-color:transparent;border-bottom-color:transparent;box-shadow:inset 0 6px 0 var(--c1), inset 10px 0 0 var(--c1)}
+div#deskcards[data-look="starship"] .hcard{border-color:var(--c1);border-top-left-radius:26px;background:var(--surface);border-right-color:transparent;border-bottom-color:transparent;box-shadow:inset 0 6px 0 var(--c1), inset 10px 0 0 var(--c1)}
+.desk[data-look="starship"] .mrow:nth-of-type(3n+2){border-color:var(--c2)}
+div#deskcards[data-look="starship"] .hcard:nth-of-type(3n+2){border-color:var(--c2)}
+.desk[data-look="starship"] .mrow:nth-of-type(3n){border-color:var(--c3)}
+div#deskcards[data-look="starship"] .hcard:nth-of-type(3n){border-color:var(--c3)}
+.desk[data-look="starship"] .mrow.new{border-color:var(--crit);box-shadow:none}
+div#deskcards[data-look="starship"] .hcard:has(.tag.due:not([hidden])){border-color:var(--crit);box-shadow:none}
+div#deskcards[data-look="starship"] .scard[data-state=open]{border-color:var(--line-soft);background:var(--surface)}
+div#deskcards[data-look="starship"] .ctitle{color:var(--fg)}
+div#deskcards[data-look="starship"] .who{color:var(--c3)}
+div#deskcards[data-look="starship"] .cbody{border-top-color:var(--line-soft)}
+.desk[data-look="starship"] .tag{border-radius:999px;background:var(--c4);color:#000}
+.desk[data-look="starship"] .tag.need{background:var(--crit);color:#000}
+div#deskcards[data-look="starship"] .tag.need{background:var(--crit);color:#000}
+div#deskcards[data-look="starship"] .tag.due{background:var(--c3);color:#000}
+div#deskcards[data-look="starship"] .tag.ar{border-color:transparent;background:var(--c2);color:#000}
+.desk[data-look="starship"] .btn{border-color:transparent;border-radius:999px;background:var(--c2);color:#000}
+.desk[data-look="starship"] .btn:hover{filter:brightness(1.12)}
+.desk[data-look="starship"] .btn.main{background:var(--c1);color:#000}
+div#deskcards[data-look="starship"] .btn.own{background:var(--c1);color:#000}
+.desk[data-look="starship"] .btn.quiet{background:transparent;color:var(--c3-ink,var(--c3))}
+div#deskcards[data-look="starship"] .btn.quiet{background:transparent;color:var(--c3-ink,var(--c3))}
+.desk[data-look="starship"] .calf .tick{border-color:transparent;border-radius:999px;background:var(--c3);color:#000}
+div#deskcards[data-look="starship"] .cfil .btn, div#deskcards[data-look="starship"] .csort label:has(>input){border-color:transparent;border-radius:999px;background:var(--c3);color:#000}
+div#deskcards[data-look="starship"] .cfil .btn[aria-pressed="true"], div#deskcards[data-look="starship"] .csort label:has(>input:checked){background:var(--c1);color:#000;box-shadow:none}
+.desk[data-look="starship"] .cmd, .desk[data-look="starship"] .glass:has(>.chatlog), .desk[data-look="starship"] .panes>.main, .desk[data-look="starship"] .set, .desk[data-look="starship"] .sets section.glass, .desk[data-look="starship"] .workbar, .desk[data-look="starship"] :is(.panes>.side,.glass.today){border-color:var(--c2);border-top-left-radius:22px;border-radius:22px 0 0 0;border-right-color:transparent;border-bottom-color:transparent;box-shadow:inset 0 6px 0 var(--c2), inset 10px 0 0 var(--c2)}
+div#deskcards[data-look="starship"] .dwin, div#deskcards[data-look="starship"] .mail-msg{border-color:var(--c2);border-top-left-radius:22px;border-radius:22px 0 0 0;border-right-color:transparent;border-bottom-color:transparent;box-shadow:inset 0 6px 0 var(--c2), inset 10px 0 0 var(--c2)}
+.desk[data-look="starship"] .set, .desk[data-look="starship"] .src li{border-color:transparent;border-left-color:var(--c3);border-radius:12px 0 0 12px;background:var(--sunk);box-shadow:inset 10px 0 0 var(--c3)}
+div#deskcards[data-look="starship"] .bgl li{border-color:transparent;border-left-color:var(--c3);border-radius:12px 0 0 12px;background:var(--sunk);box-shadow:inset 10px 0 0 var(--c3)}
+.desk[data-look="starship"] details{border-color:transparent;border-left-color:var(--c4);border-radius:14px 0 0 14px;background:var(--sunk);box-shadow:inset 8px 0 0 var(--c4)}
+.desk[data-look="starship"] .sets section.glass>h2{border-bottom-color:var(--c1);box-shadow:inset 0 -6px 0 var(--c1)}
+.desk[data-look="starship"] .sunk{background:var(--sunk);border-radius:12px}
+div#deskcards[data-look="starship"] .cwhat{background:var(--sunk);border-radius:12px}
+.desk[data-look="starship"] .find input[type=search], .desk[data-look="starship"] .find select, .desk[data-look="starship"] .form input:not([type=checkbox]):not([type=radio]):not([type=range]), .desk[data-look="starship"] .form select, .desk[data-look="starship"] .form textarea, .desk[data-look="starship"] .glass:has(>.chatlog) input, .desk[data-look="starship"] .panes .bar input, .desk[data-look="starship"] .panes>.main textarea, .desk[data-look="starship"] .sec-b>form.row input, .desk[data-look="starship"] .sec-b>form.row select, .desk[data-look="starship"] .sets select, .desk[data-look="starship"] .sets textarea{border-color:var(--field-line);border-radius:12px;background:var(--sunk);color:var(--fg)}
+div#deskcards[data-look="starship"] .csort select, div#deskcards[data-look="starship"] .cwhat input:not([type=checkbox]):not([type=radio]):not([type=range]), div#deskcards[data-look="starship"] .cwhat select, div#deskcards[data-look="starship"] .cwhat textarea, div#deskcards[data-look="starship"] .find input[type=search], div#deskcards[data-look="starship"] .find select, div#deskcards[data-look="starship"] .hform input, div#deskcards[data-look="starship"] .mail-msg textarea{border-color:var(--field-line);border-radius:12px;background:var(--sunk);color:var(--fg)}
+.desk[data-look="starship"] .set, .desk[data-look="starship"] .today li, .desk[data-look="starship"] :is(.fact,.set){border-color:var(--soft)}
+.desk[data-look="starship"] .panes>.main{border-color:transparent;border-left-color:var(--c3);border-top-color:var(--c3);border-radius:26px 0 0 0;background:var(--surface);box-shadow:inset 10px 0 0 var(--c3), inset 0 6px 0 var(--c3)}
+.desk[data-look="starship"] .panes>.side{border-right-color:var(--c2);box-shadow:inset -6px 0 0 var(--c2)}
+.desk[data-look="starship"] .side .box.on{background:var(--sunk);border-left-color:var(--c1)}
+.desk[data-look="starship"] .bub>div{border-color:transparent;border-radius:14px;background:var(--sunk);color:var(--fg)}
+.desk[data-look="starship"] .bub.me>div{background:var(--c2);color:#000}
+.desk[data-look="starship"] .panes .bar .btn.main{border-color:transparent;background:var(--c1);color:#000;box-shadow:none}
+.desk[data-look="starship"] .panes .bar input{box-shadow:none}
+.desk[data-look="starship"] .side .box.on{background:var(--c1);color:#000;border-radius:999px}
+.desk[data-look="starship"] .note{border-radius:999px 0 0 999px;background:var(--c4);color:#000;border-right-color:var(--c1);box-shadow:inset -10px 0 0 var(--c1)}
+.desk[data-look="starship"] .calf .tick{color:#000}
+#root[data-look="starship"]{--lc:var(--c1);--gap:var(--bg)}
+#root[data-look="starship"]{background:
+  radial-gradient(circle at 24px 24px,transparent 23.5px,var(--gap) 24px) 0 0/24px 24px no-repeat,
+  radial-gradient(circle at 100% 100%,var(--gap) 0 23.5px,transparent 24px) 16px 12px/24px 24px no-repeat,
+  linear-gradient(90deg,var(--c1) 0 34%,var(--gap) 34% calc(34% + 6px),var(--c2) calc(34% + 6px) 72%,var(--gap) 72% calc(72% + 6px),var(--c4) calc(72% + 6px) calc(100% - 60px),var(--gap) calc(100% - 60px) calc(100% - 54px),var(--c3) calc(100% - 54px)) 0 0/100% 12px no-repeat,
+  linear-gradient(180deg,var(--c1) 0 160px,var(--gap) 160px 166px,var(--c3) 166px 420px,var(--gap) 420px 426px,var(--c2) 426px 70%,var(--gap) 70% calc(70% + 6px),var(--c4) calc(70% + 6px)) 0 0/16px 100% no-repeat,
+  linear-gradient(var(--c1),var(--c1)) 0 0/40px 36px no-repeat,
+  var(--bg)!important}
+@media (max-width:600px){
+#root[data-look="starship"]{background:
+  linear-gradient(90deg,var(--c1) 0 50%,var(--gap) 50% calc(50% + 4px),var(--c2) calc(50% + 4px)) 0 0/100% 8px no-repeat,
+  linear-gradient(180deg,var(--c1) 0 120px,var(--gap) 120px 124px,var(--c3) 124px 60%,var(--gap) 60% calc(60% + 4px),var(--c2) calc(60% + 4px)) 0 0/6px 100% no-repeat,
+  var(--bg)!important}
+}
+@media (min-width:601px){
+#root[data-look="starship"] .deskbar{border-bottom-color:transparent;border-bottom-left-radius:34px;box-shadow:inset 16px 0 0 var(--c2);-webkit-backdrop-filter:none;backdrop-filter:none;
+  background:linear-gradient(90deg,var(--c2) 0 58%,var(--gap) 58% calc(58% + 6px),var(--c1) calc(58% + 6px) 84%,var(--gap) 84% calc(84% + 6px),var(--c4) calc(84% + 6px)) left bottom/100% 10px no-repeat,var(--bg)}
+}
+#root[data-look="starship"] nav[aria-label=Sections] .btn{background:var(--c3);color:#000;border-color:transparent;box-shadow:none}
+#root[data-look="starship"] nav[aria-label=Sections] .btn:nth-child(4n+2){background:var(--c2)}
+#root[data-look="starship"] nav[aria-label=Sections] .btn:nth-child(4n+3){background:var(--c4)}
+#root[data-look="starship"] nav[aria-label=Sections] .btn.on{background:var(--c1);color:#000;box-shadow:inset 0 0 0 2px #000}
+#root[data-look="starship"] .deskhead>h1{color:var(--c1-ink,var(--c1))}
+#root[data-look="starship"] .deskhead>.small{color:var(--c3-ink,var(--c3))}
+#root[data-look="starship"] .sec-h{border-bottom-color:transparent;border-bottom-left-radius:6px;
+  background:linear-gradient(90deg,var(--c2) 0 calc(100% - 126px),var(--gap) calc(100% - 126px) calc(100% - 120px),var(--c1) calc(100% - 120px)) left bottom/100% 7px no-repeat border-box}
+#root[data-look="starship"] .sec-h>:is(h2,button):first-child{color:var(--c1-ink,var(--c1))}
+#root[data-look="starship"] :is(.glass,.open){border-color:transparent;border-radius:30px 0 0 30px;background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none;
+  box-shadow:inset 12px 0 0 var(--lc),inset 0 8px 0 var(--lc),inset 0 -8px 0 var(--lc)}
+#root[data-look="starship"] .glass:has(>.chatlog){--lc:var(--c1)}
+#root[data-look="starship"] .glass.today, #root[data-look="starship"] .panes .main{--lc:var(--c3)}
+#root[data-look="starship"] .panes>.side{--lc:var(--c2)}
+#root[data-look="starship"] .sets>.col>section.glass:nth-child(odd){--lc:var(--c2)}
+#root[data-look="starship"] .sets>.col>section.glass:nth-child(even){--lc:var(--c4)}
+#root[data-look="starship"] .sets>.col:nth-child(even)>section.glass:nth-child(odd){--lc:var(--c3)}
+#root[data-look="starship"] .sets section.glass>h2{box-shadow:none;border-color:transparent}
+#root[data-look="starship"] .workbar{--lc:var(--c4)}
+#root[data-look="starship"] .foldhead{color:var(--c1-ink,var(--c1))}
+#root[data-look="starship"] .set{background:transparent;box-shadow:none;border-radius:0;border-color:transparent;border-top-color:var(--line-soft,var(--soft))}
+#root[data-look="starship"] .btn{background:var(--c2);color:#000;border-color:transparent;box-shadow:none}
+#root[data-look="starship"] .btn.main{background:var(--c1);color:#000}
+#root[data-look="starship"] .btn.own{background:var(--c4);color:#000}
+#root[data-look="starship"] .btn.on{background:var(--c1);color:#000;box-shadow:inset 0 0 0 2px #000}
+#root[data-look="starship"] .btn.out{background:var(--c3);color:#000}
+#root[data-look="starship"] .btn.quiet{background:transparent;color:var(--c3-ink,var(--c3))}
+#root[data-look="starship"] .btn:hover{filter:brightness(1.12)}
+#root[data-look="starship"] .btn:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+#root[data-look="starship"] :is(input[type=text],input[type=search],input[type=password],input[type=date],input[type=time],textarea,select){background:var(--sunk);border-color:var(--c3);box-shadow:none}
+#root[data-look="starship"] .lnk, #root[data-look="starship"] a:not(.btn){color:var(--a-ink,var(--accent))}
+#root[data-look="starship"] .say-me{background:var(--c2);color:#000;border-color:transparent;border-radius:18px 0 0 18px}
+#root[data-look="starship"] .say-it{background:var(--sunk);color:var(--fg);border-color:transparent;border-radius:0 18px 18px 0;box-shadow:inset 6px 0 0 var(--c3)}
+#root[data-look="starship"] .mrow{--lc:var(--c3);color:var(--fg);background:var(--sunk);border-color:transparent;border-radius:22px 0 0 22px;box-shadow:inset 6px 0 0 var(--lc)}
+#root[data-look="starship"] .mrow:nth-child(3n+2){--lc:var(--c2)}
+#root[data-look="starship"] .mrow:nth-child(3n){--lc:var(--c4)}
+#root[data-look="starship"] .mrow.new{--lc:var(--c1);background:var(--accent-soft)}
+#root[data-look="starship"] .mrow .s{color:var(--fg-2,var(--fg2))}
+#root[data-look="starship"] .side .box{border-radius:999px}
+#root[data-look="starship"] .side .box.on{background:var(--c1);color:#000}
+#root[data-look="starship"] .side .box.on b{color:#000!important}
+#root[data-look="starship"] .side .box.name{color:var(--a-ink,var(--accent));border-bottom-color:var(--c2)}
+#root[data-look="starship"] .bub>div{background:var(--sunk);color:var(--fg);border-color:transparent;border-radius:0 16px 16px 0;box-shadow:inset 6px 0 0 var(--c3)}
+#root[data-look="starship"] .bub.me>div{background:var(--c2);color:#000;border-radius:16px 0 0 16px;box-shadow:none}
+#root[data-look="starship"] :is(.today li,.fact,.calday){border-color:var(--line-soft,var(--soft))}
+#root[data-look="starship"] .today li span{color:var(--c3-ink,var(--c3))}
+#root[data-look="starship"] .today h3, #root[data-look="starship"] .today>h2{color:var(--c1-ink,var(--c1))}
+#root[data-look="starship"] .calday.now{box-shadow:inset 0 0 0 2px var(--c1)}
+#root[data-look="starship"] .tag{border-color:transparent;background:var(--c4);color:#000}
+#root[data-look="starship"] .tag.need{background:var(--c1);color:#000}
+#root[data-look="starship"] .note{background:transparent;box-shadow:none;color:var(--c4)}
+#root[data-look="starship"] .note.bad{color:var(--crit)}
+#root[data-look="starship"] .cmd{background:var(--sunk);border-color:var(--c3)}
+div#deskcards[data-look="starship"] #feed .hcard{--lc:var(--c1);border-color:transparent;border-radius:26px 0 0 26px;background:var(--surface);box-shadow:inset 10px 0 0 var(--lc),inset 0 6px 0 var(--lc),inset 0 -6px 0 var(--lc)}
+div#deskcards[data-look="starship"] #feed .hcard:nth-of-type(3n+2){--lc:var(--c2)}
+div#deskcards[data-look="starship"] #feed .hcard:nth-of-type(3n){--lc:var(--c3)}
+div#deskcards[data-look="starship"] #feed .hcard.big{border-radius:32px 0 0 32px;box-shadow:inset 14px 0 0 var(--lc),inset 0 8px 0 var(--lc),inset 0 -8px 0 var(--lc)}
+div#deskcards[data-look="starship"] .ecard .top .who{color:var(--c3-ink,var(--c3))}
+div#deskcards[data-look="starship"] .tag.st{background:var(--c4);color:#000}
+div#deskcards[data-look="starship"] .tag.need{background:var(--c1);color:#000}
+div#deskcards[data-look="starship"] .tag.due{background:var(--crit);color:#000}
+div#deskcards[data-look="starship"] #feed .hcard .sec{border-top-color:transparent;background:var(--sunk);border-radius:0 14px 14px 0;box-shadow:inset 6px 0 0 var(--c4)}
+div#deskcards[data-look="starship"] .ecard button.opt.std{background:var(--c3);border-color:transparent;color:#000}
+div#deskcards[data-look="starship"] .ecard .copts button.opt.std:nth-child(even){background:var(--c2)}
+div#deskcards[data-look="starship"] .ecard button.opt.own{background:var(--c1);border-color:transparent;color:#000}
+div#deskcards[data-look="starship"] .ecard :is(.bgt,button.fanb){background:var(--c4);border-color:transparent;color:#000}
+div#deskcards[data-look="starship"] .scard{border-color:transparent;border-radius:20px 0 0 20px;background:var(--sunk);box-shadow:inset 8px 0 0 var(--c3)}
+div#deskcards[data-look="starship"] .scard[data-state=waiting]{background:transparent;box-shadow:inset 8px 0 0 var(--c4);border-color:var(--c4);border-left-color:transparent}
+div#deskcards[data-look="starship"] .scard[data-state=closed]{background:transparent;box-shadow:inset 8px 0 0 var(--line-soft)}
+div#deskcards[data-look="starship"] .csort label:has(>input){background:transparent;color:var(--fg)}
+div#deskcards[data-look="starship"] :is(.hform,.sform) input, div#deskcards[data-look="starship"] .csort select{background:var(--sunk);border-color:var(--c3)}
+div#deskcards[data-look="starship"] :is(.bgl,.cown) a.bgk, div#deskcards[data-look="starship"] .bgk{color:var(--a-ink,var(--accent))}
+div#deskcards[data-look="starship"] .ctim b, div#deskcards[data-look="starship"] .ccnc b{color:var(--c1-ink,var(--c1))}
+div#deskcards[data-look="starship"] .btn:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+div#deskcards[data-look="starship"] :is(.wrap,.reader) .btn{padding-top:7px;padding-bottom:7px;text-align:center}
+/* from fonts.css */
+.desk[data-look="starship"]{--f-display:"Antonio","Arial Narrow",sans-serif;--f-body:"Inter",system-ui,sans-serif;--f-mono:"Roboto Mono",ui-monospace,Consolas,monospace;font-family:var(--f-body)}
+.desk[data-look="starship"] :is(.q,.tag,.btn,th,.meta,.subhead,summary){font-family:var(--f-display)}
+
+/* ==== The TNG ship's computer (decision 234): a fixed frame of colour bars on black. A top and a bottom elbow join the side column,
+   the sections are its stacked blocks (words low and right, black on colour, a block number at the left), everything else sits in the
+   black between. Every word in the tall narrow letters, headings and buttons in capitals. */
+:root #root[data-look="starship"]{--o:#ff9c00;--pe:#ffcc99;--li:#cc99cc;--bl:#9999ff;--ta:#ffcc66;--rd:#cc6666;--tg:#ff9966;--side:164px;--arm:22px;--top:96px;--bot:56px;
+  --f-display:"Antonio","Arial Narrow",sans-serif!important;--f-body:"Antonio","Arial Narrow",sans-serif!important;font-family:var(--f-body)!important;font-size:17px;letter-spacing:.01em;
+  background:#000!important;padding:calc(var(--top) - 6px) 22px calc(var(--bot) + 16px) calc(var(--side) + 30px)!important;min-height:100vh;box-sizing:border-box}
+:root div#deskcards[data-look="starship"][data-theme]{--f-body:"Antonio","Arial Narrow",sans-serif;--fs:17px;--lh:1.35;--fg:#ffcc99;--fg-2:#ffcc99;--fg-3:#cc99cc;--c3:#9999ff}
+:root #root[data-look="starship"] :is(input,textarea,select,button,.btn){font-family:var(--f-body)!important;letter-spacing:.02em}
+:root #root[data-look="starship"] :is(.btn,h1,h2,h3,.tag,summary,th){text-transform:uppercase}
+html:has(#root[data-look="starship"]),html:has(#root[data-look="starship"]) body{background:#000!important}
+:root #root[data-look="starship"] .page{max-width:none}
+
+/* top elbow: the side column's top block bending into the top bar, the bar broken into coloured lengths */
+:root #root[data-look="starship"]::before{content:"";position:fixed;z-index:21;top:8px;left:8px;right:8px;height:var(--top);border-top-left-radius:64px 52px;pointer-events:none;
+  background:linear-gradient(90deg,var(--o) 0 calc(var(--side) + 40px),#000 0 calc(var(--side) + 46px),var(--li) 0 58%,#000 0 calc(58% + 6px),var(--o) 0 76%,#000 0 calc(76% + 6px),var(--ta) 0 calc(100% - 48px),#000 0 calc(100% - 42px),var(--bl) 0);
+  -webkit-mask:linear-gradient(#000 0 0) 0 0/var(--side) 100% no-repeat,linear-gradient(#000 0 0) 0 0/100% var(--arm) no-repeat,radial-gradient(circle at 100% 100%,#0000 35.5px,#000 36px) var(--side) var(--arm)/36px 36px no-repeat;
+  mask:linear-gradient(#000 0 0) 0 0/var(--side) 100% no-repeat,linear-gradient(#000 0 0) 0 0/100% var(--arm) no-repeat,radial-gradient(circle at 100% 100%,#0000 35.5px,#000 36px) var(--side) var(--arm)/36px 36px no-repeat}
+/* bottom elbow, thinner, in lilac */
+:root #root[data-look="starship"]::after{content:"";position:fixed;z-index:21;bottom:8px;left:8px;right:8px;height:var(--bot);border-bottom-left-radius:56px 40px;pointer-events:none;
+  background:linear-gradient(90deg,var(--li) 0 calc(var(--side) + 40px),#000 0 calc(var(--side) + 46px),var(--bl) 0 40%,#000 0 calc(40% + 6px),var(--li) 0 calc(100% - 90px),#000 0 calc(100% - 84px),var(--tg) 0);
+  -webkit-mask:linear-gradient(#000 0 0) 0 0/var(--side) 100% no-repeat,linear-gradient(#000 0 0) 0 100%/100% 14px no-repeat,radial-gradient(circle at 100% 0,#0000 23.5px,#000 24px) var(--side) calc(100% - 38px)/24px 24px no-repeat;
+  mask:linear-gradient(#000 0 0) 0 0/var(--side) 100% no-repeat,linear-gradient(#000 0 0) 0 100%/100% 14px no-repeat,radial-gradient(circle at 100% 0,#0000 23.5px,#000 24px) var(--side) calc(100% - 38px)/24px 24px no-repeat}
+/* the black under the two bars, so the page scrolls away beneath them */
+html:has(#root[data-look="starship"]) body::before{content:"";position:fixed;z-index:19;top:0;left:0;right:0;height:84px;background:#000;pointer-events:none}
+html:has(#root[data-look="starship"]) body::after{content:"";position:fixed;z-index:19;bottom:0;left:0;right:0;height:32px;background:#000;pointer-events:none}
+
+/* the heading, in the black under the top bar, right-aligned */
+:root #root[data-look="starship"] .deskhead{position:fixed;z-index:22;top:calc(8px + var(--arm) + 6px);right:12px;left:calc(var(--side) + 60px);display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:0;padding:0;background:none;flex-wrap:nowrap}
+:root #root[data-look="starship"] .deskhead>h1{order:3;margin:0;font:400 34px/1 var(--f-display)!important;letter-spacing:.04em;color:var(--o)!important;text-transform:uppercase;white-space:nowrap}
+:root #root[data-look="starship"] .deskhead>.small{order:1;color:var(--bl)!important;font-size:16px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+:root #root[data-look="starship"] .deskhead>.btn.out{order:2;background:var(--rd)!important;color:#000!important;border:0!important;border-radius:999px!important;padding:2px 16px!important;min-height:26px;box-shadow:none!important}
+
+/* the side column: one block per section, then a filler down to the bottom elbow */
+:root #root[data-look="starship"] .deskbar{position:sticky;top:calc(var(--arm) + 8px + 54px);z-index:18;background:#000!important;box-shadow:none!important;border:0!important;border-radius:0!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;padding:8px 0 12px!important;margin:0 0 8px}
+:root #root[data-look="starship"] nav[aria-label=Sections]{position:fixed;z-index:20;top:calc(8px + var(--top) + 6px);bottom:calc(8px + var(--bot) + 6px);left:8px;width:var(--side);display:flex;flex-direction:column;flex-wrap:nowrap;gap:6px;margin:0!important;padding:0!important;background:none!important;border:0!important;box-shadow:none!important;counter-reset:blk;overflow:auto;scrollbar-width:none}
+:root #root[data-look="starship"] nav[aria-label=Sections]::after{content:"";flex:1 1 0;min-height:8px;background:var(--bl)}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn{flex:0 0 auto;height:48px;min-height:48px;width:100%;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:var(--pe)!important;color:#000!important;display:flex;align-items:flex-end;justify-content:flex-end;padding:0 10px 5px!important;font-size:17px!important;font-weight:400!important;letter-spacing:.05em;counter-increment:blk;position:relative;filter:none!important;text-align:right;line-height:1.1;white-space:normal}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn::before{content:counter(blk,decimal-leading-zero) "-" counter(blk) "4" / "";position:absolute;left:8px;top:5px;font-size:12px;letter-spacing:.05em;opacity:.75}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn:nth-child(5n+2){background:var(--li)!important}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn:nth-child(5n+3){background:var(--bl)!important}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn:nth-child(5n+4){background:var(--ta)!important}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn:nth-child(5n+5){background:var(--tg)!important}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn:hover{filter:brightness(1.15)!important}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn.on{background:var(--o)!important;box-shadow:inset 14px 0 0 #000,inset 20px 0 0 var(--o),inset 24px 0 0 #000!important}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn:focus-visible{outline:2px solid #fff!important;outline-offset:-4px}
+
+/* buttons in the page: rounded ends, words low and right, black on colour */
+:root #root[data-look="starship"] .page .btn:not(nav .btn),:root div#deskcards[data-look="starship"] .btn{border:0!important;border-radius:999px!important;box-shadow:none!important;color:#000!important;font-weight:400!important;letter-spacing:.05em;padding:4px 16px 3px 20px!important;text-align:right;justify-content:flex-end}
+:root #root[data-look="starship"] .page .btn:not(nav .btn):not(.main):not(.quiet),:root div#deskcards[data-look="starship"] .btn:not(.own):not(.quiet){background:var(--bl)!important}
+:root #root[data-look="starship"] .page .btn.main,:root div#deskcards[data-look="starship"] .btn.own{background:var(--o)!important}
+:root div#deskcards[data-look="starship"] .cfil .btn[aria-pressed="true"]{background:var(--o)!important}
+:root #root[data-look="starship"] :is(.btn.quiet),:root div#deskcards[data-look="starship"] .btn.quiet{background:none!important;color:var(--o)!important;text-decoration:underline}
+
+/* fields: black wells with a thin coloured line under them */
+:root #root[data-look="starship"] :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea,select){background:#000!important;color:var(--pe)!important;border:0!important;border-bottom:2px solid var(--li)!important;border-radius:0!important;box-shadow:none!important;font-size:17px!important}
+:root #root[data-look="starship"] :is(input,textarea)::placeholder{color:#8a7a99}
+:root #root[data-look="starship"] :is(input,textarea,select):focus{border-bottom-color:var(--o)!important;outline:0}
+:root #root[data-look="starship"] input[type=checkbox]{accent-color:var(--o)}
+@media (max-width:700px){
+:root #root[data-look="starship"]{--side:92px;--top:84px;padding-left:calc(var(--side) + 18px)!important;padding-right:12px!important}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn{font-size:14px!important;height:44px;min-height:44px;padding:0 6px 4px!important}
+:root #root[data-look="starship"] nav[aria-label=Sections] .btn::before{display:none}
+:root #root[data-look="starship"] .deskhead{left:calc(var(--side) + 30px)}
+:root #root[data-look="starship"] .deskhead>h1{font-size:24px!important}
+:root #root[data-look="starship"] .deskhead>.small{display:none}
+}
+:root #root[data-look="starship"] nav[aria-label=Sections]::after{background:#9999ff!important;display:block!important}
+:root div#deskcards[data-look="starship"] .cfil .btn.btn[aria-pressed="true"]{background:var(--o)!important}
+:root div#deskcards[data-look="starship"]{margin:0!important}
+:root #root[data-look="starship"] nav[aria-label=Sections]::after{width:100%!important;align-self:stretch}

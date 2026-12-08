@@ -51,8 +51,8 @@ const D = {
   cards: null,                    // the card page: made once, then only shown or hidden, so an open card stays as it is
   listeners: [],                  // each gets every change, one by one
   waiting: [],                    // changes the section shown has not seen yet
-  // theme "auto": match the computer; style: a look's name, as the settings keep it
-  settings: { theme: "dark", style: "glass", card_button: true, mark_read_when_opened: false },
+  // style: a look's name, as the settings keep it (its theme comes with it)
+  settings: { style: "glass", card_button: true, mark_read_when_opened: false },
   sections: {},
   el: {},
   timer: null,
@@ -140,18 +140,17 @@ const D = {
   // ---- the shell
   async start() {
     D.build();
-    const names = ["theme", "style", "card_button", "mark_read_when_opened", "setup_finished"];
+    const names = ["style", "card_button", "mark_read_when_opened", "setup_finished"];
     const got = await Promise.all(names.map((n) => desk.data("setting", { name: n })));
     const known = {};
     names.forEach((n, i) => { const v = got[i]; if (v !== null && v !== undefined && typeof v !== "object") D.settings[n] = known[n] = v; });      // "" and false too
     D.cards = DeskCards.mount(D.el.cardhost, { read: desk.data, press: desk.press, title: "",
       listen: (fn) => { D.listeners.push(fn); return () => { D.listeners = D.listeners.filter((x) => x !== fn); }; },
-      look: known.style, theme: known.theme === "auto" ? "" : known.theme, onStyle: D.saveStyle,
+      look: known.style, onStyle: D.saveStyle,
       ruleAsk: (rule, card) => D.ruleAsk(rule, card), mailBody: (m, pictures) => D.mailBody(m, pictures),
       openText: (thread, mid) => D.openText(thread, mid),       // the Rule book's card, the Mail tab's body, a text in its conversation
       view: (v, card) => D.placeView(v, card) });               // a view a card places, drawn by its own tab (decision 183)
     D.paint();
-    if (window.matchMedia) matchMedia("(prefers-color-scheme: light)").addEventListener("change", D.paint);
     const setup = known.setup_finished === "";               // a desk still being set up opens on its steps
     if (setup) D.el.nav.prepend(h("button", { type: "button", class: "btn", "data-sec": "setup", on: { click: () => D.go("setup") } }, "Setup"));
     if (D.chat) D.chat.start(D.el.chat);
@@ -164,10 +163,10 @@ const D = {
     D.keepTop();
     addEventListener("hashchange", () => { const c = location.hash.match(/^#cards\/(.+)/); if (c) D.openCard(decodeURIComponent(c[1])); });
   },
-  async saveStyle(look, theme) {
+  async saveStyle(look) {
     D.paint();
-    const a = await desk.press("setting", { name: "style", value: look }), b = await desk.press("setting", { name: "theme", value: theme || "auto" });
-    if (!(a && a.saved && b && b.saved)) D.note("The look is changed here, but the assistant did not save it: " + D.why(a && a.saved ? b : a), true);
+    const a = await desk.press("setting", { name: "style", value: look });
+    if (!(a && a.saved)) D.note("The look is changed here, but the assistant did not save it: " + D.why(a), true);
   },
   // the look's own extra colors that looks.css uses on every tab (--lk-shadow and --lk-edge are the look's --shadow and --edge)
   LOOK_VARS: ["--c1", "--c2", "--c3", "--c4", "--c1-ink", "--c3-ink", "--a-ink", "--crit", "--crit-soft", "--dk", "--shade", "--lit", "--hi", "--lo", "--glass-blur", "--glass-edge",
@@ -178,10 +177,10 @@ const D = {
     const root = D.el.root, from = document.getElementById("deskcards"); if (!from) return;
     const cs = getComputedStyle(from), get = (n) => cs.getPropertyValue(n).trim(), set = (n, v) => root.style.setProperty(n, v);
     const look = from.getAttribute("data-look"), t = from.getAttribute("data-theme");
-    const light = t === "light" || (t !== "dark" && window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches);
+    const light = t === "light";          // each look has its one theme, set with the look
     root.removeAttribute("style");
     root.className = "desk" + (light ? " light" : "") + (look === "glass" ? "" : " looked");
-    root.setAttribute("data-look", look); root.setAttribute("data-theme", light ? "light" : "dark");      // looks.css styles every tab by these
+    root.setAttribute("data-look", look); root.setAttribute("data-theme", light ? "light" : "dark");      // the look files style every tab by these
     for (const n of D.LOOK_VARS) { const v = get(n === "--lk-shadow" ? "--shadow" : n === "--lk-edge" ? "--edge" : n); if (v) set(n, v); }
     if (look !== "glass") {
       for (const [to, n] of [["--bg", "--bg"], ["--surface", "--surface"], ["--sunk", "--sunk"], ["--line", "--line"], ["--soft", "--line-soft"], ["--field-line", "--field-line"],

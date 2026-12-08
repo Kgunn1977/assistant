@@ -11,9 +11,8 @@ import re
 
 from assistant import dbx
 
-# the page's 17 looks, by the names page\cards.js uses
-LOOKS = ("glass", "workshop", "broadsheet", "dense", "expressive", "tiles", "paper", "retro", "soft", "frost", "grid", "haze",
-         "monolith", "panel", "starship", "terminal", "greenscreen")
+# the page's looks, by the names page\cards.js uses; each has its one theme, in its own file page\looks\<name>.css (decision 232)
+LOOKS = ("glass", "broadsheet", "retro", "starship", "greenscreen")
 # name: (kind, default, extra)
 CHOICES = {
     "first_name": ("text", "", 60),
@@ -38,7 +37,6 @@ CHOICES = {
     "phone_alerts": ("bool", False, None),
     "quiet_hours": ("hours", "", None),
     "style": ("choice", "glass", LOOKS),
-    "theme": ("choice", "dark", ("dark", "light", "auto")),          # auto: match the computer
     "text_size": ("choice", "normal", ("small", "normal", "large", "larger")),
     "load_email_pictures": ("bool", False, None),
     "mark_read_when_opened": ("bool", False, None),
@@ -79,12 +77,13 @@ class Settings:
     def get(self, name):
         """Reads one choice.  Takes: name.  Gives: its value (the default when never set); for a choice kept elsewhere,
         {"elsewhere": part}."""
-        kind, default, _ = self._choice(name)
+        kind, default, extra = self._choice(name)
         if kind == "elsewhere":
             return {"elsewhere": default}
         with self._db.read() as con:
             row = con.execute("SELECT value FROM settings WHERE name=?", (name,)).fetchone()
-        return json.loads(row["value"]) if row else default
+        value = json.loads(row["value"]) if row else default
+        return default if kind == "choice" and value not in extra else value       # a choice since taken away (a look pulled) reads as the default
 
     def set(self, name, value, by=None):
         """Checks and saves one choice from the page. Turning sending off also withdraws every send not yet taken.

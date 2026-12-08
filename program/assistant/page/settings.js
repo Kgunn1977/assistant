@@ -152,7 +152,7 @@
     const got = await Promise.all(names.map(get)); names.forEach((n, i) => { v[n] = got[i]; });
     if (G.box !== box) return;
     G.heads = {};
-    const sec = (t, ...k) => fold(t, k), forms = h("div", {}, "Reading the card formats."), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your add-ons."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status(), cn = status(), ns = status();
+    const sec = (t, ...k) => fold(t, k), forms = h("div", {}, "Reading the card formats."), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your add-ons."), tks = h("div", {}, "Reading your scheduled tasks."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status(), cn = status(), ns = status();
     const ver = h("div", {}, "Reading the version."), logBox = h("div", { class: "col", style: "gap:10px;display:none" });
     const mirror = (id, label) => { const from = document.getElementById(id), s = from.cloneNode(true); s.removeAttribute("id"); s.value = from.value; s.onchange = () => { from.value = s.value; from.dispatchEvent(new Event("change")); }; return row(label, "", s); };
     const job = (face, kind, said, good, done) => D.button(face, async (e) => { e.target.disabled = true; const r = await desk.press(kind, {}); e.target.disabled = false; said.textContent = good(r) ? done : "Not done: " + D.why(r); if (good(r) && (kind === "update" || kind === "restore")) comeBack(said); });
@@ -179,12 +179,13 @@
           tick("Card button on every message", "", "card_button", v.card_button), field("Look-back for new cards, in days", "", "look_back_days", v.look_back_days, "number"), tick("Report back", "I tell you what I did after you answer a card.", "report_back", v.report_back)),
         sec("Texts", row("Your phone", "", D.button("Link your phone", () => D.linkPhone())))),
       h("div", { class: "col", style: "gap:16px" },
-        sec("Appearance", mirror("look", "Style"), mirror("theme", "Theme")),
+        sec("Appearance", mirror("look", "Style")),
         sec("Calendars", cals),
         sec("Contacts", cons),
         sec("Rule book", book),
         sec("Automation", row("My writing style", "I read your sent mail and learn your greetings, sign-offs and phrases.", job("Learn it again", "style", st, (r) => !!(r && r.queued != null), "Started. It goes on by itself."), st)),
         sec("Add-ons", adds),
+        sec("Scheduled tasks", tks),
         sec("Checking and AI", tick("Check for new mail and texts", "Every 15 minutes.", "checking", v.checking),
           row("Check now", "Runs the 15-minute check at once: new mail and texts, cards that are due, and a new version of the assistant.", job("Check now", "check_now", cn, (r) => !!(r && r.started), "Started. New cards come in as they are made."), cn), field("Daily AI limit, in tokens", "Empty means no limit. When a limit is reached, background work waits until tomorrow. What you type and press still runs.", "daily_ai_limit", v.daily_ai_limit === 0 ? "" : v.daily_ai_limit, "number"),
           field("AI model", "", "ai_model", v.ai_model, "text"),
@@ -194,8 +195,47 @@
         sec("Password", password(), row("Sign out", "Signs out every phone and computer that has this page open.", D.button("Sign out everywhere", D.signOutAll))),
         sec("Setup", row("Setup steps", "Start with Windows, the address for your phone, and any other step you skipped. On the computer your assistant runs on.", D.button("Open the setup steps", () => D.go("setup"), "own"))),
         sec("Updates", row("Version", "", ver), row("Change log", "What each version changed, newest first.", D.button("Show the change log", (e) => changeLog(logBox, e.target)), logBox), row("This assistant", "", job("Update", "update", up, (r) => !!(r && r.updating), "Updating. The page comes back by itself."), job("Put the last update back", "restore", up, (r) => !!(r && r.restored), "Put back."), up))));
-    versionNow(ver); formats(forms); hideList(hide); calendars(cals); contactsGoTo(cons); D.ruleBook.show(book); D.additions.show(adds);
+    versionNow(ver); formats(forms); hideList(hide); calendars(cals); contactsGoTo(cons); D.ruleBook.show(book); D.additions.show(adds); tasks(tks);
     reveal();
+  }
+
+  // row 235: your scheduled tasks in one plain list: each one's name, what it does and when, each saved by itself when changed; On, Run now,
+  // Delete, and its past runs. A task is made by asking in the chat or on a card.
+  async function tasks(el) {
+    const r = await desk.data("tasks", {});
+    if (D.bad(r) || !Array.isArray(r.tasks)) { el.replaceChildren(h("p", { class: "small" }, "Your scheduled tasks could not be read. " + D.why(r))); return; }
+    if (!r.tasks.length) { el.replaceChildren(h("p", { class: "small" }, "None yet. Ask in the chat for something to be done every day, every week or at a set time, and it shows here.")); return; }
+    el.replaceChildren(...r.tasks.map((t) => {
+      const said = status(), runs = h("div", {}, "Reading its runs."), next = h("p", { class: "small" });
+      const nextIs = (x) => { next.textContent = x ? "Next run " + x.replace("T", " at ").slice(0, 22) + "." : "It is not set to run again."; };
+      const put = async (task, word) => {
+        said.textContent = "Saving.";
+        const x = await desk.press("task_change", { name: t.name, task });
+        const ok = !!(x && x.changed); said.textContent = ok ? word || "Saved." : "Not saved: " + D.why(x);
+        if (ok) nextIs(x.next);
+        return ok;
+      };
+      const text = (label, value, long, key) => {
+        const i = long ? h("textarea", { rows: 3, class: "short" }) : h("input", { type: "text" }); i.value = value || "";
+        i.onchange = () => put({ [key]: i.value.trim() });
+        return h("label", {}, h("span", { class: "small" }, label), i);
+      };
+      const on = h("input", { type: "checkbox" }); on.checked = !!t.on;
+      on.onchange = async () => { const want = on.checked; if (!(await put({ on: want }, want ? "On." : "Off."))) on.checked = !want; };
+      const run = D.button("Run now", async () => { run.disabled = true; const x = await desk.press("task_run", { name: t.name }); run.disabled = false; said.textContent = x && x.card != null ? "Started. Its card comes in when it is written." : "Not started: " + D.why(x); past(runs, t.name); }, "sm");
+      const del = D.button("Delete", async () => { del.disabled = true; const x = await desk.press("task_delete", { name: t.name }); if (x && x.deleted) tasks(el); else { del.disabled = false; said.textContent = "Not deleted: " + D.why(x); } }, "sm", "It runs no more. Cards it made stay.");
+      nextIs(t.on && t.next); past(runs, t.name);
+      return h("div", { class: "col hideline", "data-task": t.name }, text("Name", t.title, false, "title"), text("What it does", t.prompt, true, "prompt"), text("When", t.says, false, "when"), next,
+        h("div", { class: "row" }, h("label", { class: "tick" }, on, "On"), run, del, said), listRow("Past runs", "", runs));
+    }));
+  }
+  async function past(el, name) {
+    const r = await desk.data("task_runs", { name });
+    if (D.bad(r) || !Array.isArray(r.runs)) { el.replaceChildren(h("p", { class: "small" }, "Its runs could not be read. " + D.why(r))); return; }
+    if (!r.runs.length) { el.replaceChildren(h("p", { class: "small" }, "It has not run yet.")); return; }
+    el.replaceChildren(...r.runs.map((x) => h("div", { class: "row" }, h("span", { class: "grow small" }, String(x.at).replace("T", " at ") + (x.by === "you" ? ", run by you: " : ": ") +
+      (x.state === "failed" ? "it did not start. " + (x.why || "") : x.state === "skipped" ? "skipped: " + (x.why || "") + "." : x.card_state === "closed" ? "its card is closed." : "its card is open.")),
+      x.card != null && x.state !== "failed" ? D.button("Open its card", () => D.openCard(x.card), "sm") : null)));
   }
 
   // decision 183: the format library: each format's name, what it is for, when it was added and how often a card used it; a saved one has Remove

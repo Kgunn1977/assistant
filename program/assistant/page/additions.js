@@ -1,5 +1,5 @@
-// Add-ons: Settings' Add-ons section (the official ones and your own, each with its switch; your own keep Undo; Add an add-on starts the talk in the
-// chat), your style sheet, loaded last, and each add-on's own page, reached from the section buttons. A page piece sits in its own frame with another
+// Add-ons: Settings' Add-ons section (the official ones and your own, each with its switch; your own keep Undo; Add an add-on opens the add-on's own
+// card, where all talk about it happens), your style sheet, loaded last, and each add-on's own page, reached from the section buttons. A page piece sits in its own frame with another
 // origin. It can ask: parent.postMessage({ask: "words"}, "*"); the words go to the main session and the answer shows in the chat. One with a Claude
 // connection also gets that connection's answers back in the page (decision 163): postMessage({use: "what to look up or do", ask: "its own id"}) starts
 // a connector run, answered in the frame as {queued: {ask}} and then {answer: {ask, state, ok, words, at}}; postMessage({last: "id"}) gives the answer
@@ -154,12 +154,14 @@
     el.replaceChildren(
       h("h3", {}, "Ready-made add-ons"), ...(ready.length ? ready.map(one) : [h("p", { class: "small" }, "None yet. They come with updates.")]),
       h("h3", {}, "Your own add-ons"), ...(own.length ? own.map(one) : [h("p", { class: "small" }, "None yet.")]),
-      h("div", { class: "row" }, D.button("Add an add-on", addOne, "main", "Starts a talk with your assistant in the chat at the top about what it should do.")));
+      h("div", { class: "row" }, D.button("Add an add-on", addOne, "main", "Opens a card for the new add-on, where you and your assistant work out what it should do.")));
   }
-  // the add procedure (first version): a talk in the page chat, as the main brief's "Adding an add-on" says
-  async function addOne() {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    if (D.chat && D.chat.say) await D.chat.say("I want to add an add-on.");
+  // the add procedure (row 236): a new add-on card, and all talk about the add-on on it; never in the page chat
+  async function addOne(e) {
+    const b = e && e.currentTarget; if (b) b.disabled = true;
+    const r = await desk.press("addon_new", {});
+    if (b) b.disabled = false;
+    if (r && r.card != null) D.openCard(r.card); else D.note("The add-on's card could not be opened: " + D.why(r), true);
   }
   D.additions = {
     start() {

@@ -34,8 +34,14 @@ HELP = {
            "build_list (plan: the whole new plan, every part; it answers with the add-on's true state).",
     "ask": "Leave a request for the main session. It never waits; the answer comes as your card's next turn.",
     "main": "Main session only: ask a card a question (ask_card: card_asked, question), or a reserved tool with the owner's Allow (reserved: "
-            "tool, input, why). Only in a turn the owner's own chat message started: propose_change (plan), open_card for a message "
+            "tool, input, why). Only in a turn the owner's own chat message started: open_card for a message "
             "(mailbox, message_id, date; or channel \"text\", message_id, thread), and close_card (card_asked) when the owner asks to close it.",
+    "tasks": "The assistant's own scheduled tasks, as Claude's are: anything the owner wants done again and again, or once at a later time. "
+             "make (name: small letters, digits and dashes; title; prompt: what to do, whole, in the owner's words, since each run starts with "
+             "nothing else; description: one line; when: a time of day \"09:00\", days and a time \"mon,wed 07:30\" or \"weekdays 07:30\", an "
+             "interval \"every 60 minutes\" (15 or more), or one time \"once 2026-12-10 15:00\"), list, change (name and only what changes: "
+             "title, prompt, description, when, on), delete (name), run_now (name), runs (name, n: its past runs, newest first). Making one "
+             "needs no Allow; say what you made. Each run is a card's turn with every tool, and its result shows as a card.",
     "app": "The Claude app connector: leave the one-time mark (mark), or send (send).",
     "apptools": "Every connector and server the owner's Claude app has (Ramp, Drive, Slack and the like): list (each one and its tools, "
                 "marked reads, changes or acts). Your own run already has them all as tools of its own; use (connector, task: what to look up or "
@@ -59,7 +65,9 @@ FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops i
     "act": {"write": "content", "close": "reason evidence", "sub_close": "sub_card reason evidence", "wait": "sub_card until whose", "draft": _DRAFT,
             "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text", "build_list": "plan",
             "attach": "path name to_card"},
-    "main": {"ask_card": "card_asked question", "reserved": "tool input why", "propose_change": "plan", "open_card": _MSG + " channel thread", "close_card": "card_asked"},
+    "main": {"ask_card": "card_asked question", "reserved": "tool input why", "open_card": _MSG + " channel thread", "close_card": "card_asked"},
+    "tasks": {"make": "name title prompt description when", "list": "", "change": "name title prompt description when on", "delete": "name",
+              "run_now": "name", "runs": "name n"},
     "app": {"mark": "session mode email fingerprint", "send": "email"},
     "apptools": {"list": "", "use": "connector task ask tool input", "check": "tool input job event result", "answer": "ask"},
 }.items()}
@@ -99,7 +107,10 @@ KIND = {  # a field's form; one not here is plain text
                             "event), to, subject, words: the exact words}}, type one of mark_read, mark_unread, flag, unflag, move, trash, send, event_add, "
                             "contact_add, unsubscribe, hide, spam, remind, wait, draft, close, separate_card (each message it fits gets a card of its own, never joined to another); leave does out when none fits; own_card: the words"},
     "categories": {**_OBJ, "description": "{channel, senders, domains, subjects}"}, "rule": {"description": "the rule's number"}, "message": _OBJ,
-    "input": {"description": "what that tool takes"}, "query": {"description": "senders, domains, words, channel"}, "email": _OBJ,
+    "input": {"description": "what that tool takes"},
+    "when": {"description": "a time of day \"09:00\", days and a time \"mon,wed 07:30\", an interval \"every 60 minutes\", or one time "
+                            "\"once 2026-12-10 15:00\""},
+    "on": {"type": "boolean"}, "n": {"type": "integer"}, "query": {"description": "senders, domains, words, channel"}, "email": _OBJ,
     "file": {"description": "the file's id or name, as texts gave it"}, "plan": {**_OBJ, "required": ["title", "says", "parts"], "properties": {
         "title": _STR, "says": {**_STR, "description": "what the add-on does as a whole, in plain words"},
         "parts": {"type": "array", "description": "the build list: every part of the add-on, each built on the one Approve (decision 181)", "items": {**_OBJ, "required": ["says", "kind", "name"], "properties": {

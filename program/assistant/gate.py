@@ -80,11 +80,12 @@ NO_YES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "ev
           "event_remove", "contact_add", "contact_change"}
 MAIL_CHANGE = {"mail." + t for t in NO_YES} | {"mail.contact_remove", "mail.draft"}
 ACT = {"act.write", "act.close", "act.sub_close", "act.wait", "act.draft", "act.propose", "act.vote", "act.rule_used"}
-CARD_TOOLS = LOOK | MAIL_READ | MAIL_CHANGE | ACT | {"ask"}
+TASKS = {"tasks.make", "tasks.list", "tasks.change", "tasks.delete", "tasks.run_now", "tasks.runs"}      # scheduled tasks: page chat and card helpers (row 235)
+CARD_TOOLS = LOOK | MAIL_READ | MAIL_CHANGE | ACT | TASKS | {"ask"}
 # main writes or parks a card only by asking that card; it closes one only at your own chat message (main.close_card, decision 155)
 MAIN_TOOLS = (CARD_TOOLS - {"ask", "act.write", "act.close", "act.sub_close", "act.wait"}) | {
     "look.hide_list",                    # the hide list: the main session only (note 28)
-    "mail.archive", "mail.trash", "mail.delete_forever", "main.reserved", "main.ask_card", "main.propose_change",
+    "mail.archive", "mail.trash", "mail.delete_forever", "main.reserved", "main.ask_card",
     "main.open_card", "main.close_card"}
 APP_TOOLS = {"apptools.list", "apptools.use"}      # his Claude app's tools (note 49)
 CHECK = {"apptools.check"}                          # every Claude run's hook asks the one gate check through its pass (0.1.35 design 4.1)
@@ -98,7 +99,7 @@ ROLE_TOOLS = {
     "apprun": READS | CHECK,             # a task run: every tool under the gate; its own answer goes back to whoever asked
     "builder": CHECK,                    # every tool under the gate; no door ops of its own
     # further narrowed to what its pass names (the builder writes it); every connection, files onto its own cards (design 4.6)
-    "addition": (CARD_TOOLS - {"look.text_link"}) | {"act.bring_in", "act.own_card", "act.attach"} | APP_TOOLS | {"apptools.answer"},
+    "addition": (CARD_TOOLS - {"look.text_link"} - TASKS) | {"act.bring_in", "act.own_card", "act.attach"} | APP_TOOLS | {"apptools.answer"},
     "page": {"ask", "act.attach"} | APP_TOOLS | {"apptools.answer"},     # a page piece asks, uses connections, reads its own answers, files onto its cards
     "app": {"app.mark", "app.send"},     # the Claude app connector
     # a card's own interface (decision 183): it reads, and nothing else; its input goes back to the card's helper through the page (decision 187)

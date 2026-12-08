@@ -120,6 +120,12 @@ def _today():
     return f"{d:%A, %B} {d.day}, {d.year}"
 
 
+def _now_words():
+    """The local date and time, for every run's input, so "in 2 hours" or "at 3 today" become an exact time (row 235, changed 12/7)."""
+    d = dt.datetime.now()
+    return f"{d:%A, %B} {d.day}, {d.year}, {d.hour % 12 or 12}:{d:%M %p}"
+
+
 def _when(v):
     try:
         return dt.datetime.fromisoformat(str(v).replace("Z", "+00:00")).replace(tzinfo=None) if v else None
@@ -351,7 +357,8 @@ class Runner:
                                                 kind="notes" if call == "main.new_day" else None,
                                                 turn={"yours": bool(own or yours), "message_id": message_id if own else None,
                                                       "card": None if own or card is None else str(card),       # the card whose request this is
-                                                      "words": _words(message) if own else None}))
+                                                      # the user's own words, never the input around them (what is open, decision 250)
+                                                      "words": _words(((asker or {}).get("args") or {}).get("words", message)) if own else None}))
         fill = {n: self.desk.settings.get(s) for n, s in (("first name", "first_name"), ("about me", "about_me"), ("areas", "areas"))}
         fill["style note"] = self._style_note()
         notes = line(self.desk, "main.notes", lambda: self.desk.main.notes(), default={})
@@ -1352,7 +1359,7 @@ class Runner:
         return text + ("\n\n" + "\n".join(map(str, lines)) if lines else "")
 
     def _message(self, job, fill, before):
-        name, top = fill.get("first name") or "the owner", []
+        name, top = fill.get("first name") or "the owner", [f"It is now {_now_words()}."]       # also so no words of a message stand first, where "/", "!" or "#" could be a command
         if job["tries"] or job.get("begun"):
             top.append("This turn was begun before and did not finish. Look at what is already done, and do not do it twice.")
         if job["role"] == "card":
@@ -1364,8 +1371,6 @@ class Runner:
             top.append(f"{name}'s own message in this chat." if own else f"This turn was not started by {name}'s own chat message.")
             if job["card"]:
                 top.append(f"The open card is {job['card']}." if own else f"It is about card {job['card']}.")
-        if not top:
-            top.append("What this run is given:")                # so no words of a message ever stand first, where "/", "!" or "#" could be a command
         return self._plain("\n\n".join(x for x in (before, "\n".join(top), _words(job["message"]) if job["message"] is not None else "") if x))
 
     @staticmethod

@@ -6,7 +6,7 @@ run's environment, and the run's one tool server (assistant\\door_mcp.py) sends 
 the page server (POST /door, refused unless it came in on this computer). The Claude app connector's pass is made once
 (kept locked by Secrets at first run); only its hash is kept here, so it survives a restart.
 
-A request: {"tool": "look" | "mail" | "act" | "ask" | "main" | "app" | "added", "args": {"op": ..., ...}}.
+A request: {"tool": "look" | "mail" | "act" | "ask" | "main" | "tasks" | "app" | "added", "args": {"op": ..., ...}}.
 {"tool": "list"} answers which tools and ops this pass may use.
 """
 import base64
@@ -32,7 +32,8 @@ OPS = {
              "mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
              "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "draft"],
     "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card", "build_list", "attach"],
-    "main": ["ask_card", "reserved", "propose_change", "open_card", "close_card"],
+    "main": ["ask_card", "reserved", "open_card", "close_card"],
+    "tasks": ["make", "list", "change", "delete", "run_now", "runs"],     # the assistant's own scheduled tasks, shaped like Claude's (row 235)
     "app": ["mark", "send"],
     "apptools": ["list", "use", "check", "answer"],
 }
@@ -50,7 +51,9 @@ PLAIN = {"look.cards": "read your cards", "look.past_card": "read your past card
          "act.wait": "park its cards", "act.draft": "write drafts for you to send", "act.propose": "propose rules", "act.vote": "vote on rules",
          "act.rule_used": "note the rules it used", "act.bring_in": "bring its messages into your mail and texts", "act.own_card": "make its own cards",
          "act.build_list": "change an add-on's build list", "act.attach": "put files on its cards", "main.ask_card": "ask a card",
-         "main.reserved": "ask for your Allow", "main.propose_change": "propose a change", "main.open_card": "open a card", "main.close_card": "close a card",
+         "main.reserved": "ask for your Allow", "main.open_card": "open a card", "main.close_card": "close a card",
+         "tasks.make": "make scheduled tasks", "tasks.list": "list your scheduled tasks", "tasks.change": "change scheduled tasks",
+         "tasks.delete": "delete scheduled tasks", "tasks.run_now": "run a scheduled task now", "tasks.runs": "read a scheduled task's runs",
          "app.mark": "mark the Claude app's sends", "app.send": "send from the Claude app", "apptools.list": "list your connections",
          "apptools.use": "use your connections", "apptools.check": "check each step with the assistant's gate", "apptools.answer": "read its own answers",
          "ask": "ask the main chat"}
@@ -304,14 +307,25 @@ class Tools:
         if tool == "ask":
             args.pop("only_connection", None)                       # a page piece's ask is a normal main turn (0.1.35 design 4.6)
             return self.ask(card=None if p["role"] == "page" else p["card"], request=args)      # a page piece's pass names its add-on, never a card
+        if tool == "tasks":                                  # making one needs no Allow: it can be deleted (row 235)
+            if not self._has("tasks"):
+                return {"ok": False, "not_built": "tasks"}
+            op, name = args["op"], args.get("name")
+            if op == "make":
+                return self.desk.tasks.make(task={k: args.get(k) for k in ("name", "title", "prompt", "description", "when")}, by=who)
+            if op == "list":
+                return self.desk.tasks.list()
+            if op == "change":
+                return self.desk.tasks.change(name=name, task={k: args.get(k) for k in ("title", "prompt", "description", "when", "on")})
+            if op == "delete":
+                return self.desk.tasks.delete(name=name)
+            if op == "run_now":
+                return self.desk.tasks.run_now(name=name)
+            return self.desk.tasks.runs(name=name, n=args.get("n"))
         if tool == "main":
-            if args["op"] in ("propose_change", "open_card", "close_card"):      # only in a turn your own chat message started
+            if args["op"] in ("open_card", "close_card"):      # only in a turn your own chat message started
                 if not str(p["turn"].get("message_id") or "").startswith("chat:"):
                     return _refused(f"{args['op'].replace('_', ' ')} only in a turn the owner's own chat message started")
-                if args["op"] == "propose_change":
-                    if not self._has("changes"):
-                        return {"ok": False, "not_built": "changes", "why": "proposing a change is not built yet"}
-                    return self.desk.changes.propose(words=p["turn"].get("words"), plan=args.get("plan"))
                 if not self._has("cards"):
                     return {"ok": False, "not_built": "cards", "why": "cards are not built yet"}
                 if args["op"] == "close_card":                      # your own chat message closes it, seen or not; a waiting draft keeps it (decision 155)
@@ -597,6 +611,8 @@ class Tools:
         for d in got.get("drafts") or []:
             if str(d.get("card")) == str(card) and (sub is None or d.get("sub_card") is None or str(d["sub_card"]) == str(sub)):
                 return "a draft on it still waits for the owner's Send; it stays open"
+        if sub is None and turn and self._has("cards") and (self.desk.cards.record(card=card, role="door") or {}).get("task"):
+            return ""                                           # a scheduled task's run with nothing to show closes unseen (row 235)
         if turn and ((not turn.get("shown") and not turn.get("yours")) or
                      (sub is not None and str(sub) in map(str, turn.get("not_shown") or []))):
             return "the owner has not been shown it; with nothing to do it is For you to know, with Got it"

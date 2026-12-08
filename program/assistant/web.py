@@ -51,15 +51,17 @@ DATA_ARGS = {
     "search": {"words", "who", "sender", "recipient", "subject", "date_from", "date_to", "mailbox", "message_id", "thread",
                "channel", "page"},
     "rules": {"book"}, "calendars": set(), "events": {"date_from", "date_to", "calendars"},
-    "contacts": {"name"}, "contact_books": set(), "setting": {"name"}, "formats": set(), "interface_pass": {"card"}, "card_file": {"card", "name"}}
+    "contacts": {"name"}, "contact_books": set(), "setting": {"name"}, "formats": set(), "interface_pass": {"card"}, "card_file": {"card", "name"},
+    "tasks": set(), "task_runs": {"name"}}
 PRESS_ARGS = {
-    "restore": set(), "notifications": {"address"}, "chat": {"words", "card"}, "reserved_allow": {"request"},
+    "restore": set(), "notifications": {"address"}, "chat": {"words", "card", "view"}, "reserved_allow": {"request"},
     "standard": {"card", "button", "sub_card", "choice"}, "card_button": {"card", "button", "sub_card"}, "retry": {"card"},
     "say": {"card", "words", "sub_card"}, "open_card": _MSG | {"channel", "thread"}, "reopen": {"card", "words"},
     "sub_open": {"card", "sub_card"}, "send": {"draft"}, "send_text": {"conversation", "to", "body"}, "act": {"action", "yes"}, "checked_not_sent": {"draft"},
     "junk_all": set(), "draft": {"draft"}, "style": set(), "undo": {"entry"}, "rule_confirm": {"rule", "answer", "text", "categories", "card"},
     "rule_level": {"rule", "level", "permission"}, "rule_wrong": {"rule", "action"}, "rule_edit": {"rule", "change"},
-    "change_approve": {"change"}, "change_undo": {"change"}, "addon_switch": {"name", "on"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
+    "change_approve": {"change"}, "change_undo": {"change"}, "addon_switch": {"name", "on"}, "addon_new": set(),
+    "task_change": {"name", "task"}, "task_delete": {"name"}, "task_run": {"name"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
     "setting": {"name", "value"}, "keep_key": {"name", "key"}, "format_remove": {"name"}, "interface_use": {"card", "version", "hand", "input"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "new_session": set(), "clear_notes": set(), "retest": set(),
     "pair_phone": {"request"}, "setup": {"step", "given"}, "password": {"old", "new"}}
 # what a thing inside an argument may hold, where the page gives a whole thing
@@ -68,7 +70,8 @@ INSIDE = {
                          "event", "calendar", "action"},
     ("send", "draft"): {"id", "fingerprint"},
     ("act", "action"): {"type", "items", "folder", "event", "event_id", "base", "before", "calendar", "occurrence", "ics", "contact"},
-    ("standard", "choice"): {"by", "words", "until", "whose", "event", "calendar"}}
+    ("standard", "choice"): {"by", "words", "until", "whose", "event", "calendar"},
+    ("task_change", "task"): {"title", "prompt", "description", "when", "on"}}
 AT_HOME = {"pair_phone": "Link your phone", "setup": "Setup"}        # only on the computer the desk runs on
 PASSWORD_LEAST = 8
 KEEP_NAMES = re.compile(r"^addition:[a-z0-9_.-]{1,60}$")
@@ -159,6 +162,8 @@ class Web:
             "setting": ("settings", lambda a: d.settings.get(name=a.get("name"))),
             "versions": ("setup", lambda a: d.setup.versions()),                # Settings, Updates: the version and the change log
             "formats": ("cards", lambda a: d.cards.formats()),                   # Settings, Cards: the format library (decision 183)
+            "tasks": ("tasks", lambda a: d.tasks.list()),                        # Settings, Scheduled tasks (row 235)
+            "task_runs": ("tasks", lambda a: d.tasks.runs(name=a.get("name"))),
             "interface_pass": ("tools", self._interface_pass),                   # a card's own interface reads through the door with it
             "card_file": ("cards", self._card_file),                             # a file on a card itself (0.1.35 design 4.5)
         }
@@ -170,7 +175,7 @@ class Web:
             "restore": ("setup", lambda a, p: d.setup.restore(by="press")),
             "notifications": ("notify", lambda a, p: d.notify.subscribe(**a)),
             "chat": ("main", lambda a, p: d.main.chat(words=a.get("words"), message_id=p["message_id"],
-                                                      card=a.get("card"))),
+                                                      card=a.get("card"), view=a.get("view"))),     # decision 250: what is open
             "reserved_allow": ("main", lambda a, p: d.main.reserved(allow=True, press=p, **a)),
             "standard": ("cards", lambda a, p: d.cards.standard(press=p, **a)),
             "card_button": ("cards", lambda a, p: d.cards.press(press=p, **a)),
@@ -197,6 +202,10 @@ class Web:
             "change_approve": ("changes", lambda a, p: d.changes.apply(**a)),
             "change_undo": ("changes", lambda a, p: d.changes.undo(**a)),
             "addon_switch": ("changes", lambda a, p: d.changes.load(switch={"name": a.get("name"), "on": a.get("on")})),
+            "addon_new": ("changes", lambda a, p: d.changes.begin()),            # Settings' Add an add-on: its own card (row 236)
+            "task_change": ("tasks", lambda a, p: d.tasks.change(name=a.get("name"), task=a.get("task"))),
+            "task_delete": ("tasks", lambda a, p: d.tasks.delete(name=a.get("name"))),
+            "task_run": ("tasks", lambda a, p: d.tasks.run_now(name=a.get("name"))),
             # your own press; the junk card's ticks and Take back never count as one
             "hide": ("sort", self._hide),
             "setting": ("settings", lambda a, p: d.settings.set(name=a.get("name"), value=a.get("value"), by="page")),
