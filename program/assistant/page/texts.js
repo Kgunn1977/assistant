@@ -92,9 +92,9 @@
     if (!words.trim()) { D.note("Write the text first."); return; }
     if (btn.disabled) return;
     const to = c.names.size ? [...c.names][0] : "";
-    btn.disabled = true;
+    btn.disabled = true; btn.hidden = true;                             // row 263: gone while it sends
     const r = await desk.press("send_text", { conversation: c.id, to: to ? [to] : [], body: words });
-    btn.disabled = false;
+    btn.disabled = false; btn.hidden = false;
     if (!r || D.bad(r) || !r.sent) {                                    // the words stay in the box, with the reason
       if (r && r.offer) { D.note("", true); D.noDraft(D.el.note, r); } else D.note("The text was not sent: " + ((r && r.why) || D.why(r)), true);
       return;

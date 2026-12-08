@@ -17,7 +17,7 @@
   function clearNotes() {
     const said = status(), box = h("span", { class: "row" });
     const ask = () => box.replaceChildren(h("span", {}, "Clear the notes your assistant carries between chat sessions? This cannot be undone. "),
-      D.button("Clear them", async (e) => { e.target.disabled = true; const r = await desk.press("clear_notes", {}); box.replaceChildren(first, said); said.textContent = r && r.notes === "" ? "The notes are cleared." : "Not cleared: " + D.why(r); }, "sm"),
+      D.onceButton("Clear them", async () => { const r = await desk.press("clear_notes", {}); box.replaceChildren(first, said); said.textContent = r && r.notes === "" ? "The notes are cleared." : "Not cleared: " + D.why(r); return r; }, { cls: "sm", quiet: true }),
       D.button("Keep them", () => box.replaceChildren(first, said), "sm"));
     const first = D.button("Clear notes", ask);
     box.append(first, said);
@@ -155,7 +155,8 @@
     const sec = (t, ...k) => fold(t, k), forms = h("div", {}, "Reading the card formats."), hide = h("div", {}, "Reading the hide list."), cals = h("div", {}, "Reading your calendars."), adds = h("div", {}, "Reading your add-ons."), tks = h("div", {}, "Reading your scheduled tasks."), cons = h("div", {}, "Reading your address books."), book = h("div", {}, "Reading the rules."), al = status(), st = status(), up = status(), cn = status(), ns = status();
     const ver = h("div", {}, "Reading the version."), logBox = h("div", { class: "col", style: "gap:10px;display:none" });
     const mirror = (id, label) => { const from = document.getElementById(id), s = from.cloneNode(true); s.removeAttribute("id"); s.value = from.value; s.onchange = () => { from.value = s.value; from.dispatchEvent(new Event("change")); }; return row(label, "", s); };
-    const job = (face, kind, said, good, done) => D.button(face, async (e) => { e.target.disabled = true; const r = await desk.press(kind, {}); e.target.disabled = false; said.textContent = good(r) ? done : "Not done: " + D.why(r); if (good(r) && (kind === "update" || kind === "restore")) comeBack(said); });
+    // row 263: gone at its press; back once the assistant has answered, with what came of it beside it
+    const job = (face, kind, said, good, done) => D.onceButton(face, async () => { said.textContent = ""; const r = await desk.press(kind, {}); if (r && r.repeat) return r; said.textContent = good(r) ? done : "Not done: " + D.why(r); if (good(r) && (kind === "update" || kind === "restore")) comeBack(said); return good(r) ? r : { ok: false, why: D.why(r) }; }, { quiet: true });
     // after an update or a put-back the assistant restarts: wait for it to go away and answer again, then load the page afresh
     const comeBack = (said) => {
       const until = Date.now() + 180000; let gone = false;
@@ -222,8 +223,8 @@
       };
       const on = h("input", { type: "checkbox" }); on.checked = !!t.on;
       on.onchange = async () => { const want = on.checked; if (!(await put({ on: want }, want ? "On." : "Off."))) on.checked = !want; };
-      const run = D.button("Run now", async () => { run.disabled = true; const x = await desk.press("task_run", { name: t.name }); run.disabled = false; said.textContent = x && x.card != null ? "Started. Its card comes in when it is written." : "Not started: " + D.why(x); past(runs, t.name); }, "sm");
-      const del = D.button("Delete", async () => { del.disabled = true; const x = await desk.press("task_delete", { name: t.name }); if (x && x.deleted) tasks(el); else { del.disabled = false; said.textContent = "Not deleted: " + D.why(x); } }, "sm", "It runs no more. Cards it made stay.");
+      const run = D.onceButton("Run now", async () => { const x = await desk.press("task_run", { name: t.name }); if (x && x.repeat) return x; said.textContent = x && x.card != null ? "Started. Its card comes in when it is written." : "Not started: " + D.why(x); past(runs, t.name); return x && x.card != null ? x : { ok: false, why: D.why(x) }; }, { cls: "sm", quiet: true });
+      const del = D.onceButton("Delete", async () => { const x = await desk.press("task_delete", { name: t.name }); if (x && x.deleted) tasks(el); else if (!(x && x.repeat)) said.textContent = "Not deleted: " + D.why(x); return x && (x.deleted || x.repeat) ? x : { ok: false, why: D.why(x) }; }, { cls: "sm", quiet: true, stay: true, title: "It runs no more. Cards it made stay." });
       nextIs(t.on && t.next); past(runs, t.name);
       return h("div", { class: "col hideline", "data-task": t.name }, text("Name", t.title, false, "title"), text("What it does", t.prompt, true, "prompt"), text("When", t.says, false, "when"), next,
         h("div", { class: "row" }, h("label", { class: "tick" }, on, "On"), run, del, said), listRow("Past runs", "", runs));
@@ -243,10 +244,11 @@
     const r = await desk.data("formats", {});
     if (D.bad(r) || !Array.isArray(r.formats)) { el.replaceChildren(h("p", { class: "small" }, "The card formats could not be read. " + D.why(r))); return; }
     el.replaceChildren(...r.formats.map((f) => {
-      const said = status(), b = f.builtin ? null : D.button("Remove", async () => {
-        b.disabled = true; const x = await desk.press("format_remove", { name: f.name });
-        if (x && x.removed) formats(el); else { b.disabled = false; said.textContent = "Not removed: " + D.why(x); }
-      }, "sm", "Takes it out of the list. A card that shows it now keeps it.");
+      const said = status(), b = f.builtin ? null : D.onceButton("Remove", async () => {
+        const x = await desk.press("format_remove", { name: f.name });
+        if (x && x.removed) formats(el); else if (!(x && x.repeat)) said.textContent = "Not removed: " + D.why(x);
+        return x && (x.removed || x.repeat) ? x : { ok: false, why: D.why(x) };
+      }, { cls: "sm", quiet: true, stay: true, title: "Takes it out of the list. A card that shows it now keeps it." });
       return h("div", { class: "row hideline", "data-format": f.name }, h("span", { class: "grow" }, h("b", {}, f.name), h("p", { class: "small" }, f.says),
         h("p", { class: "small" }, (f.builtin ? "Built in" : "Added " + f.added) + ". Used " + (f.used === 1 ? "once" : f.used + " times") + ".")), b, said);
     }));

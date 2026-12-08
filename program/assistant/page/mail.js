@@ -368,9 +368,10 @@
     const buttons = [];
     if (d.send_on) {
       buttons.push(h("button", { type: "button", class: "btn main", title: "Sends exactly what you see here, once.", on: { click: async (e) => {
-        e.target.disabled = true;
+        const b = e.target; b.disabled = true; b.hidden = true;                 // row 263: gone at its press
         const r = await desk.press("send", { draft: { id: d.id, fingerprint: d.fingerprint } });
         if (!r) return;
+        if (r.sent !== true && r.sent !== null) { b.disabled = false; b.hidden = false; }
         status.textContent = r.sent === true ? "Sent." : r.sent === null ? "Handed over, but the ending is not known. Send is off until it is found." : (r.why || "Not sent.");
         await refresh();
       } } }, "Send"));
@@ -456,11 +457,11 @@
       picker.value = ""; paint();
     } } });
     const go = h("button", { type: "button", class: "btn main", title: "Shows exactly what would go, with a Send button.", on: { click: async () => {
-      go.disabled = true; status.textContent = "Making the draft...";
+      go.disabled = true; go.hidden = true; status.textContent = "Making the draft...";
       const draft = { kind, mailbox: from.value || undefined, to: addrs(to.value), cc: addrs(cc.value), bcc: addrs(bcc.value), subject: subject.value, body: text.value, files: files.map(({ name, type, base64 }) => ({ name, type, base64 })) };
       if (e) draft.id = e.id; else if (init.answers) draft.answers = init.answers;
       const r = await desk.press("draft", { draft });
-      go.disabled = false;
+      go.disabled = false; go.hidden = false;
       if (!r || D.bad(r) || r.drafted === false || r.drafted === undefined) { D.noDraft(status, r); return; }
       await loadDrafts();
       const d = M.drafts.find((x) => String(x.id) === String(r.drafted));

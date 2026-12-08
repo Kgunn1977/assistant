@@ -122,7 +122,8 @@ NOTE_TAGS = {"question": ("q", "Question"), "junk": ("q", "Question"), "problem"
              "allow": ("need", "Needs your OK"), "app_send": ("need", "Needs your OK")}
 CARD_FORMAT = 1                      # raise by one when a change in this program changes how a card is written or shown
 ADDON_CARD = ("This card is one add-on. What an add-on is (row 262): 1. one extra section of the assistant, alongside Cards, Mail, Texts, Calendar and "
-              "Contacts, exactly one, never none and never more; 2. made only on this card, which the Add an add-on button in Settings opened: regular "
+              "Contacts, exactly one, never none and never more; 2. made only on this card, which the Add an add-on button in Settings opened, and "
+              "changed only on the card the Change button next to it in Settings opens: regular "
               "work and repeated tasks (like a daily report) are not add-ons, the user asks the assistant for those; 3. its section is where the user "
               "uses it (for a chat app, a regular message view); 4. whatever it needs to work (bringing messages in, sending replies, background work) "
               "lives inside it and never shows as its own thing, and cards it makes go into the normal Cards section, like mail and texts; 5. it follows "
@@ -186,6 +187,11 @@ PART = {"got": ("Got it", "Closes this part."), "remind": ("Remind me", "This pa
         "off_cal": ("Take it off my calendar", "Takes that event off your calendar."), "accept": ("Accept", _WRITES), "maybe": ("Maybe", _WRITES),
         "decline": ("Decline", _WRITES + " Once sent, the Calendar part closes too."), "outlook": ("Open in Outlook", "Opens the invite's own web page.")}
 ABOVE = ("rule", "hide", "spam", "unsub", "got")                  # the only buttons above sub-cards
+# row 264: whether a press closes the card, the program's own tag on every button (closes_card), never shown. The standard buttons that close it;
+# Remind me and Wait for reply park it, so they are not closing. On a sub-card only Got it closes (that part).
+CLOSES = ("got", "hide", "spam", "unsub")
+NO_TAG = ("each of your own buttons says closes_card: true when pressing it finishes the card (it closes at once and its work runs unseen), "
+          "false when the card stays open")
 NO_PART = "There is no such part on this card."
 ANSWERED = {"accept": "Accepted", "maybe": "Answered maybe", "decline": "Declined"}
 FIXES, PAGE, WORDS = 2, 100, 20_000
@@ -193,6 +199,8 @@ SYSTEM_KEYS = ("claude-signin", "claude-waiting")     # problem cards about the 
 CHAT = "you asked in the chat"                                             # the main session closed it at your own chat message
 PROGRAM = ("sent", "hidden", "answered", "allowed", "press", CHAT)              # reasons the desk's own parts close a card with; the tool door judges a helper's close
 REPORTS = ("button", "words", "main_question")
+CLOSING = ("The card closed at this press, as its button says. Do what the button says with nothing shown: write no card, ask nothing on it, and end "
+           "with no report. If it cannot be done, say why in one plain line.")
 REBUILD = ("The assistant was updated. Write this card again from what it was built out of: its messages and the background you already found, in its "
            "record. Search for nothing new and fetch nothing. Redo only its wording and buttons. Keep everything already done on it: presses, answers, drafts "
            "waiting for Send, its history, its status and its sub-cards' states. Close nothing, park nothing, draft nothing.")
@@ -425,20 +433,34 @@ class Cards:
     @staticmethod
     def _std(*names, channel=None):
         return [{"button": n, "kind": "standard", "name": n, "face": std_words(n, channel)[0], "hover": std_words(n, channel)[1], "follows": [], "against": [],
-                 "hear_back": False, "yes": None} for n in names]
+                 "hear_back": False, "yes": None, "closes_card": n in CLOSES} for n in names]
+
+    @staticmethod
+    def _tagged(b, part=False):
+        """Row 264: the button with its closes_card, as written, else from the program's own table (a button stored before 0.1.39 has none): a standard
+        one by name, a program button by its call (an answer closes its question card; Approve leaves an add-on's card open), any other not closing."""
+        if isinstance(b.get("closes_card"), bool):
+            return b
+        if b.get("kind") == "standard":
+            closes = b.get("name") == "got" if part else b.get("name") in CLOSES
+        elif isinstance(b.get("does"), dict):
+            closes = not part and b["does"].get("call") != "changes.apply"
+        else:
+            closes = False
+        return {**b, "closes_card": closes}
 
     @staticmethod
     def _worded(buttons, channel):
         """Standard buttons in the card's channel's words, however they were stored (a card written before kept the email words); a standard
-        button given its own face (a close_face Got it) keeps its own words."""
-        return [{**b, "hover": std_words(b["name"], channel)[1]} if b.get("kind") == "standard" and b.get("name") in STD and b.get("face") == STD[b["name"]][0]
-                else b for b in buttons]
+        button given its own face (a close_face Got it) keeps its own words. Each with its closes_card (row 264)."""
+        return [Cards._tagged({**b, "hover": std_words(b["name"], channel)[1]} if b.get("kind") == "standard" and b.get("name") in STD and b.get("face") == STD[b["name"]][0]
+                else b) for b in buttons]
 
     # ----------------------------------------------------------------------------------------------- sub-cards, kept on the card
     @staticmethod
     def _part_std(*names):
-        return [{"button": n, "kind": "standard", "name": n, "face": PART[n][0], "hover": PART[n][1], "follows": [], "against": [], "hear_back": False, "yes": None}
-                for n in names]
+        return [{"button": n, "kind": "standard", "name": n, "face": PART[n][0], "hover": PART[n][1], "follows": [], "against": [], "hear_back": False, "yes": None,
+                 "closes_card": n == "got"} for n in names]
 
     @staticmethod
     def _part(c, sub):
@@ -503,7 +525,7 @@ class Cards:
                 v = self._version(con, r["card"], d["version"]) if r["kind"] == "check" else None
             if r["kind"] == "after_close":
                 return self._after_close(n, r["card"], d)
-            if c is None or c["status"] == "closed":
+            if c is None or (c["status"] == "closed" and r["kind"] != "closing"):      # a closing press's work runs on its closed card (row 265)
                 with self._db.write() as con:
                     con.execute("DELETE FROM cards_turns WHERE id=?", (n,))
                 return None
@@ -534,9 +556,10 @@ class Cards:
             again = "The assistant stopped while this was being asked, so it may have been asked before. Look first at what is already done."
             message = {"note": again, "of": message}
         if str(c.get("note_key") or "").startswith("change-"):         # an add-on's card carries its own instruction, never the card brief (decision 181)
-            message = {"note": ADDON_CARD, "of": message}              # a note around the user's words, never in them (decision 204)
-        call = {"button": "cards.press", "words": "cards.say", "main_question": "cards.say"}.get(r["kind"], "cards.judge")
-        return self.desk.runner.helper(card=str(r["card"]), message=message, kind=r["kind"], sub_card=d.get("sub"), messages=d.get("messages") or [],
+            built = c.get("helper_note")                                # a built add-on's Change card: its plan as built now (row 267)
+            message = {"note": ADDON_CARD + ("\n\n" + built if built else ""), "of": message}      # a note around the user's words (decision 204)
+        call = {"button": "cards.press", "closing": "cards.press", "words": "cards.say", "main_question": "cards.say"}.get(r["kind"], "cards.judge")
+        return self.desk.runner.helper(card=str(r["card"]), message=message, kind="button" if r["kind"] == "closing" else r["kind"], sub_card=d.get("sub"), messages=d.get("messages") or [],
                                        yes=d.get("yes"), yours=bool(d.get("yours")), own_sent=bool(c.get("own_sent")), date=d.get("date"),
                                        asker={"call": call, "args": {"card": str(r["card"]), "turn": n}})
 
@@ -570,6 +593,9 @@ class Cards:
                 self._sending.discard(n)
 
     def _after_close(self, n, card, d):
+        with self._db.read() as con:                                  # a closing press's work still runs: the session ends after it (row 265)
+            if con.execute("SELECT 1 FROM cards_turns WHERE card=? AND kind='closing'", (int(str(card)),)).fetchone():
+                return None
         if self._has("runner") and not d.get("reopened"):
             self.desk.runner.end(card=str(card))
         if d.get("drop"):
@@ -1117,6 +1143,10 @@ class Cards:
             yes = b.get("yes") if isinstance(b.get("yes"), dict) and b["yes"].get("type") and b["yes"].get("items") else None
             if not face:
                 return "a button has a short face"
+            if not isinstance(b.get("closes_card"), bool):                  # row 264: every button says whether it closes the card
+                return NO_TAG + f'; "{face}" says neither'
+            if b["closes_card"] and names is not STD:
+                return f'"{face}" is on a sub-card: its closes_card is false (a part closes when its work is done)'
             if re.search(r"\b(trash|archive|delete this email)\b", face, re.I) and (yes or {}).get("type") not in ("trash", "archive"):
                 return "a Trash or Archive button carries its yes: type trash or archive, with the exact items; its press is the user's yes"
             shows = Cards._press_lines(yes, mail) if yes else []
@@ -1125,7 +1155,7 @@ class Cards:
             code = [it["command"] if isinstance(it, dict) and isinstance(it.get("command"), str) else json.dumps(it, ensure_ascii=False, default=str)
                     for it in (yes or {}).get("items") or []] if (yes or {}).get("type") == "actions" else []     # row 252: collapsed under the steps
             buttons.append({"button": f"own{k + 1}", "kind": "own", "name": None, "face": face, "hover": _s(b.get("hover"), 400), **rules,
-                            "hear_back": b.get("hear_back") is True, "yes": {k2: yes[k2] for k2 in ("type", "items")} if yes else None,
+                            "hear_back": b.get("hear_back") is True, "closes_card": b["closes_card"], "yes": {k2: yes[k2] for k2 in ("type", "items")} if yes else None,
                             **({"shows": shows} if shows else {}), **({"code": code} if code else {})})
         # Got it is added only where nothing is answered: never beside answers, which close the card themselves (decision 115)
         return buttons if "got" in seen or any(b["kind"] == "own" for b in buttons) else buttons + std("got")
@@ -1391,7 +1421,7 @@ class Cards:
 
     def _buttons(self, con, c, sub=None):
         if sub is not None:
-            return list((self._part(c, sub) or {}).get("buttons") or [])
+            return [self._tagged(b, part=True) for b in (self._part(c, sub) or {}).get("buttons") or []]
         x = self._content(con, c)
         own = list((x.get("buttons") if x else self._std("got", "hide", "spam", "remind")) or [])             # Being written: you can still put it away
         if c.get("subs"):                                             # above them only what is about the whole card, and Got it when it has something to do
@@ -1719,7 +1749,45 @@ class Cards:
             return {"ok": False, "why": "It needs your press."}
         # the one-use yes: from the button saved on the card and the server's own press id, never from the request
         yes = {"id": press["id"], "type": saved["yes"]["type"], "items": saved["yes"]["items"]} if saved["yes"] else None
+        if saved.get("closes_card") and sub is None:
+            return self._closing(c, saved, press, yes)
         return self._ask(c, saved, press, {"pressed": saved["face"], "it_says": saved["hover"], "hears_back": saved["hear_back"]}, yes, sub)
+
+    def _closing(self, c, saved, press, yes):
+        """Row 265: a button tagged as closing. The card closes at the press, before any work; the press's work is a turn of kind closing, which the
+        close leaves in line and which runs with nothing shown. The close's own after-work (the session's end) waits until it is answered. Its
+        failure is a new card; the closed card does not come back."""
+        with self._db.write() as con:
+            for t in con.execute("SELECT data FROM cards_turns WHERE card=? AND kind='closing'", (c["id"],)).fetchall():
+                if json.loads(t["data"]).get("button") == saved["button"]:
+                    return {"ok": True, "repeat": True}                # pressed already: done once
+            now = self._get(con, c["id"])
+            if now["status"] == "closed":
+                return {"ok": False, "why": "This card is closed."}
+            self._pressed(con, now, saved, press)
+            turn = self._turn(con, c["id"], "closing", yours=True, button=saved["button"], face=saved["face"], title=self._content(con, now).get("title") or now["title"],
+                              yes=yes, message={"pressed": saved["face"], "it_says": saved["hover"], "closed": CLOSING})
+            con.execute("UPDATE cards_turns SET quiet=1 WHERE id=?", (turn,))
+        got = self.close(card=c["id"], reason=saved["face"], evidence="your press", press=press)
+        if not got.get("closed"):
+            with self._db.write() as con:
+                con.execute("DELETE FROM cards_turns WHERE id=?", (turn,))
+            return {"ok": False, "why": got.get("why") or "This card could not be closed."}
+        self._rule_vote(c["id"], saved, press)
+        return self._queued(turn)
+
+    def _closed_work(self, card, t, done):
+        """The answer of a closing press's work (row 265): nothing on the closed card; a failure is a new card in plain words. Then the close's own
+        after-work, which waited for it, is done."""
+        if not done.get("ok"):
+            d = t["data"]
+            self.open_note(content={"kind": "problem", "key": f"press-{card}-{t['id']}", "as_is": True, "title": f'"{d.get("face")}" was not done',
+                                    "text": f'You pressed {d.get("face")} on the card "{d.get("title")}". That card closed at once, but what the button does was '
+                                            f'not done: {_s(done.get("why"), 400) or "its helper stopped"}. The closed card is under Done; open it again to try once more.'})
+        with self._db.read() as con:
+            left = [r["id"] for r in con.execute("SELECT id FROM cards_turns WHERE card=? AND kind='after_close'", (int(str(card)),))]
+        for n in left:
+            self._send(n)
 
     def _allow(self, card, n, press):
         """His Allow on an action his Claude app's tool waits for (note 49): only on an open card, only for an action the gate lists as waiting
@@ -1799,7 +1867,7 @@ class Cards:
             return {"ok": False, "why": got.get("why") or "That did not work."}
         if call == "rules.confirm":
             self._close_asking(a.get("rule"))
-        if c.get("note") and call != "changes.apply":                 # the question is answered, so its own card is done; a change's card is closed by changes
+        if saved.get("closes_card"):                                  # row 264: its tag says the answer finishes the card (a change's Approve does not)
             self.close(card=c["id"], reason="answered", evidence=f"your press on {saved['face']}")
         self._show(c["id"])
         return {"ok": True, "done": True, "undo": None}
@@ -1834,12 +1902,17 @@ class Cards:
             if t is None or c is None:
                 return {"ok": True}
             words = _s(done.get("words"), 50_000) if done.get("ok") else ""
-            if c["status"] != "closed":
+            if t["kind"] == "closing":                                # its card closed at the press: only its record (row 265)
+                self._add(con, c["id"], "press done" if done.get("ok") else "press failed", None, words or _s(done.get("why")))
+            elif c["status"] != "closed":
                 sub = t["data"].get("sub")
                 self._reply(con, c, words if t["kind"] != "button" or on or t["data"].get("hear") else "", drafts, sub)
                 if not done.get("ok"):
                     self._add(con, c["id"], "failed", "card", "That was not done: " + _s(done.get("why") or "its helper failed"), sub=sub)
                 self._put(con, c)
+        if t["kind"] == "closing":
+            self._closed_work(card, t, done)
+            return {"ok": bool(done.get("ok")), "words": words}
         if t["kind"] == "main_question":
             line(self.desk, "main.card_replied", lambda: self.desk.main.card_replied(card=str(card), answer=words or "No answer: " + _s(done.get("why"))))
         self._show(card, "reply")
@@ -1872,7 +1945,7 @@ class Cards:
             handled = [m["message"] for m in msgs if m["kind"] == "desk" or m["message"] in c["covers"] or helper or reason == CHAT]
             back = [m["message"] for m in msgs if m["message"] not in handled]
             con.executemany("DELETE FROM cards_msgs WHERE card=? AND message=?", [(c["id"], i) for i in back])
-            con.execute("DELETE FROM cards_turns WHERE card=? AND kind<>'after_close'", (c["id"],))
+            con.execute("DELETE FROM cards_turns WHERE card=? AND kind NOT IN ('after_close','closing')", (c["id"],))
             con.execute("UPDATE cards_versions SET state='dropped' WHERE card=? AND state='received'", (c["id"],))
             ask = [] if c.get("note") else c["questions"]
             turn = self._turn(con, c["id"], "after_close", handled=handled, back=back, drop=press is not None, questions=ask,
@@ -2302,7 +2375,8 @@ class Cards:
         (problem, question, junk, summary, change, allow, app_send, addition), key (one card per key while it is open; the same key gives its helper a new
         turn), only_open (as_is only: change the open card of that key, never make one), title, text, draft, buttons [{face, hover, does {call, args}}] (offered actions), lines, ticks, rule, addition (the add-on that made
         it: its helper has every tool, as on any card), system (a problem with the system itself), task (the scheduled task whose run it is),
-        listed (True: shown at once, Being written, as a problem is: the add-on card the Settings button opens)}.  Gives: {"card": id}."""
+        listed (True: shown at once, Being written, as a problem is: the add-on card the Settings button opens), helper_note (more words for an add-on
+        card's helper, never shown: a built add-on's plan on its Change card, row 267)}.  Gives: {"card": id}."""
         x = content or {}
         kind, key = str(x.get("kind") or "question"), _s(x.get("key"), 300) or None
         tag = NOTE_TAGS.get(kind, ("fyi", "For you to know"))
@@ -2330,7 +2404,8 @@ class Cards:
                  "views": views}
         extra = {"ticks": x.get("ticks"), "lines": lines, "rule": x.get("rule"), "addition": x.get("addition"), "matter": matter, "offered": offered, "words": words,
                  "top": bool(x.get("top")), **({"task": _s(x["task"], 60)} if x.get("task") else {}),     # a scheduled task's run (row 235)
-                 **({"owner": _s(x["owner"], 80)} if x.get("owner") else {})}     # the add-on or change it belongs to: closes with it (row 251)
+                 **({"owner": _s(x["owner"], 80)} if x.get("owner") else {}),     # the add-on or change it belongs to: closes with it (row 251)
+                 **({"helper_note": _s(x["helper_note"], 20_000)} if x.get("helper_note") else {})}     # more for its helper, never shown (row 267)
         if x.get("as_is"):                                            # final words from the program (the What's new card): shown at once, no helper, not rebuilt
             close = [{**self._std("got")[0], "face": _s(x["close_face"], 80), "hover": _s(x.get("close_hover"), 400)}] if x.get("close_face") else []
             # close_face: a Got it under the caller's own words (the update card's Not now); an add-on's card never has the standard ones (row 257)
@@ -2658,8 +2733,10 @@ class Cards:
         if first is not None:                                         # rows 251, 254: exactly one Allow and one decline; the exact call collapsed
             given = first.get("input")
             code = str(given.get("command") or "") if isinstance(given, dict) and given.get("command") else json.dumps(given, ensure_ascii=False, default=str)
-            program = [{"button": f"allow-{first['id']}", "face": "Allow", "kind": "own", "hover": "Runs it once, exactly as shown.", "code": [code]},
-                       {"button": f"deny-{first['id']}", "face": "Don't allow", "kind": "own", "hover": "It is not done."}]
+            # row 264: Allow leaves the card open (what it did shows there); Don't allow closes an Allow card of its own
+            program = [{"button": f"allow-{first['id']}", "face": "Allow", "kind": "own", "hover": "Runs it once, exactly as shown.", "code": [code], "closes_card": False},
+                       {"button": f"deny-{first['id']}", "face": "Don't allow", "kind": "own", "hover": "It is not done.",
+                        "closes_card": c.get("note") == "allow" and sum(a.get("state") == "waiting" for a in mine) == 1}]
             rest = [] if c.get("note") == "allow" else shape["buttons"]
             shape["buttons"] = program + rest
         seen, kept = set(), []
@@ -2683,15 +2760,19 @@ class Cards:
         for r in con.execute("SELECT * FROM cards_history WHERE card=? AND who IS NOT NULL ORDER BY id", (c["id"],)):
             d = json.loads(r["data"] or "{}")
             logs.setdefault(d.get("sub"), []).append({"who": r["who"], "words": r["words"], "time": r["time"], "draft": d.get("draft"), "undo": d.get("undo")})
-        parts = [{**{k: s.get(k) for k in ("sub_card", "name", "question", "state", "line", "until", "whose", "buttons", "draft", "answer", "event", "event_id")},
-                  "log": logs.get(s["sub_card"], [])} for s in c.get("subs") or []]
+        # row 263: a button whose press is still being worked on is marked pressed, so every open tab leaves it out until its work ends
+        busy = {(d.get("sub"), d.get("button")) for d in (json.loads(t["data"]) for t in con.execute(
+            "SELECT data FROM cards_turns WHERE card=? AND quiet=0 AND kind='button'", (c["id"],)))}
+        mark = lambda some, sub=None: [{**b, "pressed": (sub, b.get("button")) in busy} for b in some]              # noqa: E731
+        parts = [{**{k: s.get(k) for k in ("sub_card", "name", "question", "state", "line", "until", "whose", "draft", "answer", "event", "event_id")},
+                  "buttons": mark(self._buttons(con, c, s["sub_card"]), s["sub_card"]), "log": logs.get(s["sub_card"], [])} for s in c.get("subs") or []]
         log = logs.get(None, [])
         working = con.execute("SELECT 1 FROM cards_turns WHERE card=? AND quiet=0 AND kind IN ('button','words','again','reopen','main_question')", (c["id"],)).fetchone()
         sender = c["sender"] if c.get("channel") in (None, "email") else x.get("sender") or c["sender"]
         msgs = self._msgs(con, c["id"])
         return {"priority": self._priority(msgs), "card": str(c["id"]), "status": c["status"], "tag": x.get("tag") or "", "tag_words": x.get("tag_words") or "", "area": x.get("area") or "", "sender": sender, "date": c["date"],
                 "title": x.get("title") or c["title"], "what": list(x.get("what") or []), "about": c.get("about"), "background": x.get("background") or [],
-                "could_not_confirm": x.get("could_not_confirm") or [], "buttons": self._buttons(con, c), "sub_cards": parts, "timing": x.get("timing") or "", "alert": bool(x.get("alert")),
+                "could_not_confirm": x.get("could_not_confirm") or [], "buttons": mark(self._buttons(con, c)), "sub_cards": parts, "timing": x.get("timing") or "", "alert": bool(x.get("alert")),
                 "due": bool(c.get("due")), "failed": c.get("failed"), "working": bool(working), "until": c["until"], "whose": c.get("whose"), "event": x.get("event"),
                 "messages": [m["message"] for m in msgs], "covers": c["covers"], "log": log, "kind": c.get("note"), "ticks": c.get("ticks"), "lines": c.get("lines"),
                 # decision 183: the views it places, its own interface (with the version it came in, which its hand-back names) and the rules that shaped it

@@ -54,9 +54,9 @@
         if (kind === "rule_confirm" && args.answer === "change") {          // his own words first
           x.disabled = true; note.before(wordForm(rule || (await ruleOf(args.rule)) || {}, (text) => desk.press("rule_confirm", { ...args, text }), "Save my words")); return;
         }
-        [...row.children].forEach((k) => { k.disabled = true; });
+        [...row.children].forEach((k) => { k.disabled = true; }); x.hidden = true;           // row 263: the pressed answer is gone at once
         const [ok, words] = D.did(await desk.press(kind, args));
-        note.textContent = words; if (!ok) [...row.children].forEach((k) => { k.disabled = false; });
+        note.textContent = words; if (!ok) { x.hidden = false; [...row.children].forEach((k) => { k.disabled = false; }); }
       }, n ? "" : "main", b.hover);
       if (!kind) { x.disabled = true; x.title = "This button is not built yet."; }
       row.append(x);
@@ -71,7 +71,7 @@
   // a rule that waits: its words, the question on it, or where its check stands
   function ruleAsk(r, card) {
     const q = r.question, note = h("span", { class: "small", role: "status" });
-    const again = r.check && r.check.state === "failed" ? D.button("Try again", async (e) => { e.target.disabled = true; note.textContent = D.did(await desk.press("rule_check", { rule: r.rule }))[1]; }) : null;
+    const again = r.check && r.check.state === "failed" ? D.onceButton("Try again", async () => { const x = await desk.press("rule_check", { rule: r.rule }); note.textContent = D.did(x)[1]; return x; }, { quiet: true, stay: true }) : null;
     return h("div", { class: "col" }, WORDS.filter(([k]) => r[k]).map(([k, l]) => h("div", { class: "fact" }, h("span", { class: "lab" }, l), h("p", {}, r[k]))),
       q && q.question !== "new" ? h("div", { class: "words" }, q.text || q.title || "") : null,
       q ? D.programButtons(withChange(q.buttons || [], r), r, card) : again ? h("div", { class: "row" }, "The check of this rule failed.", again, note) : h("p", {}, "It is being checked against your other rules."));
@@ -82,7 +82,7 @@
 
   function ruleView(r) {
     const note = h("span", { class: "small", role: "status" }, R.said.get(r.rule) || ""), place = h("div"), level = Number(r.level) || 1, buttons = [];
-    const press = (face, kind, args, done, title) => { const b = D.button(face, async () => { b.disabled = true; const x = await desk.press(kind, args); note.textContent = said(x, done); R.said.set(r.rule, note.textContent); b.disabled = false; load(); }, "", title); buttons.push(b); return b; };
+    const press = (face, kind, args, done, title) => { const b = D.onceButton(face, async () => { const x = await desk.press(kind, args); note.textContent = said(x, done); R.said.set(r.rule, note.textContent); load(); return x; }, { quiet: true, title }); buttons.push(b); return b; };
     const acts = r.does && ACTS.test(r.does.type || "");          // Raise only where the rule can act
     if (r.state === "in_use") {
       const sends = r.does && /^(send|trash)$/.test(r.does.type || "") && !r.permission;
@@ -133,7 +133,7 @@
     const p = x.type === "trash" ? { kind: "trash" } : { kind: "send", what: x.what, to: x.to, subject: x.subject, words: x.words, event: x.event };
     if (p.kind !== "trash") p.to = [].concat(p.to || []);
     if (p.kind !== "trash" && (!(p.words || p.event) || !p.to.length)) { place.replaceChildren(h("p", {}, "This rule has no fixed words and address to send, so it stays a suggestion.")); return; }
-    const b = D.button("Yes, allow this and raise to " + level, async () => { b.disabled = true; const s = await desk.press("rule_level", { rule: r.rule, level, permission: p }); note.textContent = said(s, "Allowed."); R.said.set(r.rule, note.textContent); load(); }, "main");
+    const b = D.onceButton("Yes, allow this and raise to " + level, async () => { const s = await desk.press("rule_level", { rule: r.rule, level, permission: p }); note.textContent = said(s, "Allowed."); R.said.set(r.rule, note.textContent); load(); return s; }, { cls: "main", quiet: true, stay: true });
     place.replaceChildren(h("div", { class: "sunk col" }, h("b", {}, p.kind === "trash" ? "It may then put such mail in the trash by itself." : "It may then send exactly this by itself, to " + p.to.join(", ") + " only:"),
       p.kind === "trash" ? null : h("div", { class: "words" }, (x.subject ? "Subject: " + x.subject + "\n\n" : "") + (p.words || JSON.stringify(p.event, null, 1))), h("div", { class: "row" }, b, D.button("Cancel", () => place.replaceChildren()), note)));
   }

@@ -129,6 +129,25 @@ const D = {
     return out;
   },
   button(face, fn, cls, title) { return h("button", { type: "button", class: "btn" + (cls ? " " + cls : ""), title, on: { click: fn } }, face); },
+  // row 263: a button that starts work is gone the moment it is pressed, so it cannot be pressed twice. go(e, b) does the press and gives its answer;
+  // refused or failed, the button comes back with the reason beside it (o.quiet: go shows the reason itself); done, it comes back too unless o.stay.
+  failed(r) { return D.bad(r) || ["done", "saved", "sent", "deleted", "removed", "closed", "undone"].some((k) => r[k] === false); },
+  onceButton(face, go, o) {
+    o = o || {};
+    const b = D.button(face, async (e) => {
+      if (b.hidden) return;
+      if (b.said) { b.said.remove(); b.said = null; }
+      b.hidden = true;
+      let r;
+      try { r = await go(e, b); } catch (err) { r = { ok: false, why: "That did not work." }; }
+      if (r && r.repeat) return;                                 // pressed already, in another tab: it is being done once
+      if (D.failed(r)) {
+        b.hidden = false;
+        if (!o.quiet) { b.said = h("span", { class: "small presswhy", role: "status" }, D.why(r)); b.after(b.said); }
+      } else if (!o.stay) b.hidden = false;
+    }, o.cls, o.title);
+    return b;
+  },
   // the frame every plain section has: its title, then what is in it
   frame(el, title, ...kids) { el.append(h("section", { class: "sec" }, h("div", { class: "sec-h" }, h("h2", {}, title)), h("div", { class: "sec-b" }, kids))); },
   // what a Card press answered, with a button to the card

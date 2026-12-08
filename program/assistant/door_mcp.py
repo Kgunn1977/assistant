@@ -75,7 +75,8 @@ FIELDS["ask"] = {None: ["request"]}
 _STR, _OBJ = {"type": "string"}, {"type": "object"}
 _LIST = {"type": "array", "items": {"type": "string"}}
 _BUTTON = ("{kind: \"standard\" or \"own\", name (a standard one's: got, hide, spam, unsub, remind, wait, draft, cal, rule), face (short), hover (one line), "
-           "follows: [rule ids], against: [rule ids], hear_back: true or false, yes: {type, items} only for one that needs a yes; type actions lists "
+           "follows: [rule ids], against: [rule ids], hear_back: true or false, closes_card: true or false (own buttons: always; true when the press "
+           "closes the card at once and its work runs unseen; false on a sub-card), yes: {type, items} only for one that needs a yes; type actions lists "
            "exactly what its press lets run, each once: items [{tool, input} | {command: the exact line} | {upload: a file on this card, to: {from_item: "
            "the number, from 1, of the item whose answer gives the address}}]}")
 CARD = ("write: the whole card, as an object, never as text: {tag: \"need\" (Needs your OK), \"q\" (Question) or \"fyi\" (For you to know), tag_words: its words, "

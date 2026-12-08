@@ -21,7 +21,7 @@
     const you = l.who === "you", out = [h("div", { class: you ? "say-me" : "say-it", title: D.when(l.time, true) }, you ? String(l.words || "") : D.fold(l.words))];      // row 252: code folded away
     if (l.undo != null) out[0].append(" ", undo(l.undo));
     if (l.working) out.push(h("div", { class: "say-it small" }, "Working on it."));
-    if (l.failed) out.push(h("div", { class: "say-it" }, "This got no answer" + (l.why ? ": " + l.why : ".") + " ", D.button("Send it again", (e) => { e.target.disabled = true; send(l.words, l.card); }, "sm")));
+    if (l.failed) out.push(h("div", { class: "say-it" }, "This got no answer" + (l.why ? ": " + l.why : ".") + " ", D.onceButton("Send it again", async () => ((await send(l.words, l.card)) ? { ok: true } : { ok: false, why: C.said.textContent }), { cls: "sm", quiet: true, stay: true })));
     return out;
   }
   function undo(entry) {
@@ -90,12 +90,13 @@
     const yes = c.needs_press; if (!yes || C.lists.has(yes)) return;
     const items = [].concat(c.list || []), what = c.type === "contact_remove" ? "Remove from your contacts" : "Delete for good";
     const list = h("ul"), said = h("span", { class: "small", role: "status" }, "Reading the list.");
-    const go = D.button(what + " (" + items.length + ")", async () => {
-      go.disabled = true;
+    const go = D.onceButton(what + " (" + items.length + ")", async () => {
       const r = await desk.press("act", { action: { type: c.type, items }, yes });
-      if (r && r.done) { box.replaceChildren(r.line || "Done."); return; }
+      if (r && r.done) { box.replaceChildren(r.line || "Done."); return r; }
+      if (r && r.repeat) return r;
       said.textContent = "Not done, or not known: " + D.why(r) + " Ask again in the chat to get a new list.";
-    }, "main");
+      return { ok: false, why: D.why(r) };
+    }, { cls: "main", quiet: true });
     go.disabled = true;
     const box = h("div", { class: "say-it col" }, h("b", {}, what + "? This cannot be undone." ), list, h("div", { class: "row" }, go, D.button("Leave it", () => { C.lists.delete(yes); draw(); }), said));
     if (c.type === "contact_remove") box.firstChild.textContent = what + "?";
@@ -147,14 +148,15 @@
       C.said = h("span", { class: "small", role: "status" });
       C.drafts = h("div", { class: "row small", hidden: true });
       const inp = h("input", { type: "text", autocomplete: "off", placeholder: "Ask me, or tell me what to do" });
+      const go = h("button", { type: "submit", class: "btn main" }, "Send");
       const form = h("form", { class: "bar", on: { submit: async (e) => {
         e.preventDefault();
         const words = inp.value.trim(); if (!words || C.busy) return;
-        C.busy = true; inp.value = "";
+        C.busy = true; inp.value = ""; go.hidden = true;                                       // row 263: gone while it is being sent
         const ok = await send(words, D.section === "cards" ? D.cards.current() : null);          // "this card" is the card that is open
-        C.busy = false;
+        C.busy = false; go.hidden = false;
         if (!ok && !inp.value) inp.value = words;
-      } } }, h("label", { class: "grow" }, h("span", { class: "vh" }, "Talk to your assistant"), inp), h("button", { type: "submit", class: "btn main" }, "Send"));
+      } } }, h("label", { class: "grow" }, h("span", { class: "vh" }, "Talk to your assistant"), inp), go);
       el.append(h("h2", { class: "chat-h" }, "Talk to your assistant"), C.box, form, C.said, C.drafts);
       D.listeners.push(heard);
       load(); drafts();

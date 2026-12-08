@@ -1,4 +1,4 @@
-// Add-ons: Settings' Add-ons section (one entry per add-on, the official ones and your own, each with its switch; your own have Remove; Add an add-on
+// Add-ons: Settings' Add-ons section (one entry per add-on, the official ones and your own, each with its switch; your own have Change and Remove; Add an add-on
 // opens the add-on's own card, where all talk about it happens), your style sheet, loaded last, and each add-on's one section, reached from its section button. A page piece sits in its own frame with another
 // origin. It can ask: parent.postMessage({ask: "words"}, "*"); the words go to the main session and the answer shows in the chat. One with a Claude
 // connection also gets that connection's answers back in the page (decision 163): postMessage({use: "what to look up or do", ask: "its own id"}) starts
@@ -124,7 +124,7 @@
   });
 
   // Settings' Add-ons (row 255): one entry for each add-on, however many parts it has, under the name the user calls it: the ready-made ones,
-  // each with its switch; your own, each with its switch and one Remove (row 260); and Add an add-on. Added instruction lines (kind brief) are no
+  // each with its switch; your own, each with its switch, Change (row 267) and one Remove (row 260); and Add an add-on. Added instruction lines (kind brief) are no
   // add-on: lines=true draws them for the Rule book instead (decision 153).
   function draw(el, r, lines) {
     if (D.bad(r) || !Array.isArray(r.list)) { el.replaceChildren(h("p", {}, "Your add-ons could not be read. " + D.why(r))); return; }
@@ -137,14 +137,17 @@
         i.disabled = false;
         if (x && x.on === want) { said.textContent = want ? "On." : "Off."; load(); } else { i.checked = !want; said.textContent = "Not switched: " + D.why(x); }
       };
-      const b = a.official || (a.id == null && a.change == null) ? null : D.button("Remove", async () => {
-        b.disabled = true;
+      const b = a.official || (a.id == null && a.change == null) ? null : D.onceButton("Remove", async () => {
         const x = a.id != null ? await desk.press("addon_remove", { addon: a.id }) : await desk.press("change_undo", { change: a.change });
-        if (x && x.undone) load(); else { b.disabled = false; said.textContent = "Not removed: " + D.why(x); }
-      }, "sm", a.id != null ? "Takes " + name + " off the assistant: its section and everything it does in the background. A copy is kept." :
-        "Takes these instructions off the assistant.");
+        if (x && x.undone) load(); else if (!(x && x.repeat)) said.textContent = "Not removed: " + D.why(x);
+        return x && (x.undone || x.repeat) ? x : { ok: false, why: D.why(x) };
+      }, { cls: "sm", quiet: true, stay: true, title: a.id != null ? "Takes " + name + " off the assistant: its section and everything it does in the background. A copy is kept." :
+        "Takes these instructions off the assistant." });
+      // row 267: Change, on each of your own add-ons: opens its card with its plan as built now (or its card already open), where it is changed
+      const c = lines || a.official || a.id == null ? null : D.onceButton("Change", () => changeOne(a), { cls: "sm",
+        title: "Opens " + name + "'s card with its plan as it is now, where you say what to change. Only what changes is built again." });
       return h("div", { class: "row hideline" }, h("span", { class: "grow" }, name, a.says ? h("p", { class: "small" }, a.says) : null,
-        !a.why_off ? null : h("p", { class: "small" }, (a.on ? "Part of it stopped: " : "Switched off: ") + a.why_off)), h("label", { class: "tick" }, i, "On"), b, said);
+        !a.why_off ? null : h("p", { class: "small" }, (a.on ? "Part of it stopped: " : "Switched off: ") + a.why_off)), h("label", { class: "tick" }, i, "On"), c, b, said);
     };
     if (lines) {
       const mine = r.list.filter((a) => a.kind === "brief");
@@ -156,14 +159,21 @@
     el.replaceChildren(
       h("h3", {}, "Ready-made add-ons"), ...(ready.length ? ready.map(one) : [h("p", { class: "small" }, "None yet. They come with updates.")]),
       h("h3", {}, "Your own add-ons"), ...(own.length ? own.map(one) : [h("p", { class: "small" }, "None yet.")]),
-      h("div", { class: "row" }, D.button("Add an add-on", addOne, "main", "Opens a card for the new add-on, where you and your assistant work out what it should do.")));
+      h("div", { class: "row" }, D.onceButton("Add an add-on", addOne, { cls: "main", title: "Opens a card for the new add-on, where you and your assistant work out what it should do." })));
   }
-  // the add procedure (row 236): a new add-on card, and all talk about the add-on on it; never in the page chat
-  async function addOne(e) {
-    const b = e && e.currentTarget; if (b) b.disabled = true;
+  // the add procedure (row 236): a new add-on card, and all talk about the add-on on it; never in the page chat. Its button is gone while it opens (row 263).
+  async function addOne() {
     const r = await desk.press("addon_new", {});
-    if (b) b.disabled = false;
-    if (r && r.card != null) D.openCard(r.card); else D.note("The add-on's card could not be opened: " + D.why(r), true);
+    if (r && r.card != null) { D.openCard(r.card); return r; }
+    if (r && r.repeat) return r;
+    return { ok: false, why: "The add-on's card could not be opened: " + D.why(r) };
+  }
+  // Change (row 267): the add-on's card, one only; the button is gone while it opens
+  async function changeOne(a) {
+    const r = await desk.press("addon_change", { addon: a.id });
+    if (r && r.card != null) { D.openCard(r.card); return r; }
+    if (r && r.repeat) return r;
+    return { ok: false, why: "Its card could not be opened: " + D.why(r) };
   }
   D.additions = {
     start() {

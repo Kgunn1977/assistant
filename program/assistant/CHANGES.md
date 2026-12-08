@@ -2,6 +2,11 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.39
+- A button you press disappears at once, so you can see it was pressed and cannot press it twice: on cards, on an add-on's card, Allow, the chat's Send, and the Settings buttons that start work. If the press does not go through, the button comes back with the reason. A double click, or the same button pressed in a second open tab, is done only once.
+- A button that settles a card closes the card the moment you press it. What it does then happens out of sight; if that fails, a new card tells you what was not done and why. Buttons that leave work to show on the card keep it open: only the button you pressed goes while it works, and the card shows what came of it.
+- Your own add-ons can be changed: press Change next to one in Settings, under Add-ons. Its card opens with its plan as it is now and asks what you would like to change; Approve then rebuilds only the parts that change, and it stays one add-on. If its card is already open, Change opens that card. Asked to change an add-on, the chat now points you to this button.
+
 ## 0.1.38
 - An add-on is one thing: one entry in Settings, under Add-ons, by the name you call it (like Slack), with one switch and one Remove, and exactly one section on the page, where you use it. What it needs to work inside (bringing messages in, sending, background work) is never listed or shown on its own, and the cards it makes go into Cards like mail and texts. An add-on made earlier in several pieces now shows as one.
 - The button that takes your own add-on off is called Remove. It takes off the whole add-on at once, and a copy is kept.

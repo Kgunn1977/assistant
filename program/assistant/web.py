@@ -21,6 +21,7 @@ import secrets
 import socket
 import sys
 import threading
+import time
 import urllib.parse
 import uuid
 
@@ -60,7 +61,7 @@ PRESS_ARGS = {
     "sub_open": {"card", "sub_card"}, "send": {"draft"}, "send_text": {"conversation", "to", "body"}, "act": {"action", "yes"}, "checked_not_sent": {"draft"},
     "junk_all": set(), "draft": {"draft"}, "style": set(), "undo": {"entry"}, "rule_confirm": {"rule", "answer", "text", "categories", "card"},
     "rule_level": {"rule", "level", "permission"}, "rule_wrong": {"rule", "action"}, "rule_edit": {"rule", "change"},
-    "change_approve": {"change"}, "change_undo": {"change"}, "addon_switch": {"name", "addon", "on"}, "addon_remove": {"addon"}, "addon_new": set(),
+    "change_approve": {"change"}, "change_undo": {"change"}, "addon_switch": {"name", "addon", "on"}, "addon_remove": {"addon"}, "addon_new": set(), "addon_change": {"addon"},
     "task_change": {"name", "task"}, "task_delete": {"name"}, "task_run": {"name"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
     "setting": {"name", "value"}, "keep_key": {"name", "key"}, "format_remove": {"name"}, "interface_use": {"card", "version", "hand", "input"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "new_session": set(), "clear_notes": set(), "retest": set(),
     "pair_phone": {"request"}, "setup": {"step", "given"}, "password": {"old", "new"}}
@@ -73,6 +74,12 @@ INSIDE = {
     ("standard", "choice"): {"by", "words", "until", "whose", "event", "calendar"},
     ("task_change", "task"): {"title", "prompt", "description", "when", "on"}}
 AT_HOME = {"pair_phone": "Link your phone", "setup": "Setup"}        # only on the computer the desk runs on
+# row 263: the same press (its kind and every argument) while it is being done, or within AGAIN_S after it was done, is done once; a refused press
+# may be pressed again at once. A card's own interface hands back each use, so its repeats are its own.
+AGAIN_S = 5
+AGAIN_OK = {"interface_use"}
+REPEAT = {"ok": True, "repeat": True, "why": "That was pressed already, so it is done once."}
+NOT_DONE = ("ok", "done", "sent", "saved", "drafted", "deleted", "removed", "closed", "undone", "allowed", "changed", "received", "kept")
 PASSWORD_LEAST = 8
 KEEP_NAMES = re.compile(r"^addition:[a-z0-9_.-]{1,60}$")
 
@@ -131,6 +138,7 @@ class Web:
         self._clients_lock = threading.Lock()
         self._lock = threading.Lock()
         self._ipasses = {}                           # card -> (version, pass) of its own interface's reading pass (decision 183)
+        self._pressing, self._pressed = set(), {}    # row 263: presses being done, and those just done (when), by what was pressed
 
     def _data_table(self):
         """What the page shows: which part -> (part that answers, call)."""
@@ -205,6 +213,7 @@ class Web:
                                                                              **({"addon": a["addon"]} if a.get("addon") is not None else {})})),
             "addon_remove": ("changes", lambda a, p: d.changes.undo(addon=str(a.get("addon") or ""))),      # Settings' Remove: the whole add-on (row 260)
             "addon_new": ("changes", lambda a, p: d.changes.begin()),            # Settings' Add an add-on: its own card (row 236)
+            "addon_change": ("changes", lambda a, p: d.changes.edit(addon=str(a.get("addon") or ""))),    # Settings' Change: the add-on's card (row 267)
             "task_change": ("tasks", lambda a, p: d.tasks.change(name=a.get("name"), task=a.get("task"))),
             "task_delete": ("tasks", lambda a, p: d.tasks.delete(name=a.get("name"))),
             "task_run": ("tasks", lambda a, p: d.tasks.run_now(name=a.get("name"))),
@@ -424,6 +433,15 @@ class Web:
         p = {"id": str(what.get("press_id") or uuid.uuid4().hex), "second": what.get("second_press_id")}
         if kind == "chat":
             p["message_id"] = "chat:" + uuid.uuid4().hex     # the server's record of your message
+        key = None if kind in AGAIN_OK else kind + ":" + json.dumps(what.get("args") or {}, sort_keys=True, default=str)
+        with self._lock:
+            now = time.monotonic()
+            self._pressed = {k: t for k, t in self._pressed.items() if t > now - AGAIN_S}
+            if key is not None and (key in self._pressing or key in self._pressed):
+                return dict(REPEAT)                              # a double click, or the same button in another tab: nothing more is done
+            if key is not None:
+                self._pressing.add(key)
+        r = None
         try:
             with dbx.page_turn():
                 r = call(dict(what.get("args") or {}), p)
@@ -433,6 +451,13 @@ class Web:
         except Exception as e:  # noqa: BLE001
             self.desk.log.warning("press %s failed: %s: %s", kind, type(e).__name__, e)
             return {"ok": False, "why": str(e) or type(e).__name__}
+        finally:
+            if key is not None:
+                with self._lock:
+                    self._pressing.discard(key)
+                    refused = not isinstance(r, dict) or bool(r.get("refused")) or any(r.get(k) is False for k in NOT_DONE)
+                    if not refused:
+                        self._pressed[key] = time.monotonic()
 
     def _send_text(self, a, p):
         """One press sends a text: made, then handed to the gate's Send with that press and the words as typed; a

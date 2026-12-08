@@ -40,7 +40,10 @@ CONNECTION_PASS = ["apptools.list", "apptools.use", "apptools.answer"]          
 NOT_BUILT = "Not built yet. Approve builds it. Talk here to change the plan first."
 ASK_FIRST = "What would you like to do?"                 # the add-on card's top line, from its first moment (row 257)
 NEW_ADDON = ASK_FIRST
+ASK_CHANGE = "What would you like to change?"            # the top line of the card Settings' Change opens on a built add-on (row 267)
+AS_BUILT = "Built as shown. Say what to change; Approve then builds only the parts that change."
 CANCEL_HOVER = "Closes this card and builds nothing. Anything of this add-on already made is taken off."
+CHANGE_CANCEL_HOVER = "Closes this card and changes nothing. The add-on stays as it is built now."      # a Change card's Cancel (row 267)
 WAYS_IN = ("connector", "timed job")                     # the parts that bring a channel's messages in: one per channel (row 256)
 ONE_OF = ("page", "check", "style")                      # at most one part of each of these kinds in one add-on (row 256)
 MOVED = "tasks_moved.json"                               # in the data folder: the one-time move of timed jobs to scheduled tasks is done (row 237)
@@ -139,6 +142,9 @@ class Changes:
                         "token TEXT NOT NULL, state TEXT NOT NULL, ok INTEGER, words TEXT, at TEXT NOT NULL)")
         # an add-on card the Settings button opened (row 236): its key, and the group its build list became
         self._db.ensure("CREATE TABLE IF NOT EXISTS changes_talk(id INTEGER PRIMARY KEY AUTOINCREMENT, card TEXT, grp INTEGER, made TEXT NOT NULL)")
+        with self._db.write() as con:                       # row 267: a card Settings' Change opened names the built add-on it changes
+            if "addon" not in {r["name"] for r in con.execute("PRAGMA table_info(changes_talk)")}:
+                con.execute("ALTER TABLE changes_talk ADD COLUMN addon TEXT")
         self._move_once()
         self._moved_aside()
 
@@ -358,10 +364,11 @@ class Changes:
             line(self.desk, "tools.issue_pass", lambda: self.desk.tools.issue_pass(end=given))
 
     # ------------------------------------------------------------------------------------------------------ propose
-    def _parts(self, plan, card=False):
+    def _parts(self, plan, card=False, built=None):
         """An add-on's plan, checked: (title, says, [part]) or a why. plan {title, says, parts [{says, kind, name, pass, replaces, brief, every,
         connection}]}; a plan with no parts is its own one part (as before decision 181). card: the plan comes from an add-on's card (revise), where
-        a timed job is only the add-on's message channel (row 236)."""
+        a timed job is only the add-on's message channel (row 236). built: the add-on a Change card changes (row 267): a shape it has as built
+        already is never refused there."""
         title, says = str(plan.get("title") or "").strip(), str(plan.get("says") or "").strip()
         if not title or not says:
             return "the plan needs a title and what it says"
@@ -416,7 +423,7 @@ class Changes:
             out.append({**p, "title": title, "plan_says": says, "pass": tools, "every": every if p["kind"] == "timed job" else None, "was": was is not None})
         if card:
             why = self._one_addon(title, out)
-            if why:
+            if why and not (built and why == self._one_addon(built["title"], self._now_parts(built))):
                 return why
         return title, says, out
 
@@ -446,13 +453,14 @@ class Changes:
         return ""
 
     @staticmethod
-    def _build_list(title, says, words, parts, state=None):
+    def _build_list(title, says, words, parts, state=None, top=ASK_FIRST):
         """The card's matter: what the add-on does, what you asked, its build list, one bullet a part (decision 181), and its State line (decision 204:
-        not built yet, being built, built, or not made and why)."""
-        text = [ASK_FIRST, says, f"You asked: {str(words).strip()[:1500]}", "Build list:"]
+        not built yet, being built, built, or not made and why). top: its first line (row 267: a built add-on's Change card asks what to change)."""
+        text = [top, says] + ([f"You asked: {str(words).strip()[:1500]}"] if str(words or "").strip() else []) + ["Build list:"]
         for p in parts:
-            bits = [f"your add-on {p['name']} changes" if p["was"] else f"a new {p['kind']}, {p['name']}"]
-            if p.get("state") == "made":
+            bits = [f"its {p['kind']}, {p['name']}, as built now; not built again" if p.get("kept") else
+                    f"your add-on {p['name']} changes" if p["was"] else f"a new {p['kind']}, {p['name']}"]
+            if p.get("state") == "made" and not p.get("kept"):
                 bits.append("built already")
             if p["kind"] == "brief":
                 bits.append(f"its lines are read after the assistant's own in the brief: {p['brief']}")
@@ -509,6 +517,89 @@ class Changes:
             con.execute("UPDATE changes_talk SET card=? WHERE id=?", (str(card), n))
         return {"card": str(card)}
 
+    def edit(self, addon):
+        """Settings' Change next to an add-on of the user's own (row 267): opens that add-on's card with its plan as built now in the bullets and the
+        top line "What would you like to change?", and Cancel; the card's helper changes the plan there as on a new add-on's card, and Approve, offered
+        once the plan changes, builds only the parts that changed, kept as the same one add-on. When the add-on has a card open already, that card
+        is opened instead of a second one.  Takes: addon (its id, as Settings lists it).  Gives: {"card", "open" (it was open already)} or
+        {"ok": False, "why"}."""
+        if getattr(self.desk, "cards", None) is None:
+            return {"ok": False, "why": "cards are not built yet"}
+        with self._lock:
+            mine = next((e for e in self._addons() if e["id"] == str(addon)), None)
+            if mine is None:
+                return {"ok": False, "why": "there is no such add-on"}
+            if mine["official"]:
+                return {"ok": False, "why": "a ready-made add-on is switched on or off, not changed"}
+            was = self._open_card(mine)
+            if was is not None:
+                return {"card": str(was), "open": True}
+            with self._db.write() as con:
+                n = con.execute("INSERT INTO changes_talk(made, addon) VALUES(?,?)", (_now(), mine["id"])).lastrowid
+            card = self.desk.cards.open_note(content={"kind": "change", "key": f"change-talk-{n}", "title": mine["title"], "listed": True, "as_is": True,
+                                                      "text": self._as_built_list(mine), "buttons": [self._cancel(f"talk-{n}", built=True)],
+                                                      "helper_note": self._talk_note(mine)})["card"]
+            with self._db.write() as con:
+                con.execute("UPDATE changes_talk SET card=? WHERE id=?", (str(card), n))
+        return {"card": str(card)}
+
+    def _now_parts(self, mine):
+        """The add-on's parts as built now, each its addition record."""
+        have = {a["name"]: a for a in self._additions()}
+        return [have[n] for n in mine["parts"] if n in have]
+
+    def _as_built_list(self, mine):
+        """The Change card's first words (row 267): the add-on's plan as built now, one bullet a part."""
+        parts = [{**a, "was": False, "kept": True, "state": "made"} for a in self._now_parts(mine)]
+        return self._build_list(mine["title"], mine["says"], "", parts, AS_BUILT, top=ASK_CHANGE)
+
+    def _as_built_plan(self, mine):
+        """The add-on's plan as built now, in the form act build_list takes, so its helper can repeat each part it does not change exactly."""
+        def one(a):
+            p = {"says": a.get("says") or "", "kind": a["kind"], "name": a["name"], "replaces": a["name"],
+                 "pass": [t for t in a.get("pass") or [] if not t.startswith("apptools")]}      # its connection's own come with it
+            for k in ("brief", "every", "connection"):
+                if a.get(k):
+                    p[k] = a[k]
+            return p
+        return {"title": mine["title"], "says": mine["says"], "parts": [one(a) for a in self._now_parts(mine)]}
+
+    def _open_card(self, mine):
+        """The add-on's card that is open now, if there is one (row 267): one Settings' Change opened, or the card its parts were built on."""
+        cards, groups = [], set()
+        for a in self._now_parts(mine):
+            c = self._change(a.get("change")) if a.get("change") is not None else None
+            if c:
+                groups.add(c.get("group") or c["change"])
+        with self._db.read() as con:
+            cards += [r["card"] for r in con.execute("SELECT card FROM changes_talk WHERE addon=? AND card IS NOT NULL", (mine["id"],))]
+            for g in groups:
+                cards += [r["card"] for r in con.execute("SELECT card FROM changes_change WHERE (json_extract(data,'$.group')=? OR change=?) AND card IS NOT NULL",
+                                                         (g, g))]
+            ids = sorted({int(c) for c in cards if str(c).isdigit()})
+            if not ids:
+                return None
+            try:
+                r = con.execute(f"SELECT id FROM cards WHERE status<>'closed' AND id IN ({','.join('?' * len(ids))}) ORDER BY id DESC LIMIT 1", ids).fetchone()
+            except Exception:  # noqa: BLE001 - no cards table: no card is open
+                return None
+        return r["id"] if r else None
+
+    def _talk_note(self, mine):
+        """Row 267: for the helper of the card Settings' Change opens, the add-on it changes and its plan as built now; kept on the card, never shown."""
+        return (f"This card changes the user's add-on {mine['title']}, which is built already: the user pressed Change next to it in Settings. Its "
+                "plan as built now, every part, is below. When the user says what to change, call act build_list with this whole plan changed only "
+                "as the user's words say: repeat every part the words do not change exactly as given, with its name, since only a part that differs "
+                "is built again; a changed part keeps its name and replaces. It stays this one add-on, under this title.\n"
+                + json.dumps(self._as_built_plan(mine), indent=1))
+
+    @staticmethod
+    def _same(p, a):
+        """A part of a changed plan that is as the built one is (row 267): nothing of it is built again."""
+        def norm(k, x):                                     # what a connection gives by itself is no difference
+            return sorted(set(x or []) - set(CODE_CONNECTION_PASS)) if k == "pass" else (x or None)
+        return p["kind"] == a["kind"] and all(norm(k, p.get(k)) == norm(k, a.get(k)) for k in ("says", "connection", "every", "pass", "brief"))
+
     def propose(self, words, plan):
         """Turns what you asked into one card for the whole add-on: its build list, one bullet a part (a page, a timed job, anything else), and one
         Approve that builds them all (decision 181).  Takes: words (yours, from the turn's record), plan {title, says, parts [{says, kind (page, style,
@@ -556,19 +647,27 @@ class Changes:
         with self._lock:
             with self._db.read() as con:
                 rows = [self._change(r["change"]) for r in con.execute("SELECT change FROM changes_change WHERE card=? ORDER BY change", (str(card),)).fetchall()]
-                talk = con.execute("SELECT id FROM changes_talk WHERE card=?", (str(card),)).fetchone()
+                talk = con.execute("SELECT id, addon FROM changes_talk WHERE card=?", (str(card),)).fetchone()
             if not rows and talk is None:
                 return no("this card proposes no add-on")
             building = any(r["state"] == "approved" for r in rows)
-            if rows and not building and not any(r["state"] in ("proposed", "failed") for r in rows):
-                return no("it is built already; a further change is a new add-on, from Settings' Add an add-on button", "made")
-            got = self._parts(plan, card=True)
+            changing = talk["addon"] if talk is not None else None          # a built add-on's Change card (row 267)
+            if rows and not building and not any(r["state"] in ("proposed", "failed") for r in rows) and not (changing and all(r.get("kept") for r in rows)):
+                return no("it is built already; to change it, press Change next to it in Settings, under Add-ons", "made")
+            mine = next((e for e in self._addons() if e["id"] == changing), None) if changing else None
+            if changing and mine is None:
+                return no("the add-on is not there any more")
+            got = self._parts(plan, card=True, built=mine)
             if isinstance(got, str):
                 return no(got)
             title, says, parts = got
+            if changing:                                    # every part built from a Change card is the same add-on's (row 267)
+                parts = [{**p, "addon": changing} for p in parts]
             by = "addon button" if talk is not None or rows[0].get("by") else None
             if building:                                    # row 258: the user's words during a build are taken in, never dropped
                 return self._take_in(card, rows, parts, str(words).strip(), by)
+            if changing:
+                return self._revise_built(card, talk, mine, parts, str(words).strip(), rows)
             if not rows:                                    # the first build list of the card the Settings button opened (row 236)
                 with self._db.write() as con:
                     group, _ = self._insert(con, str(words).strip(), parts, card=str(card), by=by)
@@ -585,6 +684,26 @@ class Changes:
         return {"change": group, "card": str(card), "state": "proposed", "approve": True,
                 "says": was + "The build list is changed and Approve is offered again for the changed list." if failed else
                 "The build list is changed. Approve builds it."}
+
+    def _revise_built(self, card, talk, mine, parts, words, rows):
+        """Row 267: the plan changed on a built add-on's Change card. Each part as built now is kept and never built again; only a part that differs
+        or is new goes on the build list, marked as this same add-on's, so it stays one add-on. Gives revise's answer."""
+        have = {a["name"]: a for a in self._now_parts(mine)}
+        parts = [{**p, "kept": p["name"] in have and self._same(p, have[p["name"]])} for p in parts]
+        group = (rows[0].get("group") or rows[0]["change"]) if rows else None
+        with self._db.write() as con:
+            con.execute("DELETE FROM changes_change WHERE card=? AND (state IN ('proposed','failed') OR json_extract(data,'$.kept'))", (str(card),))
+            group, ids = self._insert(con, words, parts, group=group, card=str(card), by="addon button")
+            for n, p in zip(ids, parts):
+                if p["kept"]:
+                    con.execute("UPDATE changes_change SET state='made' WHERE change=?", (n,))
+            con.execute("UPDATE changes_talk SET grp=? WHERE id=?", (group, talk["id"]))
+        self._show_card(group)
+        if all(p["kept"] for p in parts):
+            return {"change": group, "card": str(card), "state": "made", "approve": False,
+                    "says": "Nothing on the plan differs from what is built. Say what to change."}
+        return {"change": group, "card": str(card), "state": "proposed", "approve": True,
+                "says": "The build list is changed. Approve builds only the parts that change: " + ", ".join(p["name"] for p in parts if not p["kept"]) + "."}
 
     _SAME = ("kind", "says", "connection", "every", "pass", "brief")
 
@@ -620,6 +739,8 @@ class Changes:
         if "approved" in states:
             more = " What you asked while it was being built is built next." if any(x["state"] == "proposed" for x in group) else ""
             return "Being built now. What comes of it is said on this card." + more, False
+        if all(x.get("kept") for x in group):               # a Change card whose plan differs in nothing from what is built (row 267)
+            return AS_BUILT, False
         failed = [x for x in group if x["state"] == "failed"]
         if failed:
             why = " ".join(_cut(plain(x.get("why")), 1500) for x in failed)
@@ -639,7 +760,7 @@ class Changes:
             return
         first, have = parts[0], {a["name"] for a in self._additions()}
         with self._db.read() as con:                        # a card the Settings button opened keeps its own key (row 236)
-            talk = con.execute("SELECT id FROM changes_talk WHERE grp=?", (first.get("group") or first["change"],)).fetchone()
+            talk = con.execute("SELECT id, addon FROM changes_talk WHERE grp=?", (first.get("group") or first["change"],)).fetchone()
         parts = self._latest(parts)
         state, approve = self._state_words(parts)
         shown = [{**x, "was": x["name"] in have and x["state"] != "made"} for x in parts]
@@ -648,15 +769,17 @@ class Changes:
         # row 257: the program draws the card at once, every time the plan changes: the plan's bullets, Approve while it is offered, and Cancel
         line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
             "kind": "change", "key": f"change-talk-{talk['id']}" if talk else f"change-{g}", "title": first.get("title") or first["name"], "as_is": True,
-            "listed": True, "text": self._build_list(last.get("title"), last.get("plan_says") or last.get("says"), last.get("words"), shown, state),
+            "listed": True, "text": self._build_list(last.get("title"), last.get("plan_says") or last.get("says"), last.get("words"), shown, state,
+                                                     top=ASK_CHANGE if talk and talk["addon"] else ASK_FIRST),
             "buttons": ([{"face": "Approve", "hover": "Builds the add-on on this card, after a copy of anything it changes is saved. You can remove it in "
                                                       "Settings, under Add-ons.",
-                          "does": {"call": "changes.apply", "args": {"change": g}}}] if approve else []) + [self._cancel(g)]}))
+                          "does": {"call": "changes.apply", "args": {"change": g}}}] if approve else []) + [self._cancel(g, built=bool(talk and talk["addon"]))]}))
 
     @staticmethod
-    def _cancel(ref):
-        """The add-on card's Cancel (row 257): closes the card and builds nothing; ref is its group, or talk-<n> before it has a plan."""
-        return {"face": "Cancel", "hover": CANCEL_HOVER, "does": {"call": "changes.undo", "args": {"cancel": str(ref)}}}
+    def _cancel(ref, built=False):
+        """The add-on card's Cancel (row 257): closes the card and builds nothing; ref is its group, or talk-<n> before it has a plan. built: on a
+        Change card, which leaves the add-on as built (row 267)."""
+        return {"face": "Cancel", "hover": CHANGE_CANCEL_HOVER if built else CANCEL_HOVER, "does": {"call": "changes.undo", "args": {"cancel": str(ref)}}}
 
     @staticmethod
     def _latest(rows):
@@ -871,7 +994,8 @@ class Changes:
         a = {"name": c["name"], "kind": c["kind"], "on": True, "pass": c["pass"], "brief": c["brief"], "every": c["every"], "says": c["says"],
              "change": c["change"], "why_off": "", "connection": c.get("connection") or None,
              # row 255: the add-on it is part of, kept with it: one entry in Settings, one section, one Remove
-             "addon": was.get("addon") or str(c.get("group") or c["change"]), "addon_title": was.get("addon_title") or c.get("title") or c["name"],
+             # row 267: a part a Change adds is the same add-on's
+             "addon": was.get("addon") or c.get("addon") or str(c.get("group") or c["change"]), "addon_title": was.get("addon_title") or c.get("title") or c["name"],
              "addon_says": was.get("addon_says") or c.get("plan_says") or c["says"],
              "last": "2000-01-01T00:00:00" if c["kind"] == "timed job" and isinstance(c["every"], int) else _now()}   # one on an interval runs at the next look; a daily one at its time
         self._keep(c["name"], a)
@@ -934,6 +1058,8 @@ class Changes:
                 return {"undone": True}
             if c["state"] == "proposed":
                 return {"undone": False, "why": "it was never made"}
+            if c.get("kept"):                               # a part a Change card left as built: no copy was saved for it (row 267)
+                return {"undone": False, "why": "that part was left as it was built, so nothing of it was changed"}
             with self._db.read() as con:
                 later = con.execute("SELECT 1 FROM changes_change WHERE name=? AND change<>? AND state IN ('approved','made') AND change IN "
                                     "(SELECT change FROM changes_change WHERE json_extract(data,'$.approved') > ?)",
@@ -1027,6 +1153,13 @@ class Changes:
                     cards.append(x["card"])
             if a["kind"] == "connector":
                 self.load(kind="connector")
+        with self._db.read() as con:                        # its Change cards close too, and what they planned is never built (row 267)
+            talks = [dict(r) for r in con.execute("SELECT card, grp FROM changes_talk WHERE addon=? AND card IS NOT NULL", (addon,))]
+        for t in talks:
+            for x in self._group(self._change(t["grp"]) or {"change": t["grp"], "group": t["grp"]}) if t["grp"] is not None else []:
+                if x.get("state") not in (None, "undone"):
+                    self._state(x, "undone", "removed")
+            cards.append(t["card"])
         for card in dict.fromkeys(cards):
             line(self.desk, "cards.close", lambda card=card: self.desk.cards.close(card=card, reason="removed", evidence="your press on Remove"))
         self.desk.log.warning("record %s %s", "removed", {"add-on": mine["title"], "parts": mine["parts"], "copy": where})
@@ -1046,6 +1179,8 @@ class Changes:
         rows = [x for x in rows if (x.get("group") or x["change"]) == group]
         card = card or next((x["card"] for x in rows if x.get("card")), None)
         for x in reversed(rows):
+            if x.get("kept"):                               # a part a Change card left as built (row 267): it stays as it is
+                continue
             running = x["state"] == "approved"              # its run puts back what it writes after this, when it ends (_built)
             if x["state"] in ("approved", "made"):
                 self._stop_it(x["name"], x["kind"])

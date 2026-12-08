@@ -988,7 +988,7 @@ var DeskCards = (function () {
         if (d.state === "not_known") {
           top.textContent = "Not known whether this went. Send is off until the assistant sees that it went, or you check.";
           const b = el("button", { type: "button", class: "altbtn", on: { click: async () => {
-            b.disabled = true; const r = await hold(view, () => press("checked_not_sent", { draft: d.id })); await readDrafts(); paint(r && r.send_again ? "Noted. Send is back." : unsure(r, "the assistant noted that"));
+            b.hidden = true; const r = await hold(view, () => press("checked_not_sent", { draft: d.id })); await readDrafts(); paint(r && r.send_again ? "Noted. Send is back." : unsure(r, "the assistant noted that"));
           } } }, "I checked: it was not sent");
           box.append(bar(b, said)); return;
         }
@@ -1010,10 +1010,10 @@ var DeskCards = (function () {
         if (d.send_on === false) send.disabled = true;
         const edit = EDITABLE.includes(d.kind) ? el("button", { type: "button", class: "sendbtn", on: { click: () => change(d) } }, "Edit") : null;
         const drop = el("button", { type: "button", class: "sendbtn", on: { click: async () => {
-          drop.disabled = true; told.delete(key);
+          drop.hidden = true; told.delete(key);                 // row 263: gone at its press
           const r = await hold(view, () => press("draft", { draft: { id: d.id, drop: true } }));
           if (isLost(r)) { noAnswer("drop", d); await readDrafts(); paint(); return; }
-          if (bad(r)|| r.drafted === false) { drop.disabled = false; said.textContent = "Not dropped: " + why(r); return; }
+          if (bad(r)|| r.drafted === false) { drop.hidden = false; said.textContent = "Not dropped: " + why(r); return; }
           drafts.delete(key); paint("Dropped. Nothing was sent.");
         } } }, "Drop");
         box.append(bar(send, edit, drop, said));
@@ -1023,12 +1023,12 @@ var DeskCards = (function () {
         const f = {}, text = d.kind === "text", field = (k, l, v) => { f[k] = el("input", { class: "fld", type: "text" }); f[k].value = v; return el("label", {}, l, f[k]); };
         const body = el("textarea", { class: "fld", "aria-label": "Words" }), note = el("span", { class: "nl", role: "status" }); body.value = str(d.body);
         const save = el("button", { type: "button", class: "sendbtn", on: { click: async () => {
-          save.disabled = true; told.delete(key); note.textContent = "";
+          save.hidden = true; told.delete(key); note.textContent = "";
           const split =(s) => s.split(/[,;](?=(?:[^"]*"[^"]*")*[^"]*$)/).map((x) => x.trim()).filter(Boolean);
           const draft = text ? { id: d.id, body: body.value } : { id: d.id, to: split(f.to.value), cc: split(f.cc.value), bcc: split(f.bcc.value), subject: f.subject.value, body: body.value };
           const r = await hold(view, () => press("draft", { draft }));
           if (isLost(r)) { noAnswer("save", drafts.get(key) || d); note.textContent = unsure(r, "this was saved"); return; }      // his words stay here
-          if (bad(r)|| r.drafted === false) { save.disabled = false; note.textContent = "Not saved: " + why(r); return; }
+          if (bad(r)|| r.drafted === false) { save.hidden = false; note.textContent = "Not saved: " + why(r); return; }
           await readDrafts(); paint("Changed. Nothing is sent yet.");
         } } }, "Save");
         box.replaceChildren(el("span", { class: "pvh" }, "Change the draft. Nothing is sent."),
@@ -1156,7 +1156,8 @@ var DeskCards = (function () {
         if (isLost(r)) { locks.set(k, { at: Date.now() + LATE, then, owed: true }); watch(); } else if (r.queued != null && r.ok !== false) locks.set(k, { at: Date.now() }); else locks.delete(k);
         markLocks();
       }
-      function markLocks() { card.querySelectorAll("button[data-lock]").forEach((b) => { if (locks.has(b.getAttribute("data-lock"))) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled"); }); }
+      // row 263: a pressed button is gone from its press until its work is over, here and, by the record's pressed mark, in every other open tab
+      function markLocks() { card.querySelectorAll("button[data-lock]").forEach((b) => { b.hidden = locks.has(b.getAttribute("data-lock")) || !!(b.spec && b.spec.pressed); }); }
       view.late = (then) => unlock(Symbol("late"), null, then);
       // the desk was read again after a press with no answer: where the card stands now. A kept row goes when the card is closed.
       view.now = () => {
@@ -1325,7 +1326,14 @@ var DeskCards = (function () {
             return b.kind === "standard" && (b.name === "hide" || b.name === "spam") ? el("span", { class: "fanw" }, n) : withShows(b, n);
           })));
         copts.hidden = !copts.children.length;
+        markLocks();
         const n = was1 && row().find((x) => x.getAttribute("data-button") === was1); if (n) n.focus({ preventScroll: true });
+      }
+      // row 265: a button tagged as closing closes the card at its press, before the assistant answers; refused, the card opens again with the reason
+      function shutAtPress(b) { leaving = ""; setOpen(false); fade("Closed with " + str(b.face) + "."); }
+      function backIfRefused(r) {
+        if (!(bad(r) || r.done === false) || (r && r.repeat)) return false;
+        view.unfade(); if (body.hidden) setOpen(true); return true;
       }
       function drawFailed() {
         const f = view.card.failed; fail.hidden = !f; fail.replaceChildren(); if (!f) return;
@@ -1364,8 +1372,11 @@ var DeskCards = (function () {
         log.add("you", mine, mine, str(b.face));
         if (k === "remind") { locks.delete(key); markLocks(); remindRow = dayPicker(log, w[0], tomorrow(), "Remind me then", (until) => tell(b, { choice: { until } }), view, w[1], true); return; }
         if (k === "unsub") keepRow = true;
+        const closing = !!b.closes_card && k !== "cal" && !(k === "got" && list(view.card.sub_cards).some((s) => s.state !== "closed"));
+        if (closing) shutAtPress(b);
         log.busy(true);
         const r = await tell(b, {}); log.busy(false); unlock(key, r, () => log.add("card", view.now()));
+        if (closing && backIfRefused(r)) { log.add("card", no(r)); return; }
         if (r && r.form) { log.add("card", [w[0], becomes(w[1])]); calForm(log, r.form, (choice) => tell(b, { choice }), view); return; }
         if (k === "got" && r && r.done) { got(); return; }
         const okay = await answer(r, view, log, w[0], w[1]);
@@ -1392,8 +1403,11 @@ var DeskCards = (function () {
         const a = view.card.about || {}, mail = a.message_id && (a.channel || "email") === "email";
         // This kind with the card's own kind words: this one press makes the rule and puts it in use (decisions 104, 105)
         const kindNow = how === "kind" && hide ? str(view.card.hide_kind).trim() : "";
+        const closing = !!b.closes_card && (how === "addr" || !!kindNow);         // the choice that carries it closes the card at once (row 265)
+        if (closing) shutAtPress(b);
         const r = await tell(b, how === "addr" ? { choice: { by: "address" } } : kindNow ? { choice: { by: "kind", words: kindNow } } : {});
         log.busy(false); unlock(key, r, () => log.add("card", view.now()));
+        if (closing) backIfRefused(r);
         if (bad(r) || r.done === false) { log.add("card", no(r)); return; }
         const addr = str(view.card.hide_from) || str(r.sender) || str(view.card.sender) || "this sender", acct = mail && a.mailbox ? " (" + a.mailbox + ")" : "";
         // Take back also drops the rule this press made (decision 110)
