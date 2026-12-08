@@ -1,7 +1,7 @@
 """Secrets (map part "accounts"): the desk's own keys, locked to the Windows account with DPAPI.
 
 Kept in <data>\\secrets.dpapi as name -> DPAPI blob; a blob opens only for the same Windows account on this computer.
-Names in use: "page password", "claude signin", "link token" (the add-on's link), "door token" (the add-on's own door),
+Names in use: "page password", "link token" (the add-on's link), "door token" (the add-on's own door),
 "connector pass" (the Claude app connector), "push keys", "phone address", "addition:<name>".
 There is no tool for this part: the tool door has no line to it, so no helper can read a key.
 """

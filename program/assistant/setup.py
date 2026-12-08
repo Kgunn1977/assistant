@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 
+from assistant import runner as _runner
 from assistant.app import BUILD_ROOT, not_built
 from assistant.index import line
 
@@ -316,32 +317,26 @@ class Setup:
         return ""
 
     def _do_claude(self, g):
-        token = re.sub(r"\s+", "", str(g.get("code") or ""))             # a command window breaks a long code over lines
-        if not re.fullmatch(r"[\w.-]{40,400}", token):
-            return "That is not the whole code. It is one long line that starts with sk-ant-oat."
+        """The assistant's one Claude sign-in (Decisions log row 207): Sign in starts Claude's own sign-in in the assistant's Claude folder (the
+        runner's, the same as every run's); Check reads whether that folder is signed in. No code is asked for or kept."""
+        if g.get("signin"):
+            self.desk.runner.app_signin()
+            return "A browser page opened: sign in to Claude there and press Authorize, then press Check."
         program = self._claude or shutil.which("claude")
         if not program:
             return "The claude program is not on this computer."
-        model = self.desk.settings.get("ai_model") or "opus"
-        config = os.path.join(self.desk.data_dir, "claude")
-        os.makedirs(config, exist_ok=True)
-        env = {k: v for k, v in os.environ.items() if not re.match(r"CLAUDE|ANTHROPIC", k, re.I)}
-        env.update(CLAUDE_CODE_OAUTH_TOKEN=token, CLAUDE_CONFIG_DIR=config)
-        empty = os.path.join(self.desk.data_dir, "runs", "empty", "setup")
-        os.makedirs(empty, exist_ok=True)
-        code, said = self._run([program, "-p", "--model", model, "--output-format", "json", "--tools", "", "--mcp-config", '{"mcpServers":{}}',
-                                "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"],
-                               env=env, timeout=180, cwd=empty, input="Answer with the one word: ready")
+        env = {k: v for k, v in os.environ.items() if not re.match(r"CLAUDE|ANTHROPIC|DESK_", k, re.I)}
+        env["CLAUDE_CONFIG_DIR"] = _runner._app_home()
+        _, said = self._run([program, "auth", "status", "--json"], env=env, timeout=60)
         try:
             got = json.loads(next(x for x in said.splitlines() if x.lstrip().startswith("{")))
         except (StopIteration, ValueError):
             got = {}
-        if code or got.get("is_error") or not got.get("result"):
-            return "Claude did not take the code: " + (str(got.get("result") or said).replace(token, "[removed]").strip()[:300] or "it said nothing")
-        self.desk.accounts.secret(name="claude signin", keep=token)
+        if got.get("loggedIn") is not True:
+            return "Claude is not signed in for the assistant yet. Press Sign in, then Authorize on the page that opens, then Check."
         if getattr(self.desk, "tools", None) is not None and not self.desk.accounts.secret(name="connector pass"):      # for the plugin's mail connector
             self.desk.accounts.secret(name="connector pass", keep=self.desk.tools.issue_pass(role="app")["pass"])
-        self._done("claude", f"Claude ({model}) answered a test question with this sign-in.")
+        self._done("claude", "Claude is signed in for the assistant.")
         return ""
 
     def _addon(self):
@@ -715,12 +710,9 @@ class Setup:
                 "buttons": [{"face": "Keep it", "given": {}}]}
 
     def _card_claude(self, c):
-        return {"says": ["If the setup opened a black window asking you to sign in, use it. If not: press the Windows key, type cmd, press Enter, type the line below and press Enter.",
-                         "Your browser opens: sign in and allow it.",
-                         "The black window then shows one long code. Select it, press Enter to copy it, and paste it here with Ctrl+V.",
-                         "The assistant tries it with one short question."],
-                "commands": [{"for": "In the black window", "text": "claude setup-token"}],
-                "fields": [self._field("code", "The code", "password")], "buttons": [{"face": "Try it and keep it", "given": {}}]}
+        return {"says": ["Press Sign in. A browser page opens: sign in to Claude there and press Authorize.",
+                         "Then press Check. Every part of the assistant uses this one sign-in."],
+                "buttons": [{"face": "Sign in", "given": {"signin": True}}, {"face": "Check", "given": {}}]}
 
     def _card_addon(self, c):
         made = self._addon()

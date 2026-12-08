@@ -206,12 +206,14 @@ var DeskCards = (function () {
     }
     pick(look, [opts.look, keep("look"), "glass"]); pick(theme, [opts.theme, keep("theme"), "dark"]); applyStyle();       // what the desk has saved, then what this browser remembers
     look.onchange = theme.onchange = () => { applyStyle(); keep("look", look.value); keep("theme", theme.value); placeFan(); if (opts.onStyle) opts.onStyle(look.value, theme.value); relook(); };      // the page's whole look first, so a card's frame takes all of it
+    // a theme that follows Windows: when Windows switches between light and dark, the page repaints itself first, then every open card frame takes the new look
+    if (window.matchMedia) matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => setTimeout(relook, 0));
 
     // ------------------------------------------------------------------- decision 183: what a smart card shows besides its words
     // A placed view: the page's own drawing of the thing itself, filled with this card's items. A file, an item found in the look-back and a mail
     // conversation open here as the reader opens them; the others are drawn by their own tab (opts.view).
     async function placeView(view, one, v) {
-      if (v.kind === "file" || v.kind === "item") { one.append(await showSource(v.source, kindOf(view.card))); return; }
+      if (v.kind === "file" || v.kind === "item") { one.append(await showSource(Object.assign({}, v.source, v.source && v.source.card_file ? { card: view.card.card } : {}), kindOf(view.card))); return; }
       if (v.kind === "thread" && v.channel === "email") { for (const s of list(v.messages)) one.append(await showSource(s, "email")); return; }
       const n = opts.view ? opts.view(v, view.card.card) : null;
       one.append(n || none("This can be seen in its own tab."));
@@ -508,7 +510,20 @@ var DeskCards = (function () {
       const outer = outerRoot();
       return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + esc(rules) + '">' +
         '<style nonce="' + key + '">' + pageSheets(lookNow()).replace(/<\/style/gi, "<\\/style") + "</style><script>(" + faceBoot + ")(" + JSON.stringify(word) + ")<\/script></head><body>" +
-        "<div" + attrs(outer).replace(/ id="[^"]*"/, "") + ' id="root"><div' + attrs(root).replace(/ id="[^"]*"/, "") + ' id="deskcards">' + str(html) + "</div></div></body></html>";      // the page's own two roots, so its sheets apply as on the page
+        "<div" + attrs(outer).replace(/ id="[^"]*"/, "") + ' id="root"><div' + attrs(root).replace(/ id="[^"]*"/, "") + ' id="deskcards">' + ownOnly(html) + "</div></div></body></html>";      // the page's own two roots, so its sheets apply as on the page
+    }
+    // The form's markup is read here first, by a parser that never makes a shadow root of its own, and only what the interface allow-list gives (the
+    // frame's own list, read from its boot) is put in the frame: a root the markup declares (template shadowrootmode) would be drawn by the frame's
+    // parser before any of its checks, and without the page's sheets.
+    const FACE_OK = JSON.parse(String(faceBoot).match(/var OK = (\{.*?\});/)[1]);
+    function ownOnly(html) {
+      const doc = new DOMParser().parseFromString("<!doctype html><body>" + str(html), "text/html");
+      for (const e of [...doc.body.querySelectorAll("*")]) {
+        const t = e.localName, ok = FACE_OK[t];
+        if (!ok || t === "html" || t === "head" || t === "body") { e.remove(); continue; }
+        for (const a of [...e.attributes]) if (!(FACE_OK["*"].includes(a.name) || ok.includes(a.name) || /^aria-[a-z-]+$/.test(a.name))) e.removeAttribute(a.name);
+      }
+      return doc.body.innerHTML;
     }
     function relook() {
       const lookAttrs = lookNow(), sheet = pageSheets(lookAttrs);       // the new look's roots and the sheet for that look alone
@@ -737,6 +752,7 @@ var DeskCards = (function () {
     let from = null, readNo = 0, urls = [];
     async function showSource(s, kind) {
       const box = el("article", { class: "mail-msg" });
+      if (s && s.card_file) return showFile(s, box);                  // a file on the card itself (act attach, 0.1.35)
       if (!s || !s.message_id) { box.append(none("This line has no " + (kind === "email" ? "email" : "message") + " behind it.")); return box; }
       if (s.part || s.name) return showFile(s, box);
       if (s.channel && s.channel !== "email") {
@@ -759,11 +775,12 @@ var DeskCards = (function () {
       return box;
     }
     async function showFile(s, box) {
-      const r = await read("attachment", { mailbox: s.mailbox, message_id: s.message_id, date: s.date, part: s.part, name: s.name });
-      const name = (r && r.name) || s.name || "Attached file", type = str(r && r.type).split(";")[0].trim();
+      const r = s.card_file ? await read("card_file", { card: s.card, name: s.card_file })
+        : await read("attachment", { mailbox: s.mailbox, message_id: s.message_id, date: s.date, part: s.part, name: s.name });
+      const name = (r && r.name) || s.card_file || s.name || "Attached file", type = str(r && r.type).split(";")[0].trim();
       box.append(el("div", { class: "ms" }, name));
       if (bad(r) || !r.base64) { box.append(none("This file could not be opened. " + why(r))); return box; }
-      if (!SHOWABLE.test(type)) { box.append(none("This kind of file cannot be shown here. It is attached to the email.")); return box; }
+      if (!SHOWABLE.test(type)) { box.append(none("This kind of file cannot be shown here. " + (s.card_file ? "It is kept with this card." : "It is attached to the email."))); return box; }
       const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
       if (/^text/i.test(type)) { box.append(el("pre", { class: "src-text" }, new TextDecoder().decode(bytes))); return box; }
       const url = URL.createObjectURL(new Blob([bytes], { type })); urls.push(url);
@@ -1093,6 +1110,11 @@ var DeskCards = (function () {
       n.spec = b;
       return n;
     }
+    // what a press will do, drawn under its button in plain words from the press's own items (shows; never the hover words)
+    function withShows(b, n) {
+      const s = list(b.shows).map(str).filter(Boolean);
+      return s.length ? el("span", { class: "pshoww" }, n, el("ul", { class: "pshows" }, s.map((l) => el("li", {}, l)))) : n;
+    }
     // what the desk answered, put in the log of the card or of the sub-card; gives true when the desk did it or took it on
     async function answer(r, view, log, words, state) {
       if (bad(r) || r.done === false || r.drafted === false) { log.add("card", no(r)); return false; }
@@ -1303,7 +1325,7 @@ var DeskCards = (function () {
         copts.replaceChildren(...(view.card.status === "closed" ? [el("button", { class: "btn opt std", type: "button", title: "Puts this card back on the list.", "data-reopen": true }, "Open again")]
           : list(view.card.buttons).map((b) => {
             const n = button(b, "data-std"); n.setAttribute("data-lock", keyOf(b));
-            return b.kind === "standard" && (b.name === "hide" || b.name === "spam") ? el("span", { class: "fanw" }, n) : n;
+            return b.kind === "standard" && (b.name === "hide" || b.name === "spam") ? el("span", { class: "fanw" }, n) : withShows(b, n);
           })));
         copts.hidden = !copts.children.length;
         const n = was1 && row().find((x) => x.getAttribute("data-button") === was1); if (n) n.focus({ preventScroll: true });
@@ -1462,7 +1484,7 @@ var DeskCards = (function () {
           if (to !== "open") pressed = false;
           if (to !== "waiting") dlog.clear();
           const k = JSON.stringify(s.buttons || []);
-          if (k !== buttons && !inside(sopts)) { buttons = k; sopts.replaceChildren(...list(s.buttons).map((b) => { const n = button(b, "data-act"); n.setAttribute("data-lock", keyOf(b, s.sub_card)); return n; })); sopts.hidden = !sopts.children.length; }
+          if (k !== buttons && !inside(sopts)) { buttons = k; sopts.replaceChildren(...list(s.buttons).map((b) => { const n = button(b, "data-act"); n.setAttribute("data-lock", keyOf(b, s.sub_card)); return withShows(b, n); })); sopts.hidden = !sopts.children.length; }
           l.update(s.log);
           if (fresh && s.draft && to === "open" && !l.has(s.draft)) l.draft(s.draft);
           fresh = false;

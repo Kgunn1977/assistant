@@ -31,21 +31,42 @@ OPS = {
     "mail": ["find", "search", "read", "attachment", "accounts", "calendars", "events", "contacts",
              "mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
              "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "draft"],
-    "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card", "build_list"],
+    "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card", "build_list", "attach"],
     "main": ["ask_card", "reserved", "propose_change", "open_card", "close_card"],
     "app": ["mark", "send"],
     "apptools": ["list", "use", "check", "answer"],
 }
+# Every door op in plain words, for every place that shows a pass, a tool or a mark to the user (0.1.35 design 4.11); never the op's own name.
+PLAIN = {"look.cards": "read your cards", "look.past_card": "read your past cards", "look.rules": "read your rules", "look.texts": "read your texts",
+         "look.text_file": "put a text's file on its card", "look.text_link": "check the phone link", "look.hide_list": "read your hide list",
+         "look.formats": "read the card formats", "mail.find": "search your mail", "mail.search": "search your mailboxes", "mail.read": "read your mail",
+         "mail.attachment": "open mail attachments", "mail.accounts": "list your mailboxes", "mail.calendars": "list your calendars",
+         "mail.events": "read your calendar", "mail.contacts": "read your contacts", "mail.mark_read": "mark mail read", "mail.mark_unread": "mark mail unread",
+         "mail.flag": "flag mail", "mail.unflag": "unflag mail", "mail.move": "move mail", "mail.take_back": "take mail back",
+         "mail.archive": "archive mail on your press", "mail.trash": "trash mail on your press", "mail.delete_forever": "delete mail for good on your words",
+         "mail.event_add": "add calendar entries", "mail.event_change": "change calendar entries", "mail.event_remove": "remove calendar entries",
+         "mail.contact_add": "add contacts", "mail.contact_change": "change contacts", "mail.contact_remove": "remove contacts on your press",
+         "mail.draft": "write drafts for you to send", "act.write": "write its cards", "act.close": "close its cards", "act.sub_close": "close parts of its cards",
+         "act.wait": "park its cards", "act.draft": "write drafts for you to send", "act.propose": "propose rules", "act.vote": "vote on rules",
+         "act.rule_used": "note the rules it used", "act.bring_in": "bring its messages into your mail and texts", "act.own_card": "make its own cards",
+         "act.build_list": "change an add-on's build list", "act.attach": "put files on its cards", "main.ask_card": "ask a card",
+         "main.reserved": "ask for your Allow", "main.propose_change": "propose a change", "main.open_card": "open a card", "main.close_card": "close a card",
+         "app.mark": "mark the Claude app's sends", "app.send": "send from the Claude app", "apptools.list": "list your connections",
+         "apptools.use": "use your connections", "apptools.check": "check each step with the assistant's gate", "apptools.answer": "read its own answers",
+         "ask": "ask the main chat"}
+
+
+def plain(op, connection=None):
+    """A door op in plain words; apptools.use with its connection names the connection ("use your Ramp connection")."""
+    if op == "apptools.use" and connection:
+        return f"use your {re.sub(r'^claude_ai_', '', str(connection)).replace('_', ' ')} connection"
+    return PLAIN.get(str(op), "use a tool of the assistant")
+
+
 CHANGES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
            "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove"}
 APP_STALE_S = 86400   # the connector list is looked up again after a day (decision 157)
-ROLES = ("card", "sorting", "main", "builder", "addition", "page", "app", "apprun", "interface")
-# A turn held to one add-on's connection (a page add-on's question, or a helper on a card an add-on made) may use only these: reading, its own card,
-# drafts and marks through the gate, and its one connection. Nothing that asks the main session or a card, starts another run, opens a page, runs
-# an added tool or makes a rule; a tool not named here, a new one too, is refused (deny by default).
-HELD_OK = {"look.cards", "look.rules", "look.past_card", "look.texts", "look.text_file", "look.formats", "mail.find", "mail.search", "mail.read", "mail.attachment",
-           "mail.accounts", "mail.calendars", "mail.events", "mail.contacts", "act.write", "act.close", "act.sub_close", "act.wait", "act.draft",
-           "mail.draft", "mail.mark_read", "mail.mark_unread", "mail.flag", "mail.unflag", "apptools.list", "apptools.use"}
+ROLES = ("card", "sorting", "checker", "main", "builder", "addition", "page", "app", "apprun", "interface")
 
 
 # what mail.find takes, by Index.search's own names; "person" is its "who" (a request's "who" is the asker, from the pass)
@@ -166,13 +187,16 @@ class Tools:
         return getattr(self.desk, part, None) is not None
 
     # -------------------------------------------------------------------------------------------- issue_pass
-    def issue_pass(self, role=None, card=None, turn=None, tools=None, end=None, job=None, action=None, run_tools=None, connection=None, exact=None):
+    def issue_pass(self, role=None, card=None, turn=None, tools=None, end=None, job=None, action=None, run_tools=None, connection=None, exact=None,
+                   folder=None, cwd=None, seen=None, asker=None, show_card=None):
         """A pass naming the role and the card, new each turn, refused once the turn has ended.
-        Takes: role (card, sorting, main, builder, addition, page, app, apprun), job, action, run_tools (role apprun
-        only: the connector run's job, its one waiting action, its own allowed tools, exact: an exact read's one input, as JSON), card, turn (the server's record of the turn:
+        Takes: role (card, sorting, checker, main, builder, addition, page, app, apprun), job (the run's job), action (an Allow run's one kept call),
+        run_tools and exact (an exact read: its one tool and its one input, as JSON), folder (a builder's additions folder), cwd (where the run
+        starts), seen (every web address in the run's message and brief: the run may open these), asker and show_card (a task run: who hears it,
+        and where its waits show), card, turn (the server's record of the turn:
         {message_id, words} of your own message for a main turn, or what was typed on a card), tools (an addition's or a
-        page piece's named tools), connection (an addition's or page piece's one Claude connection, by its record; none: it gets no apptools,
-        and a page piece's asks start main turns held to that one, or to none); or end (a pass): the turn has ended, drop it.
+        page piece's named tools), connection (an addition's or page piece's own Claude connection, by its record); or end (a pass): the turn has
+        ended, drop it. The gate's check (gate.app_check) reads and keeps its run's state on this pass (seen addresses, used press items).
         A card's turn also says: yes (the pressed button's one-use yes {id, type, items}, made by cards.press; it works
         once and dies with the pass), yours (True: your press or words started it), shown (True: you have been shown the
         card), not_shown (sub-cards you have not been shown), own_sent (True: the card was made from a question or promise
@@ -195,8 +219,9 @@ class Tools:
             raise ValueError("a card's pass names its card")
         with self._lock:
             self._passes[token] = {"role": role, "card": None if card is None else str(card), "turn": dict(turn or {}),
-                                   "tools": list(tools or []), "made": dt.datetime.now().isoformat(),
-                                   **({"job": job, "action": action, "run_tools": list(run_tools or []), "exact": exact} if role == "apprun" else {}),
+                                   "tools": list(tools or []), "made": dt.datetime.now().isoformat(), "job": job, "action": action,
+                                   "run_tools": list(run_tools or []), "exact": exact, "folder": folder, "cwd": cwd, "seen": list(seen or []),
+                                   "asker": asker, "show_card": None if show_card is None else str(show_card),
                                    **({"connection": str(connection) if connection else None} if role in ("addition", "page") else {})}
         return {"pass": token}
 
@@ -256,8 +281,6 @@ class Tools:
         ok = self.desk.gate.allowed(role=p["role"], tool=name, named=p["tools"]) or {}
         if not ok.get("allowed"):
             return _refused(ok.get("why") or f"{p['role']} may not use {name}")
-        if "only_connection" in (p["turn"] or {}) and name not in HELD_OK:          # deny by default: nothing that starts a run or reaches another connection
-            return _refused(f"a turn held to one add-on's connection may not use {name}")
         if p["role"] in ("card", "addition"):
             args["card"] = p["card"]
         args["who"] = who
@@ -279,9 +302,7 @@ class Tools:
         if tool == "act":
             return self.act(action=args)
         if tool == "ask":
-            args.pop("only_connection", None)                       # never from the request
-            if p["role"] == "page":                                 # a page piece's ask: the turn it starts may use only its add-on's connection
-                args["only_connection"] = p.get("connection") or ""
+            args.pop("only_connection", None)                       # a page piece's ask is a normal main turn (0.1.35 design 4.6)
             return self.ask(card=None if p["role"] == "page" else p["card"], request=args)      # a page piece's pass names its add-on, never a card
         if tool == "main":
             if args["op"] in ("propose_change", "open_card", "close_card"):      # only in a turn your own chat message started
@@ -378,17 +399,17 @@ class Tools:
 
     # ----------------------------------------------------------------------------------------------- apptools
     def apptools(self, request, run=None):
-        """Every tool his Claude app has (note 49).  Takes: request {op: list | use (connector, task) | check (tool,
-        input)}; run (the pass: list and use for card helpers and the main session, and for an addition only its one connection (its
-        answer shows in the chat); check only for a connector run's own pass, for that run's job).  Gives: list {"connectors": [{name, tools: [{name, marks}]}], "left_out"};
-        use {"queued": job}, or for a name not on the list the list; check {"allow": bool, "why"}."""
+        """Every tool his Claude app has (note 49).  Takes: request {op: list | use (connector, task) | check (tool, input, event, result)}; run
+        (the pass: list and use for card helpers, the main session, add-ons and page pieces, every connection (0.1.35 design 4.6); check for any
+        Claude run's own hook, for that run's job: the one gate check in front of every call).  Gives: list {"connectors": [{name, tools: [{name,
+        marks}]}], "left_out"}; use {"queued": job} (a task run, every tool under the gate), or for a name not on the list the list; check {"allow":
+        bool, "why", "wait"} / {"ok": True} after a call."""
         op, who = request.get("op"), request.get("who") or {}
         if op == "check":
-            if (run or {}).get("role") != "apprun":
-                return _refused("check is only for a connector run's own pass")
-            if request.get("job") is not None and str(request["job"]) != str(run.get("job")):
+            if request.get("job") is not None and str(request["job"]) != str((run or {}).get("job")):
                 return _refused("that pass is for another run")
-            return self.desk.gate.app_check(run, request.get("tool"), request.get("input"))
+            return self.desk.gate.app_check(run, request.get("tool"), request.get("input"), result=request.get("result"),
+                                            event="post" if request.get("event") == "post" else "pre")
         try:
             with open(os.path.join(self.desk.data_dir, "app_tools.json"), encoding="utf-8") as f:
                 kept = json.load(f)
@@ -398,15 +419,7 @@ class Tools:
                                                           for t, v in ((c or {}).get("tools") or {}).items()]}
                                 for name, c in (kept.get("connectors") or {}).items()], "left_out": kept.get("left_out") or []}
         run = run or {}
-        own = run.get("role") in ("addition", "page")                  # an add-on's program or its page: its own connection, its answers back to it
-        held = own or "only_connection" in (run.get("turn") or {})     # or a turn a page piece's ask started
-        mine = (run.get("connection") if own else (run.get("turn") or {}).get("only_connection")) or None
-        if held:
-            if not mine:
-                return _refused("this add-on names no Claude connection")
-            shown = {"connectors": [c for c in shown["connectors"] if c["name"] == mine], "left_out": []}
-            if op == "use" and request.get("connector") != mine:
-                return _refused(f"this add-on may use only its own connection, {mine}")
+        own = run.get("role") in ("addition", "page")                  # an add-on's program or its page: its answers come back to it
         if op == "answer":                                      # an add-on's own ask, by its id: waiting, or its answer (decision 163)
             if not own:
                 return _refused("answer is only for an add-on's own asks")
@@ -416,7 +429,7 @@ class Tools:
         if op == "list":
             path = os.path.join(self.desk.data_dir, "app_tools.json")
             old = not os.path.isfile(path) or time.time() - os.path.getmtime(path) > APP_STALE_S
-            if not held and old and self._has("runner") and getattr(self.desk.runner, "app_look", None):    # never looked up, or a day ago (decision 157)
+            if old and self._has("runner") and getattr(self.desk.runner, "app_look", None):    # never looked up, or a day ago (decision 157)
                 got = line(self.desk, "runner.app_look", lambda: self.desk.runner.app_look()) or {}
                 if not shown["connectors"]:
                     shown["looking"] = ("Your Claude app's connectors are being looked up now. Ask again in a minute or two." if "queued" in got
@@ -433,11 +446,11 @@ class Tools:
             ask, token = str(request.get("ask") or "")[:80] or secrets.token_hex(8), secrets.token_hex(8)
             self.desk.changes.app_asked(addition=run.get("card"), ask=ask, token=token)          # kept first, so no answer comes before it
             asker = {"call": "changes.app_answer", "args": {"addition": run.get("card"), "ask": ask, "token": token}}
-            if request.get("tool"):                             # an exact read: one reading tool of its own connection, its own result back (decision 167)
-                tool = str(request["tool"])
+            if request.get("tool"):                             # an exact read: one reading tool of that connection, its own result back (decision 167)
+                tool, conn = str(request["tool"]), str(request.get("connector"))
                 marks = {t["name"]: t["marks"] for c in shown["connectors"] for t in c["tools"]}
                 why = ("input must be the tool's input, as an object" if not isinstance(request.get("input", {}), dict) else
-                       f"{tool} is not one of {mine}'s tools" if not tool.startswith(f"mcp__{mine}__") or tool not in marks else
+                       f"{tool} is not one of {conn}'s tools" if not tool.startswith(f"mcp__{conn}__") or tool not in marks else
                        f"{tool} is not marked as a reading tool, so it is only asked for in plain words" if marks[tool] != "reads" else None)
                 if why:
                     self.desk.changes.app_answer(**asker["args"], done={"ok": False, "why": why})
@@ -629,14 +642,38 @@ class Tools:
                                              evidence=a.get("evidence"))
         if op == "wait":
             return self.desk.cards.wait(card=card, sub_card=a.get("sub_card"), until=a.get("until"), whose=a.get("whose"))
-        if op == "build_list":                                  # his words on an add-on's card change its build list (decision 181)
+        if op == "build_list":                                  # the user's words on an add-on's card change its build list (decisions 181, 204)
             if not self._has("changes"):
                 return {"ok": False, "not_built": "changes"}
             return self.desk.changes.revise(card=card, plan=a.get("plan"), words=turn.get("words") if turn.get("yours") else None)
-        if op == "own_card":
-            return self.desk.cards.open_note(content={"kind": "addition", "title": a.get("title"), "text": a.get("text"),
-                                                      "addition": card, "only_connection": who.get("connection") or ""})     # its helper: that add-on's connection only
+        if op == "own_card":                                    # an add-on's card is a card: its helper has every tool (0.1.35 design 4.6)
+            return self.desk.cards.open_note(content={"kind": "addition", "title": a.get("title"), "text": a.get("text"), "addition": card})
+        if op == "attach":
+            return self._attach(a, who)
         return _refused(f"no such act: {op}")
+
+    def _attach(self, a, who):
+        """act attach {path, name?, to_card?} (0.1.35 design 4.5): a file on this computer copied onto a card, a .txt beside a document. A card's
+        helper: its own card; the main session: to_card; an add-on and its page piece: to_card, one of the cards that add-on made. The assistant's
+        own records and sign-ins are refused."""
+        from assistant import gate as _gate
+        path = str(a.get("path") or "")
+        if not path or not os.path.isabs(os.path.expanduser(path)):
+            return _refused("attach takes the file's full path (path)")
+        if _gate.protected_path(self.desk.data_dir, path, False):
+            return _refused("that is the assistant's own record or sign-in; it is never put on a card")
+        role = who.get("role")
+        if role == "card":
+            card = who.get("card")
+        else:
+            card = str(a.get("to_card") or "")
+            if not card:
+                return _refused("say which card it goes on (to_card)")
+            if role in ("addition", "page"):
+                rec = self.desk.cards.record(card=card, for_card=card, role="card") or {}
+                if not rec.get("addition") or str(rec["addition"]) != str(who.get("card") or ""):
+                    return _refused("an add-on puts files only on the cards it made")
+        return self.desk.cards.add_file(card=card, source="path", file=os.path.expanduser(path), name=a.get("name"))
 
     def _bring_in(self, a, who):
         m = dict(a.get("message") or {})

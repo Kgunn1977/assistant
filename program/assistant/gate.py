@@ -67,8 +67,9 @@ CREATE TABLE IF NOT EXISTS gate_capped (id INTEGER PRIMARY KEY, at TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS gate_marks (id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, session TEXT, mode TEXT,
   made_at TEXT NOT NULL, used_at TEXT);
 CREATE TABLE IF NOT EXISTS app_actions (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, input TEXT NOT NULL, connector TEXT,
-  asker TEXT, card TEXT, text TEXT NOT NULL, state TEXT NOT NULL, press TEXT, made TEXT NOT NULL, updated TEXT NOT NULL)
+  asker TEXT, card TEXT, text TEXT NOT NULL, state TEXT NOT NULL, press TEXT, made TEXT NOT NULL, updated TEXT NOT NULL, kind TEXT, role TEXT)
 """
+ADDED_COLUMNS = (("app_actions", "kind", "TEXT"), ("app_actions", "role", "TEXT"))     # 0.1.35: what kind of call waits, and which role asked
 APP_TEXT_MOST = 20_000                   # an Allow's text is shown whole up to this many letters (note 49)
 
 # ---- who may use which tool (ROLES in build.py; gate.allowed's map text) -------------------------------------------
@@ -85,16 +86,20 @@ MAIN_TOOLS = (CARD_TOOLS - {"ask", "act.write", "act.close", "act.sub_close", "a
     "look.hide_list",                    # the hide list: the main session only (note 28)
     "mail.archive", "mail.trash", "mail.delete_forever", "main.reserved", "main.ask_card", "main.propose_change",
     "main.open_card", "main.close_card"}
-APP_TOOLS = {"apptools.list", "apptools.use"}      # his Claude app's tools: card helpers and the main session only (note 49)
+APP_TOOLS = {"apptools.list", "apptools.use"}      # his Claude app's tools (note 49)
+CHECK = {"apptools.check"}                          # every Claude run's hook asks the one gate check through its pass (0.1.35 design 4.1)
+READS = (LOOK - {"look.text_file", "look.text_link"}) | (MAIL_READ - {"mail.attachment"})       # what a checker reads at the door (design 4.8)
+DESTROY = {"mail.archive", "mail.trash", "mail.delete_forever"}     # a card helper's: each waits for the user's press on this card (design 4.9)
 ROLE_TOOLS = {
-    "card": CARD_TOOLS | APP_TOOLS | {"act.build_list"},     # an add-on's card only: changes.revise refuses any other card (decision 181)
-    "sorting": set(),                    # nothing but its answer
-    "main": MAIN_TOOLS | APP_TOOLS,
-    "apprun": {"apptools.check"},        # a connector run's hook: is this call allowed? Nothing else
-    "builder": set(),                    # writes only in its additions folder (run line), never sends: no door tools
-    # further narrowed to what its pass names; apptools only for the one Claude connection its record names (tools.apptools holds it to that one)
-    "addition": (CARD_TOOLS - {"look.text_link"}) | {"act.bring_in", "act.own_card"} | APP_TOOLS | {"apptools.answer"},
-    "page": {"ask"} | APP_TOOLS | {"apptools.answer"},     # a page piece asks, and with a connection uses it and reads its own answers (decision 163)
+    "card": CARD_TOOLS | APP_TOOLS | CHECK | DESTROY | {"act.build_list", "act.attach"},     # build_list: an add-on's card only (decision 181)
+    "sorting": READS | CHECK,            # reads freely, never acts (design 4.8)
+    "checker": READS | CHECK,
+    "main": MAIN_TOOLS | APP_TOOLS | CHECK | {"act.attach"},
+    "apprun": READS | CHECK,             # a task run: every tool under the gate; its own answer goes back to whoever asked
+    "builder": CHECK,                    # every tool under the gate; no door ops of its own
+    # further narrowed to what its pass names (the builder writes it); every connection, files onto its own cards (design 4.6)
+    "addition": (CARD_TOOLS - {"look.text_link"}) | {"act.bring_in", "act.own_card", "act.attach"} | APP_TOOLS | {"apptools.answer"},
+    "page": {"ask", "act.attach"} | APP_TOOLS | {"apptools.answer"},     # a page piece asks, uses connections, reads its own answers, files onto its cards
     "app": {"app.mark", "app.send"},     # the Claude app connector
     # a card's own interface (decision 183): it reads, and nothing else; its input goes back to the card's helper through the page (decision 187)
     "interface": (LOOK - {"look.text_file", "look.text_link", "look.formats"}) | (MAIL_READ - {"mail.attachment"}),
@@ -128,9 +133,9 @@ ASK_MODES = ("default", "auto")            # the modes in which the app was seen
 ADDRESS = re.compile(r"[!-~]+")              # plain ASCII with no space
 BAD_IN_ADDRESS = re.compile(r"[\s<>\",;:()]")     # what the add-on's own check refuses
 LINK = re.compile(r"https?://[^\s<>\"']+[^\s<>\"'.,;:!?)\]]")
-ASK_TOP = {"archive": "archive works only in the top chat; tell the owner: ask in the top chat",
-           "trash": "trash works only in the top chat; tell the owner: ask in the top chat",
-           "delete_forever": "delete for good works only in the top chat; tell the owner: ask in the top chat"}
+_PRESS = "{} waits for the user's press: put a button on this card whose yes is this type with these exact items, and say in one line what it does"
+ASK_TOP = {"archive": _PRESS.format("Archive"), "trash": _PRESS.format("Trash"),
+           "delete_forever": "delete for good needs the user's own words in the top chat, then one press on that exact list; offer Trash on this card instead"}
 DAY_MS = 86400000
 
 
@@ -321,12 +326,416 @@ def _app_json(v):
         return v
 
 
+# ---- every tool, one gate (0.1.35 design 4.3): what each call of any run does: run, wait for the user's Allow, or refuse ----------------------
+READ_ROLES = ("checker", "sorting", "interface")              # read freely, never act
+READ_TOOLS = {"Read", "Glob", "Grep", "WebSearch", "LS", "NotebookRead", "ToolSearch", "TodoWrite", "BashOutput", "TaskOutput", "ListMcpResourcesTool",
+              "ReadMcpResourceTool", "Task", "Agent", "Skill", "ExitPlanMode", "EnterPlanMode", "KillShell", "KillBash", "TaskStop", "Monitor"}
+WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
+SHELLS = ("Bash", "PowerShell")
+SEARCHES = {"Grep", "Glob", "LS"}                              # read a whole folder: never one that holds a protected place
+RECURSE_PS = {"-r", "-re", "-rec", "-recu", "-recur", "-recurs", "-recurse", "-depth"}       # PowerShell's -Recurse as it may be shortened, and -Depth
+RECURSE_UNIX = {"grep", "egrep", "fgrep", "ls", "cp", "rm", "chmod", "chown", "diff", "zip", "scp", "rsync"}     # tools whose -r or -R in a cluster descends
+PATH_WORD = re.compile(r"\"[^\"]*\"|'[^']*'|[^\s|;&<>()]+")
+CHROME = "mcp__claude-in-chrome__"
+CHROME_READS = {"tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp", "navigate", "read_page", "get_page_text", "find", "read_console_messages",
+                "read_network_requests", "resize_window", "list_connected_browsers", "select_browser", "switch_browser", "gif_creator"}
+SITE_ACTS = re.compile(r"\b(send|sends|sending|sent|submit|submits|order|orders|ordering|buy|buys|purchase|purchases|pay|pays|paying|payment|checkout|"
+                       r"check\s+out|transfer|transfers|book|books|reserve|reserves|delete|deletes|remove|removes|trash|trashes|publish|publishes|post|"
+                       r"posts|confirm|confirms|approve|approves|subscribe|subscribes|donate|donates|sign\s+up|place\s+(the\s+)?order)\b", re.I)
+STARTUP = re.compile(r"[\\/]start menu[\\/]programs[\\/]startup\b", re.I)       # a file written there runs by itself at sign-in
+LOOKS_ONLY = {"screenshot", "zoom", "scroll", "wait", "hover", "scroll_to", "cursor_position"}
+DELETE_VERBS = {"rm", "rmdir", "rd", "del", "erase", "remove-item", "ri", "clear-content", "clc", "clear-recyclebin", "diskpart", "format",
+                "remove-itemproperty", "clear-item"}
+SEND_VERBS = {"send-mailmessage", "scp", "sftp", "ftp", "ssh", "rsync", "telnet", "nc", "ncat", "pscp", "plink"}
+WEB_VERBS = {"curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm", "start-bitstransfer"}
+SYSTEM_VERBS = {"schtasks", "register-scheduledtask", "unregister-scheduledtask", "new-service", "set-service", "remove-service", "sc", "reg",
+                "set-executionpolicy", "netsh", "bcdedit", "icacls", "takeown", "shutdown", "restart-computer", "stop-computer", "msiexec",
+                "new-itemproperty", "set-itemproperty", "sp", "add-mppreference", "set-mppreference", "new-netfirewallrule", "set-netfirewallrule"}
+INSTALLERS = {"winget", "choco", "pip", "pip3", "npm", "pnpm", "yarn", "scoop", "gem", "cargo", "go", "dotnet"}
+OVERWRITE_VERBS = {"set-content", "out-file", "tee", "tee-object", "sc"}          # sc: Set-Content in Windows PowerShell, the service tool with a service verb
+MOVE_VERBS = {"mv", "move", "move-item", "mi", "copy", "cp", "copy-item", "cpi", "xcopy", "robocopy", "ren", "rename", "rename-item", "rni"}
+READ_VERBS = {"ls", "dir", "gci", "get-childitem", "cat", "type", "gc", "get-content", "select-string", "sls", "findstr", "find", "grep", "rg", "head",
+              "tail", "wc", "echo", "write-output", "write-host", "pwd", "get-location", "cd", "set-location", "sl", "chdir", "test-path", "get-item", "gi",
+              "get-itemproperty", "gp", "resolve-path", "measure-object", "measure", "sort", "sort-object", "select-object", "select", "where-object", "where",
+              "?", "%", "foreach-object", "format-table", "ft", "format-list", "fl", "out-string", "out-null", "convertfrom-json", "convertto-json", "get-date",
+              "date", "whoami", "hostname", "get-process", "ps", "tasklist", "get-command", "gcm", "which", "tree", "file", "stat", "du", "df", "get-filehash",
+              "sha256sum", "md5sum", "mkdir", "md", "new-item", "ni", "expand-archive", "compress-archive", "tar", "unzip", "zip", "7z", "magick", "convert",
+              "ffprobe", "ffmpeg", "exiftool", "true", "false", "test", "[", "basename", "dirname", "realpath", "printf", "sed", "awk", "jq", "diff", "cmp",
+              "fc", "more", "less", "touch", "ver", "systeminfo", "get-ciminstance", "get-wmiobject", "get-acl", "split-path", "join-path", "add-content",
+              "ac", "start-sleep", "sleep", "get-psdrive", "get-volume", "nslookup", "ping",
+              "get-clipboard", "import-csv", "export-csv", "get-member", "new-object", "add-type", "write-error", "write-verbose", "get-help", "exit",
+              "return", "if", "for", "foreach", "do", "while", "then", "fi", "done", "else"}
+GIT_RUN = {"status", "log", "diff", "show", "branch", "fetch", "add", "commit", "stash", "tag", "remote", "rev-parse", "ls-files", "blame", "init",
+           "clone", "config", "describe", "shortlog", "grep", "switch", "restore", "merge", "rebase", "pull", "worktree", "cherry-pick"}
+SCRIPTS = (".py", ".pyw", ".ps1", ".bat", ".cmd", ".js", ".mjs", ".vbs", ".sh", ".exe")
+SCREEN_WORDS = re.compile(r"copyfromscreen|sendkeys|sendwait|user32|mouse_event|setcursorpos|keybd_event|sendinput|system\.windows\.forms\.cursor|"
+                          r"printwindow|uiautomation", re.I)
+ENV_DUMP = re.compile(r"^\s*(set|env|printenv|export\s+-p)\s*$|\b(get-childitem|gci|dir|ls|get-item|gi)\s+env:|\$env:(DESK_|claude|anthropic)\w*|"
+                      r"\[(system\.)?environment\]::getenvironmentvariables?|%(DESK_|claude|anthropic)\w*%|\$\{?(DESK_|claude_|anthropic_)\w*", re.I)
+ENCODED = re.compile(r"(^|\s)-(e|en|enc|enco|encod|encode|encoded|encodedc\w*|encodedcommand)\s+[A-Za-z0-9+/=]{8,}", re.I)
+OPAQUE = re.compile(r"frombase64string|invoke-expression|\biex\b|\|\s*(sh|bash|python|py|node|powershell|pwsh|cmd)\b", re.I)
+URL = re.compile(r"(?:https?|ftp)://[^\s\"'<>`|)\\]+", re.I)     # a backslash ends it: it is JSON's quoting, never part of an address
+_NOT_URL_END = ".,;:!?'\""
+UPLOAD_FLAGS = re.compile(r"(^|\s)(-T|--upload-file|-d|--data[\w-]*|-F|--form[\w-]*|--json|-X\s*(POST|PUT|PATCH|DELETE)|--request\s+(POST|PUT|PATCH|DELETE)|"
+                          r"-Method\s+['\"]?(post|put|patch|delete|merge|options)|-InFile|-Body|--post-data|--post-file|--method[= ](post|put|patch|delete)|"
+                          r"-UploadFile|-Form)\b", re.I)
+WAIT_SAY = ("This waits for {name}'s Allow on this card. Say in one line what it does. Do not try another way.")
+JUDGE_S = 25                                                  # the command judge's own limit (design 4.3, 6)
+
+
+def _verb(word):
+    w = os.path.basename(str(word or "").strip("'\"&(")).lower()
+    return w[:-4] if w.endswith((".exe", ".com")) else w
+
+
+def _shell_parts(line):
+    """A shell line cut into its commands: at ; && || | & and line ends outside quotes. Gives: [command text]."""
+    out, cur, q, i, s = [], "", "", 0, str(line or "")
+    while i < len(s):
+        ch = s[i]
+        if q:
+            cur += ch
+            if ch == q:
+                q = ""
+            i += 1
+            continue
+        if ch in "\"'":
+            q = ch
+            cur += ch
+        elif s.startswith(("&&", "||"), i):
+            out.append(cur)
+            cur, i = "", i + 2
+            continue
+        elif ch in ";|\n\r" or (ch == "&" and not s.startswith(("&1", "&2"), i + 1) and s[i - 1:i] not in (">", "<", "2")):
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+        i += 1
+    out.append(cur)
+    return [c.strip() for c in out if c.strip()]
+
+
+SHELL_KEYWORDS = {"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time", "!", "try", "catch", "finally", "begin", "process",
+                  "end", "-not", "case", "esac", "in", "elseif", "default", "switch", "trap", "{", "}"}
+SAFE_METHODS = {"tostring", "trim", "trimstart", "trimend", "replace", "split", "substring", "tolower", "toupper", "contains", "startswith", "endswith",
+                "indexof", "lastindexof", "gettype", "join", "format", "equals", "padleft", "padright", "getfilename", "getextension", "getdirectoryname",
+                "getfilenamewithoutextension", "combine", "exists", "readalltext", "readalllines", "readallbytes", "getfiles", "getdirectories", "now",
+                "parse", "tryparse", "count", "where", "foreach", "keys", "values", "containskey", "add", "matches", "match", "ismatch", "getenvironmentvariable"}
+SUB = "$__sub"                                                 # what stands for a substitution's output in the command around it
+
+
+def _commands(line, bash=False):
+    """Every simple command a shell line holds (0.1.35 fault 1: a line is judged by every command it contains): each segment between ; && || |
+    & and line ends, the body of every block, loop and condition ({ }, ( ), do ... done, then ... fi), every substitution ($( ), @( ), and in bash
+    `...`), and a method call (.Name( or ::Name() as its own entry "\\0method Name". Gives (commands, whole): whole is False when the line cannot
+    be read to its end (an open quote, an open or stray bracket), and such a line is treated as acting."""
+    s, out, state = str(line or ""), [], {"whole": True}
+
+    def scan(i, close):
+        cur, q = "", ""
+        while i < len(s):
+            ch = s[i]
+            if q == "'":
+                cur += ch
+                q = "" if ch == "'" else q
+                i += 1
+                continue
+            if q == '"':
+                if (ch == "\\" and bash) or (ch == "`" and not bash):
+                    cur, i = cur + s[i:i + 2], i + 2
+                    continue
+                if s.startswith("$(", i):
+                    i, cur = scan(i + 2, ")"), cur + SUB
+                    continue
+                if ch == "`" and bash:
+                    i, cur = scan(i + 1, "`"), cur + SUB
+                    continue
+                cur += ch
+                q = "" if ch == '"' else q
+                i += 1
+                continue
+            if close and ch == close and not (close == "}" and bash and cur.strip() and not re.search(r"[;\s]$", cur)):
+                out.append(cur)
+                return i + 1
+            if ch in "'\"":
+                q, cur, i = ch, cur + ch, i + 1
+                continue
+            if (ch == "\\" and bash) or (ch == "`" and not bash):
+                cur, i = cur + s[i:i + 2], i + 2
+                continue
+            if ch == "#" and (not cur or cur[-1] in " \t"):        # a comment, to the line's end
+                while i < len(s) and s[i] not in "\r\n":
+                    i += 1
+                continue
+            if bash and s.startswith("${", i):                      # a variable, never a block
+                j = s.find("}", i)
+                if j < 0:
+                    state["whole"] = False
+                    return len(s)
+                cur, i = cur + s[i:j + 1], j + 1
+                continue
+            if s.startswith("$((", i):                             # arithmetic
+                j = s.find("))", i)
+                if j < 0:
+                    state["whole"] = False
+                    return len(s)
+                cur, i = cur + SUB, j + 2
+                continue
+            if s.startswith(("$(", "@("), i):
+                i, cur = scan(i + 2, ")"), cur + SUB
+                continue
+            if ch == "`" and bash:
+                i, cur = scan(i + 1, "`"), cur + SUB
+                continue
+            if ch == "{" and bash and (s[i + 1:i + 2] not in (" ", "\t", "\n", "\r", "") ):    # {} and {a,b} are words in bash
+                cur, i = cur + ch, i + 1
+                continue
+            if ch in "{(":
+                m = re.search(r"(?:\.|::)\s*([A-Za-z_]\w*)\s*$", cur) if ch == "(" else None
+                out.append(cur)
+                if m:
+                    out.append("\0method " + m[1])
+                cur, i = "", scan(i + 1, "}" if ch == "{" else ")")
+                continue
+            if ch in "})":
+                if bash and ch == "}":
+                    cur, i = cur + ch, i + 1
+                    continue
+                state["whole"] = False
+                i += 1
+                continue
+            if s.startswith(("&&", "||"), i):
+                out.append(cur)
+                cur, i = "", i + 2
+                continue
+            if ch in ";|\n\r" or (ch == "&" and s[i - 1:i] not in (">", "<") and s[i + 1:i + 2] != ">"):
+                out.append(cur)
+                cur, i = "", i + 1
+                continue
+            cur, i = cur + ch, i + 1
+        if q or close:
+            state["whole"] = False
+        out.append(cur)
+        return i
+
+    scan(0, "")
+    cmds = []
+    for c in out:
+        c = c.strip()
+        while True:                                                 # keywords in front of a command: if, then, do, else, ...
+            m = re.match(r"(\S+)\s*", c)
+            if not m or m[1].lower() not in SHELL_KEYWORDS:
+                break
+            c = c[m.end():]
+        if re.match(r"(for|foreach|select)\s", c, re.I) or re.fullmatch(r"\$?\w+\s+in\b.*", c, re.S | re.I):
+            continue                                                # a loop's header: its list's own commands are entries of their own
+        if c:
+            cmds.append(c)
+    return cmds, state["whole"]
+
+
+OPERATOR = re.compile(r"^(\+|-|\*|/|%|-f|-eq|-ne|-gt|-lt|-ge|-le|-like|-notlike|-match|-notmatch|-replace|-join|-split|-contains|-notcontains|-in|"
+                      r"-notin|-as|-is|-isnot|-and|-or|-not|-band|-bor|\.\.)(\s|$)", re.I)
+
+
+def _expression(command):
+    """A segment that is a value and runs nothing by itself: a variable (not an assignment), a substitution's stand-in, a number or range, a type
+    name, or (PowerShell) a quoted string alone or before an operator."""
+    c = command.strip()
+    if re.match(r"[$@][\w:{}.\[\]]*\s*[-+*/]?=(?!=)", c):
+        return False                                                # an assignment: its value side is judged by itself
+    if c[:1] in ("$", "@") or re.match(r"[\d.]+(\s|$)", c) or re.match(r"\[[\w.]+(\[\])?\](\S*)(\s|$)", c):
+        return True
+    m = re.match(r"(\"[^\"]*\"|'[^']*')\s*(.*)$", c, re.S)
+    return bool(m) and (not m[2] or bool(OPERATOR.match(m[2])))
+
+
+def _recursive(line, bash=False):
+    """Whether any command of a shell line descends into folders (fault 6): its flags matched exactly, by the command they belong to, never by a
+    letter a word holds (-Force and -Filter are not -r)."""
+    for c in _commands(line, bash)[0]:
+        w = _words_of(c)
+        if not w:
+            continue
+        v, low = _verb(w[0]), [x.lower() for x in w[1:]]
+        if v in ("rg", "tree", "find", "du", "ag", "ack") or "/s" in low or "--recursive" in low or set(low) & RECURSE_PS or \
+                any(x.startswith("-recurse:") for x in low) or (v in ("robocopy", "xcopy") and set(low) & {"/e", "/mir"}):
+            return True
+        if v in RECURSE_UNIX and any(re.fullmatch(r"-[A-Za-z]+", x) and re.search(r"[rR]", x[1:]) for x in w[1:]):
+            return True
+    return False
+
+
+def _write_flag(verb, low):
+    """Whether a command that reads by name writes by one of its flags (fault 1: matched exactly, never by a letter a word holds)."""
+    if verb == "sed":
+        return any(w == "--in-place" or w.startswith("--in-place=") or (not w.startswith("--") and re.fullmatch(r"-[a-hj-z]*i.*", w)) for w in low)
+    if verb in ("awk", "gawk"):
+        return "inplace" in low or "--include=inplace" in low
+    if verb == "find":
+        return bool({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"} & set(low))
+    if verb == "tar":
+        first = next((w for w in low if not w.startswith("--") or w == "--extract"), "")
+        return first in ("--extract", "--get") or (not first.startswith("--") and "x" in first.lstrip("-"))
+    if verb == "unzip":
+        return not {"-l", "-t", "-v", "-z", "-p"} & set(low)
+    if verb == "7z":
+        return bool(low) and low[0] in ("x", "e")
+    if verb in ("expand-archive", "sort"):
+        return verb == "expand-archive" or bool({"-o", "--output"} & set(low)) or any(w.startswith("--output=") for w in low)
+    if verb in ("new-item", "ni"):
+        return "-force" in low
+    return verb in ("export-csv", "epcsv", "export-clixml", "out-file", "set-content", "add-content", "ac", "tee", "tee-object")
+
+
+def _words_of(command):
+    try:
+        import shlex
+        return shlex.split(command, posix=True)
+    except ValueError:
+        return command.split()
+
+
+def _urls(text):
+    return [u.rstrip(_NOT_URL_END) for u in URL.findall(str(text or ""))]
+
+
+def _host(url):
+    try:
+        return (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _local_host(host):
+    """An address on this computer or the local network (design 4.3, protected)."""
+    host = (host or "").strip("[]").lower()
+    if host in ("localhost", "0.0.0.0", "::1", "::") or host.endswith((".local", ".localhost", ".internal", ".lan")):
+        return True
+    m = re.fullmatch(r"(\d+)\.(\d+)\.\d+\.\d+", host)
+    if not m:
+        return False
+    a, b = int(m[1]), int(m[2])
+    return a in (10, 127) or (a == 172 and 16 <= b <= 31) or (a == 192 and b == 168) or (a == 169 and b == 254)
+
+
+def _addresses_in(v, depth=0):
+    """Every web address in a tool's input or result, whole: JSON inside the text (a connector's answer is JSON in a text block) is read as JSON,
+    so no address carries a quoting mark from around it."""
+    if isinstance(v, str):
+        s = v.strip()
+        if depth < 4 and s[:1] in ("{", "[", '"'):
+            try:
+                return _addresses_in(json.loads(s), depth + 1)
+            except ValueError:
+                pass
+        return set(_urls(v))
+    if isinstance(v, dict):
+        v = list(v.values())
+    if isinstance(v, (list, tuple)):
+        return set().union(*[_addresses_in(x, depth) for x in v]) if v else set()
+    return set()
+
+
+def _within(path, places):
+    return any(path == x or path.startswith(x.rstrip("\\/") + os.sep) for x in places)
+
+
+def guarded(data_dir, fold=True):
+    """The protected places (design 4.3 step 3): (read and write, write only), real paths, case-folded (fold False: as they are on disk)."""
+    data, home = os.path.realpath(data_dir), os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    local, roam = os.environ.get("LOCALAPPDATA") or "", os.environ.get("APPDATA") or ""
+    both = [os.path.join(data, "secrets.dpapi"), os.path.join(data, "claude"), os.path.join(home, ".assistant-app"),
+            os.path.join(home, ".claude", ".credentials.json"), os.path.join(data, "assistant.db"), os.path.join(data, "assistant.db-wal"),
+            os.path.join(data, "assistant.db-shm")]
+    if local:
+        both += [os.path.join(local, "Google", "Chrome", "User Data"), os.path.join(local, "Microsoft", "Edge", "User Data"),
+                 os.path.join(local, "BraveSoftware")]
+    if roam:
+        both.append(os.path.join(roam, "Mozilla", "Firefox", "Profiles"))
+    write = [os.path.join(data, n) for n in ("index.db", "index.db-wal", "index.db-shm", "app_tools.json", "build_guard.json", "settings.json")]
+    write += [os.path.dirname(os.path.abspath(__file__)), os.path.join(home, ".claude"), os.path.join(home, ".claude.json")]
+    if local:
+        write.append(os.path.join(local, "Claude-Data"))
+    n = (lambda x: os.path.normcase(os.path.realpath(x))) if fold else os.path.realpath  # noqa: E731
+    return [n(x) for x in both], [n(x) for x in write]
+
+
+def protected_path(data_dir, path, writing):
+    """Whether a path (any form) is one only the door may touch: read or written, or written only (design 4.3 step 3)."""
+    real = os.path.normcase(os.path.realpath(os.path.expandvars(os.path.expanduser(str(path or "")))))
+    both, write = guarded(data_dir)
+    base = os.path.basename(real)
+    if _within(real, both) or (base.startswith("pass-") and os.path.basename(os.path.dirname(real)) == "runs"):
+        return True
+    return bool(writing and (_within(real, write) or re.search(r"[\\/]\.claude[\\/](settings[^\\/]*\.json|hooks)", real)))
+
+
+_RANK = {"run": 0, "web": 1, "unknown": 2, "screen": 3, "act": 3, "system": 4, "send": 5, "delete": 5, "refuse": 9}
+CHECKER_WRITES = {"mkdir", "md", "new-item", "ni", "touch", "add-content", "ac", "expand-archive", "compress-archive", "tar", "unzip", "zip", "7z",
+                  "magick", "convert", "ffmpeg", "export-csv", "new-object", "add-type"}
+PLAIN_BUILTIN = {"Bash": "a command on this computer", "PowerShell": "a command on this computer", "WebFetch": "a web page",
+                 "Write": "a file on this computer", "Edit": "a file on this computer", "MultiEdit": "a file on this computer",
+                 "NotebookEdit": "a notebook file on this computer"}
+
+
+def _same_tool(full, short):
+    full, short = str(full or ""), str(short or "")
+    return bool(short) and (full == short or full.endswith("__" + short))
+
+
+def _plain_tool(tool):
+    """A tool's plain name for the page: "Ramp: edit transaction", "a command on this computer"; never the program's own name."""
+    tool = str(tool or "")
+    if tool in PLAIN_BUILTIN:
+        return PLAIN_BUILTIN[tool]
+    if tool.startswith(CHROME):
+        return "your Chrome browser"
+    if tool.startswith("mcp__"):
+        parts = tool.split("__")
+        server = re.sub(r"^claude_ai_", "", parts[1] if len(parts) > 1 else "").replace("_", " ").replace("-", " ").strip() or "an app"
+        name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", parts[-1]).replace("_", " ").replace("-", " ").strip()
+        lead = server.lower()                                   # "Ramp: ramp edit transaction" reads "Ramp: edit transaction"
+        name = name[len(lead):].strip() if lead and name.lower().startswith(lead + " ") else name
+        return f"{server[:1].upper() + server[1:]}: {name}"
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", tool).replace("_", " ").lower() or "a tool"
+
+
+def _short_input(given):
+    """An input's values in a few plain words, ids and keys left to Details."""
+    vals = [str(v) for k, v in (given or {}).items() if isinstance(v, (str, int, float)) and not re.search(r"(id|uuid|token|key|secret)$", str(k), re.I)]
+    return ", ".join(v[:60] for v in vals[:3]) or "as shown in Details"
+
+
+def _plain_action(tool, given, why):
+    """What an Allow shows: what it does in plain words, why it waits, and the exact call folded under Details."""
+    if tool in ("Bash", "PowerShell"):
+        what = "Runs " + PLAIN_BUILTIN[tool]
+        detail = str((given or {}).get("command") or "")
+    elif tool == "WebFetch":
+        what = "Opens " + (_host(str((given or {}).get("url") or "")) or "a web page")
+        detail = str((given or {}).get("url") or "")
+    elif tool in WRITE_TOOLS:
+        what = "Writes " + os.path.basename(str((given or {}).get(WRITE_TOOLS[tool]) or "a file"))
+        detail = str((given or {}).get(WRITE_TOOLS[tool]) or "")
+    else:
+        what = _plain_tool(tool)
+        detail = json.dumps(given, ensure_ascii=False, sort_keys=True, default=str)
+    from assistant import app as _app
+    return f"{what}" + (f" ({why})" if why else "") + ". Details: " + _app.redact(detail, long_words=False)
+
+
 class Gate:
     def __init__(self, desk):
         self.desk = desk
         self._key = object()                 # the gate's own: handed only to the calls that send or change
         self._db = dbx.open(desk.data_dir)
         self._db.ensure(SCHEMA)
+        with self._db.write() as con:
+            for table, col, kind in ADDED_COLUMNS:
+                if col not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
+                    con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
         self._running = set()
         self._run_lock = threading.Lock()
 
@@ -1559,8 +1968,6 @@ class Gate:
         by = a.get("by")
         if by == "press":
             p = a.get("press") or {}
-            if t in ("archive", "trash"):
-                return False, f"{t} is never a button", None
             if t == "delete_forever":
                 why = self._use_press(p.get("id"), f"{t} {len(items)}", yes=p.get("yes"), kind="delete_forever",
                                       target=json.dumps(_items_key(items)))
@@ -1736,6 +2143,16 @@ class Gate:
         if r["undone_at"]:
             return {"undone": False, "why": "already undone"}
         t, partly, got = u["type"], "", {}
+        if t == "file":                          # a file a run wrote over (0.1.35): the copy kept before goes back in its place
+            import shutil
+            try:
+                shutil.copy2(u["copy"], u["path"])
+            except OSError as e:
+                return {"undone": False, "why": f"the kept copy could not be put back ({type(e).__name__})"}
+            with self._db.write() as con:
+                con.execute("UPDATE action_log SET undone_at=? WHERE id=?", (_iso(), int(entry)))
+            self.log(entry={"what": "undo", "items": [r["id"]], "by": "press", "card": r["card"], "detail": {"of": r["what"]}})
+            return {"undone": True, "entry": r["id"]}
         # an event with guests reaches them again: keep_guests makes the link hold it to the sending switch, as any send
         guests = {"keep_guests": True} if u.get("guests") else {}
         try:
@@ -1875,19 +2292,21 @@ class Gate:
 
     # ----------------------------------------------------------------------------------------------------- log
     # ----------------------------------------------------------------------------------- the Allow (note 49)
-    def app_wait(self, tool, input, connector, asker, card, text):  # noqa: A002 - the map's name
-        """Keeps a connector run's waiting action, the one owner of the Allow's state.  Takes: tool, input (the exact
-        input), connector, asker (a card or "main"), card (where it shows), text (the Allow text, at most 20,000
-        letters).  Gives: {"action": id}, or {"action": None, "why"}."""
+    def app_wait(self, tool, input, connector, asker, card, text, kind=None, role=None):  # noqa: A002 - the map's name
+        """Keeps any run's waiting call (0.1.35: every tool, not only a connector's), the one owner of the Allow's state.  Takes: tool, input (the
+        exact input), connector (its server, "" for a built-in tool), asker (who hears the Allow run's answer), card (where it shows), text (the
+        Allow text, at most 20,000 letters), kind (send, delete, system, screen, web, act, unknown), role (the run's).
+        Gives: {"action": id}, or {"action": None, "why"}."""
         text = str(text or "")
         if len(text) > APP_TEXT_MOST:
             return {"action": None, "why": "it is too long to show, so nothing was done"}
         now = _iso()
         with self._db.write() as con:
-            n = con.execute("INSERT INTO app_actions(tool, input, connector, asker, card, text, state, made, updated) "
-                            "VALUES(?,?,?,?,?,?, 'waiting', ?,?)",
+            n = con.execute("INSERT INTO app_actions(tool, input, connector, asker, card, text, state, made, updated, kind, role) "
+                            "VALUES(?,?,?,?,?,?, 'waiting', ?,?,?,?)",
                             (str(tool), json.dumps(input, sort_keys=True, default=str), connector, json.dumps(asker, default=str),
-                             None if card is None else str(card), text, now, now)).lastrowid
+                             None if card is None else str(card), text, now, now, kind or ("act" if str(tool).startswith("mcp__") else None),
+                             role)).lastrowid
         return {"action": n}
 
     def app_waiting(self, card=None):
@@ -1898,7 +2317,7 @@ class Gate:
             sql, args = sql + " AND card=?", (str(card),)
         with self._db.read() as con:
             rows = con.execute(sql + " ORDER BY id", args).fetchall()
-        return {"actions": [{**{k: r[k] for k in ("id", "tool", "connector", "card", "text", "state")},
+        return {"actions": [{**{k: r[k] for k in ("id", "tool", "connector", "card", "text", "state", "kind", "role")},
                              "input": _app_json(r["input"]), "asker": _app_json(r["asker"])} for r in rows]}
 
     def app_allow(self, action, press):
@@ -1908,28 +2327,688 @@ class Gate:
         if not pid:
             return {"allowed": False, "why": "it needs your press"}
         with self._db.write() as con:
-            done = con.execute("UPDATE app_actions SET state='allowed', press=?, updated=? WHERE id=? AND state='waiting'",
-                               (str(pid), _iso(), _int(action))).rowcount
-        return {"allowed": True} if done else {"allowed": False, "why": "that action is not waiting for your Allow"}
+            r = con.execute("SELECT kind FROM app_actions WHERE id=? AND state='waiting'", (_int(action),)).fetchone()
+            screen = r is not None and r["kind"] == "screen"     # a website step: the Allow is the task's (owner's answer 3b); its card's own turn goes on
+            done = con.execute("UPDATE app_actions SET state=?, press=?, updated=? WHERE id=? AND state='waiting'",
+                               ("used" if screen else "allowed", str(pid), _iso(), _int(action))).rowcount
+        if not done:
+            return {"allowed": False, "why": "that action is not waiting for your Allow"}
+        return {"allowed": True, "screen": True} if screen else {"allowed": True}
 
-    def app_check(self, pass_, tool, input):  # noqa: A002 - the map's name
-        """For the connector run's hook (tools.apptools op check): allows only a tool on the pass's run_tools: in a
-        reading run a tool marked reads; in an Allow run the one allowed action, the same tool with equal input, once
-        (then used).  Takes: pass_ {role, job, action, run_tools}, tool, input.  Gives: {"allow": True} / {"allow": False, "why"}."""
-        p = pass_ or {}
-        if p.get("role") != "apprun" or str(tool) not in set(p.get("run_tools") or []):
-            return {"allow": False, "why": "that tool is not allowed in this run"}
-        if p.get("action") is None:
-            if p.get("exact") is not None and json.dumps(input, sort_keys=True, default=str) != p["exact"]:
-                return {"allow": False, "why": "only the one read asked for, with its exact input"}
-            if self._app_marks().get(str(tool)) == "reads":
+    def app_check(self, pass_, tool, input, result=None, event="pre"):  # noqa: A002 - the map's name
+        """The one check in front of every tool call of every run (0.1.35 design 4.3), asked by the run's hook through the door (apptools op
+        check). event "pre": run, wait or refuse. A wait keeps the exact call (tool + input) as a waiting action on the asking card, with its Allow
+        button; the run is told to say in one line what it does. event "post": the call's result, whose web addresses count as seen in this run, and
+        a press-covered call's result binds the upload address an upload item waits for; never refuses.
+        Takes: pass_ (the run's pass: role, card, job, turn {yes}, action, exact, folder, cwd, seen, screen, asker), tool, input, result, event.
+        Gives: {"allow": True} / {"allow": False, "why", "wait" (True: kept for the Allow), "action"} / post: {"ok": True}."""
+        p, tool, given = pass_ if isinstance(pass_, dict) else {}, str(tool or ""), input if isinstance(input, dict) else {}
+        if event == "post":
+            return self._seen_result(p, tool, given, result)
+        if p.get("action") is not None:                          # 1. an Allow run: the one kept call, exactly, once; then the normal gate
+            want = json.dumps(given, sort_keys=True, default=str)
+            with self._db.write() as con:
+                done = con.execute("UPDATE app_actions SET state='used', updated=? WHERE id=? AND state='allowed' AND tool=? AND input=?",
+                                   (_iso(), _int(p["action"]), tool, want)).rowcount
+            if done:
+                p["used_action"] = True
                 return {"allow": True}
-            return {"allow": False, "why": "it acts, so it needs the owner's Allow first"}
-        want = json.dumps(input, sort_keys=True, default=str)
-        with self._db.write() as con:
-            done = con.execute("UPDATE app_actions SET state='used', updated=? WHERE id=? AND state='allowed' AND tool=? AND input=?",
-                               (_iso(), _int(p["action"]), str(tool), want)).rowcount
-        return {"allow": True} if done else {"allow": False, "why": "only the one call the owner allowed, with its exact input, once"}
+            if not p.get("used_action"):
+                return {"allow": False, "why": "first the one call the user allowed, with its exact input"}
+        if p.get("exact") is not None:                           # an add-on's exact read: that one reading tool with that input (decision 167)
+            if json.dumps(given, sort_keys=True, default=str) != p["exact"] or tool not in set(p.get("run_tools") or []):
+                return {"allow": False, "why": "only the one read asked for, with its exact input"}
+            return {"allow": True} if self._mark_of(tool) == "reads" else {"allow": False, "why": "that tool is not marked as reading"}
+        if self._covered(p, tool, given):                        # 2. what the user's press listed, each once
+            return {"allow": True}
+        why = self._protected(p, tool, given)                    # 3. the assistant's own records, sign-ins and program: through the door only
+        if why:
+            return {"allow": False, "why": why}
+        reader = p.get("role") in READ_ROLES                     # 4. checkers: what reads runs, anything else is refused
+        if reader and (tool in WRITE_TOOLS or (tool in SHELLS and self._shell_class(p, str(given.get("command") or ""), bash=tool == "Bash",
+                                                                                     reader=True)[0] != "run")):
+            return {"allow": False, "why": "a checker reads and never acts"}
+        kind, why = self._classify(p, tool, given)               # 5-8
+        if kind == "run":
+            if why == "changes":
+                if reader:
+                    return {"allow": False, "why": "a checker reads and never acts"}
+                self._listed(p, tool, given)
+            narrowed = self._narrowed(p, tool, given)            # a search skips the protected places it would reach
+            return {"allow": True, "input": narrowed} if narrowed else {"allow": True}
+        if reader:
+            return {"allow": False, "why": "a checker reads and never acts"}
+        if kind == "refuse":
+            return {"allow": False, "why": why}
+        return self._wait(p, tool, given, kind, why)
+
+    # ---- the classes (design 4.3) ---------------------------------------------------------------------------------------------------------
+    def _free(self, p):
+        """Where a run writes without a copy kept: its card's folder, its own scratch, a builder's additions folder."""
+        data = os.path.realpath(self.desk.data_dir)
+        out = [os.path.join(data, "runs", str(p.get("job") or "none"))]
+        if p.get("card") is not None:
+            out.append(os.path.join(data, "cards", str(p["card"])))
+        if p.get("folder"):
+            out.append(os.path.realpath(p["folder"]))
+        return [os.path.normcase(x) for x in out]
+
+    def _real(self, p, path):
+        path = os.path.expandvars(os.path.expanduser(str(path or "").strip().strip("'\"")))
+        if not os.path.isabs(path):
+            path = os.path.join(p.get("cwd") or self.desk.data_dir, path)
+        return os.path.normcase(os.path.realpath(path))
+
+    def _inside(self, path, places):
+        return any(path == x or path.startswith(x.rstrip("\\/") + os.sep) for x in places)
+
+    def _guarded(self):
+        return guarded(self.desk.data_dir)
+
+    def _protected_path(self, p, path, writing):
+        return protected_path(self.desk.data_dir, self._real(p, path), writing)
+
+    def _holds_protected(self, real):
+        """Whether a folder holds a place only the door may read (a search of it would read them): the records and sign-ins, or the runs
+        folder with the passes."""
+        both, _ = self._guarded()
+        places = both + [os.path.normcase(os.path.realpath(os.path.join(self.desk.data_dir, "runs")))]
+        return any(x == real or x.startswith(real.rstrip("\\/") + os.sep) for x in places)
+
+    def _protected(self, p, tool, given):
+        """Gives why, or "": the call reaches what only the door may touch (design 4.3 step 3)."""
+        say = "that is the assistant's own record, sign-in or program, which changes only through its door or an add-on"
+        if tool in READ_TOOLS or tool in WRITE_TOOLS:
+            for k in ("file_path", "notebook_path", "path"):
+                if given.get(k) and self._protected_path(p, given[k], tool in WRITE_TOOLS):
+                    return say
+            return ""                                            # a search over a folder that holds them skips them (_narrowed)
+        if tool in SHELLS:
+            line = str(given.get("command") or "")
+            low = os.path.normcase(line.replace("/", "\\")).lower()
+            both, write = self._guarded()
+            names = [x for x in both + write] + ["secrets.dpapi", ".credentials.json", "assistant.db", "index.db", "app_tools.json", "build_guard.json",
+                                                 "\\runs\\pass-", "login data", "\\cookies", ".assistant-app"]
+            if any(x and x.lower() in low for x in names):
+                return say
+            deep = _recursive(line, tool == "Bash")
+            for tok in PATH_WORD.findall(line):                   # a path written any way (relative, ~, %VAR%): where it really is
+                tok = tok.strip("'\"")
+                if not tok or "://" in tok or not re.search(r"[\\/~%]|^\.{1,2}$|^[A-Za-z]:", tok):
+                    continue
+                real = self._real(p, tok)
+                if protected_path(self.desk.data_dir, real, False) or (deep and self._holds_protected(real)):
+                    return say
+            if ENV_DUMP.search(line):
+                return "the run's settings and sign-ins are not read"
+            port = str(getattr(self.desk, "port", "") or "")
+            for u in _urls(line):
+                h, path = _host(u), urllib.parse.urlsplit(u).path
+                if (h in ("127.0.0.1", "localhost", "::1", "[::1]") and (not port or f":{port}" in u)) or path.startswith("/door"):
+                    return "the assistant's own page and door are reached only by the user's own hand"
+            return ""
+        return ""
+
+    def _classify(self, p, tool, given):
+        """Gives (run | wait | refuse | judge-free wait kinds: send, delete, system, screen, web, act, unknown, overwrite, (why))."""
+        if tool in READ_TOOLS:
+            return "run", ""
+        if tool in WRITE_TOOLS:
+            return self._write_class(p, tool, given)
+        if tool == "WebFetch":
+            return self._address(p, given.get("url"))
+        if tool in SHELLS:
+            return self._shell_class(p, str(given.get("command") or ""), bash=tool == "Bash")
+        if tool.startswith("mcp__door__"):
+            return "run", ""                                     # the door's own checks apply inside it
+        if tool.startswith(CHROME):
+            name = tool[len(CHROME):]
+            if name == "navigate" or given.get("url"):            # every way of opening an address meets the one address rule (fault 3)
+                u = str(given.get("url") or "")
+                if name == "navigate" and u.lower() in ("back", "forward"):
+                    return "run", ""
+                kind = self._address(p, u)
+                if kind[0] != "run" or name == "navigate":
+                    return kind
+            if name in CHROME_READS or (name == "computer" and str(given.get("action") or "") in LOOKS_ONLY):
+                return "run", ""
+            if not (p.get("turn") or {}).get("screen"):
+                return "screen", "it works inside a website for you (clicks, typing or a form)"
+            return self._site_step(name, given)               # inside the task the user allowed: each step that sends, buys, pays or deletes waits
+        if tool.startswith("mcp__"):
+            mark = self._mark_of(tool)
+            if mark == "reads":
+                return "run", ""
+            if mark == "changes":
+                return "run", "changes"
+            return "act", "it acts in that app (sends, deletes, pays, books or cannot be changed back)"
+        return "unknown", "the assistant does not know this tool yet"
+
+    def _address(self, p, url):
+        """The one address rule (fault 3; owner's answer 2), for WebFetch, Claude in Chrome and a shell's web commands: this computer and the
+        local network are refused; an address this run has seen, whole, runs; any other waits for the user's Allow."""
+        u = str(url or "").strip()
+        scheme = urllib.parse.urlsplit(u).scheme.lower() if u else ""
+        if scheme == "file":
+            path = urllib.parse.unquote(urllib.parse.urlsplit(u).path).lstrip("/")
+            return ("refuse", "that is the assistant's own record, sign-in or program") if protected_path(self.desk.data_dir, path, False) else ("run", "")
+        if scheme not in ("http", "https", "ftp", "ws", "wss"):
+            return "web", "it opens an address this run did not find in its own inputs"
+        if _local_host(_host(u)):
+            return "refuse", "an address on this computer or the local network is not opened"
+        if u in set(p.get("seen") or ()):
+            return "run", ""
+        return "web", "it opens an address this run did not find in its own inputs"
+
+    @staticmethod
+    def _site_step(name, given):
+        """One step inside a website, in the task the user allowed (owner's answer 3b and 4): it runs unless its own summary or what it types says it
+        sends, buys, pays or deletes, or it says nothing of what it does; a script in the page or a file sent from this computer always waits."""
+        if name in ("javascript_tool", "file_upload", "upload_image"):
+            return "send", "it runs a script in the page or sends a file from this computer"
+        said = " ".join(str(given.get(k) or "") for k in ("action_summary", "text", "value"))
+        if not str(given.get("action_summary") or "").strip():
+            return "act", "it works inside a website and does not say what the step does"
+        if SITE_ACTS.search(said):
+            return "act", "it sends, buys, pays or deletes inside a website"
+        return "run", ""
+
+    def _narrowed(self, p, tool, given):
+        """A Grep over a folder that holds the assistant's records, sign-ins or pass files skips them (fault 6): its input gains one glob that leaves
+        each of them out (Claude Code's Grep takes globs apart at spaces, so spaces in a path are matched by ?). Gives the new input, or None."""
+        if tool != "Grep":
+            return None
+        root = os.path.realpath(self._real(p, given.get("path") or "."))
+        both, _ = guarded(self.desk.data_dir, fold=False)
+        places = [x for x in both if os.path.exists(x)]
+        runs = os.path.realpath(os.path.join(self.desk.data_dir, "runs"))
+        skip = []
+        for x in places + [os.path.join(runs, "pass-*")]:
+            if os.path.normcase(x).startswith(os.path.normcase(root).rstrip("\\/") + os.sep):
+                rel = re.sub(r"[ ,{}\[\]]", "?", x[len(root.rstrip("\\/")) + 1:].replace("\\", "/"))
+                skip += [f"/{rel}", f"/{rel}/**"]
+        if not skip:
+            return None
+        glob_ = "!{" + ",".join(skip) + "}"
+        return {**given, "glob": (str(given["glob"]).strip() + " " + glob_) if str(given.get("glob") or "").strip() else glob_}
+
+    def _mark_of(self, tool):
+        """reads, changes or acts, as app_tools.json keeps them; a withheld (secret) word always acts; a tool not there acts."""
+        words = set(re.split(r"[_\-\s.]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", tool.split("__")[-1]).lower()))
+        from assistant import app as _app
+        if words & set(_app.WITHHELD) or {"card", "number"} <= words:
+            return "acts"
+        m, judged = self._app_marks().get(tool, (None, False))
+        if m not in ("reads", "changes") and not judged:          # new, or only listed (kept as acts until judged): judged now
+            m = self._first_mark(tool)
+        return m if m in ("reads", "changes") else "acts"
+
+    def _first_mark(self, tool):
+        """A tool the assistant has not met yet, at its first call by any run (fault 5): the three-mark judge (tool_check) answers at once, and its
+        mark is kept with the others. No answer: acts this time, asked again at its next call."""
+        cache = self.__dict__.setdefault("_mark_cache", {})
+        if tool not in cache:
+            try:
+                said = self._mark_with(tool) if getattr(self, "_mark_with", None) is not None else self._quick("tool_check.md", f"The tool: {tool}")
+            except Exception:  # noqa: BLE001 - no answer acts, never a run
+                said = None
+            word = next((w for w in ("reads", "changes", "acts") if str(said or "").strip().lower().startswith(w)), None)
+            if word is None:
+                return "acts"
+            cache[tool] = word
+            self._keep_mark(tool, word)
+        return cache[tool]
+
+    def _keep_mark(self, tool, word):
+        """The judged mark into app_tools.json, beside the marks the runner keeps (its shape: connectors.<server>.tools.<tool>.marks)."""
+        path = os.path.join(self.desk.data_dir, "app_tools.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                kept = json.load(f)
+        except (OSError, ValueError):
+            kept = {}
+        kept = kept if isinstance(kept, dict) else {}
+        server = tool.split("__")[1] if tool.count("__") >= 2 else ""
+        c = kept.setdefault("connectors", {}).setdefault(server, {"first_listed": dt.datetime.now().isoformat(timespec="seconds"), "tools": {}, "later": []})
+        was = c.setdefault("tools", {}).get(tool)
+        if isinstance(was, dict) and (was.get("evidence") or {}).get("judged") == 3:
+            return                                               # judged meanwhile by the runner's own judge
+        c["tools"][tool] = {**(was if isinstance(was, dict) else {}), "marks": word, "evidence": {"judge": word, "judged": 3}}
+        part = path + f".{secrets.token_hex(3)}.part"
+        try:
+            with open(part, "w", encoding="utf-8") as f:
+                json.dump(kept, f, indent=1)
+            os.replace(part, path)
+        except OSError:
+            pass
+
+    def _listed(self, p, tool, given):
+        """An undoable change inside an app (mark changes) runs and is listed on the card (decision 6 yes)."""
+        card = p.get("card") if p.get("card") is not None else (p.get("turn") or {}).get("card")
+        lid = self.log(entry={"what": "app change", "items": [tool], "by": p.get("role"), "card": card, "detail": {"input": given}}).get("saved")
+        if card is not None and self._has("cards"):
+            try:
+                self.desk.cards.note(card=card, line=f"Changed in {_plain_tool(tool)}: {_short_input(given)}")
+            except Exception:  # noqa: BLE001 - the change is logged; the line is a courtesy
+                pass
+        return lid
+
+    def _write_class(self, p, tool, given):
+        path = given.get(WRITE_TOOLS[tool]) or given.get("path")
+        if not path:
+            return "run", ""
+        real = self._real(p, path)
+        if STARTUP.search(real):                                 # fault 8: the same rule as a shell's write there, new file or not
+            return "system", "it adds something that starts by itself"
+        if self._inside(real, self._free(p)) or not os.path.exists(real):
+            return "run", ""
+        self._keep_copy(p, real, tool)                           # an existing file anywhere else: a copy first, with Undo on the card
+        return "run", ""
+
+    def _keep_copy(self, p, real, by):
+        """Copies a file about to be overwritten to <data>\\undo\\<n>\\, and logs it with its Undo (on the card when there is one)."""
+        import shutil
+        n = f"{dt.datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
+        keep = os.path.join(self.desk.data_dir, "undo", n)
+        os.makedirs(keep, exist_ok=True)
+        copy = os.path.join(keep, os.path.basename(real))
+        try:
+            if os.path.isdir(real):
+                return None
+            shutil.copy2(real, copy)
+        except OSError:
+            return None
+        card = p.get("card") if p.get("card") is not None else (p.get("turn") or {}).get("card")
+        said = f"Changed the file {os.path.basename(real)} (a copy of how it was is kept)"
+        lid = self.log(entry={"what": "file change", "items": [real], "by": p.get("role"), "card": card, "detail": {"by": by},
+                              "undo": {"type": "file", "path": real, "copy": copy}}).get("saved")
+        if card is not None and self._has("cards"):
+            try:
+                self.desk.cards.note(card=card, line=said, undo=lid)
+            except Exception:  # noqa: BLE001 - kept in the log, with its undo
+                pass
+        return lid
+
+    def _shell_class(self, p, line, bash=False, reader=False):
+        """A shell line, every command it holds (design 4.3 step 5; fault 1): each segment, block and loop body, pipeline stage and substitution;
+        the strongest class of any command decides; a line that cannot be read whole is treated as acting. reader: a checker's line, where only a
+        plain read runs and anything else (a write, a script, a web call, a command the gate would have to ask its judge about) is refused."""
+        if not line.strip():
+            return "run", ""
+        if ENCODED.search(line) or OPAQUE.search(line):
+            return ("refuse", "a checker reads and never acts") if reader else self._judged(p, line, None)
+        if SCREEN_WORDS.search(line):
+            return ("run", "") if (p.get("turn") or {}).get("screen") and not reader else ("screen", "it controls your screen (a screenshot, a click or keys)")
+        cmds, whole = _commands(line, bash)
+        if not whole:
+            return "unknown", "the line could not be read to its end, so it is treated as one that acts"
+        if reader and re.search(r"(?<![>2&\d])>(?!&)", line):
+            return "refuse", "a checker reads and never acts"
+        worst, why = "run", ""
+        for part in cmds:
+            kind, said = self._command_class(p, part, bash)
+            if reader and (kind != "run" or not self._plain_read(part)):
+                return "refuse", "a checker reads and never acts"
+            if kind == "judge":
+                kind, said = self._judged(p, part, said)
+            if _RANK[kind] > _RANK[worst]:
+                worst, why = kind, said
+        return worst, why
+
+    @staticmethod
+    def _plain_read(command):
+        """A checker's command: a plain read by name (a read verb that writes nothing, git's reading words, an expression)."""
+        if command.startswith("\0method "):
+            return command[8:].lower() in SAFE_METHODS
+        w = _words_of(command)
+        if not w or _expression(command):
+            return True
+        v, sub = _verb(w[0]), (w[1].lower() if len(w) > 1 else "")
+        if v == "git":
+            return sub in ("status", "log", "diff", "show", "branch", "ls-files", "blame", "rev-parse", "describe", "shortlog", "grep")
+        return v in READ_VERBS and v not in CHECKER_WRITES and v not in ("python", "py") and not _write_flag(v, [x.lower() for x in w[1:]])
+
+    def _command_class(self, p, command, bash=False):
+        if command.startswith("\0method "):                      # a .NET or object method: a known reading one runs, any other is judged
+            return ("run", "") if command[8:].lower() in SAFE_METHODS else ("judge", None)
+        m = re.match(r"[$@][\w:{}.\[\]]*\s*[-+*/]?=(?!=)\s*(.*)$", command.strip(), re.S)
+        if m:                                                    # $x = <value>: the value side
+            value = m[1].strip()
+            return ("run", "") if not value or _expression(value) or value.startswith(SUB) else self._command_class(p, value, bash)
+        if _expression(command):
+            return "run", ""
+        words = _words_of(command)
+        while words and re.fullmatch(r"\w+=\S*", words[0]):     # VAR=x before the command
+            words = words[1:]
+        while words and words[0].lower() in ("&", ".", "call", "sudo", "start-job", "invoke-command", "icm", "time", "nohup", "!", "-not", "exec",
+                                             "xargs", "command", "builtin", "env", "nice", "timeout", "measure-command"):
+            words = words[1:]                                    # a command run by another: the one it runs (xargs: what it runs on each line)
+            while words and words[0].startswith("-") and words[0].lower() not in ("-command",):
+                words = words[1:]
+        if not words:
+            return "run", ""
+        if words[0] in ("[[", "]]", "]"):
+            return "run", ""
+        verb, rest = _verb(words[0]), words[1:]
+        low = [w.lower() for w in rest]
+        over = self._overwrites(p, command)
+        if verb in ("powershell", "pwsh", "cmd", "bash", "sh", "zsh", "wsl"):
+            body = None
+            for i, w in enumerate(low):
+                if w in ("-command", "-c", "/c", "/k") and i + 1 < len(rest):
+                    body = " ".join(rest[i + 1:])
+                    break
+                if w in ("-file", "-f") and i + 1 < len(rest):
+                    return "judge", self._script_text(p, rest[i + 1])
+            if body is None:
+                script = next((w for w in rest if not w.startswith("-")), None)
+                return "judge", self._script_text(p, script) if script else None
+            return self._shell_class(p, body, bash=verb in ("bash", "sh", "zsh", "wsl"))
+        acts = self._acting_flags(p, verb, rest, low, bash)
+        if acts:
+            return acts
+        if verb in DELETE_VERBS or (verb == "format" or verb.startswith("format-volume")):
+            return "delete", "it deletes"
+        if verb == "git":
+            sub = low[0] if low else ""
+            if sub == "push":
+                return "send", "it sends to another computer (git push)"
+            if sub == "clean" or (sub == "reset" and "--hard" in low) or (sub == "checkout" and "--" in low):
+                return "delete", "it throws away work (git)"
+            return ("run", "") if sub in GIT_RUN or not sub else ("judge", None)
+        if verb == "gh":
+            sub = " ".join(low[:2])
+            if low and (low[0] in ("status", "search", "browse") or (len(low) > 1 and low[1] in ("view", "list", "status", "diff", "checks"))):
+                return "run", ""
+            if low and low[0] == "api" and not re.search(r"-x\s*(post|put|patch|delete)|--method\s+(post|put|patch|delete)|-f\b|--field|--input", " ".join(low)):
+                return "run", ""
+            return "send", f"it changes something on GitHub ({sub})"
+        if verb in WEB_VERBS:
+            return self._web_class(p, command)
+        if verb in SEND_VERBS:
+            return "send", "it sends to another computer"
+        if verb in ("start", "start-process", "saps", "explorer", "rundll32") and re.search(r"(mailto:|https?:|msteams:|slack:|sms:|tel:)", command, re.I):
+            return "send", "it opens a message or link to send"
+        if verb in INSTALLERS and (low[:1] in (["install"], ["i"], ["add"], ["publish"], ["upgrade"], ["update"], ["uninstall"], ["remove"]) or
+                                   (verb == "dotnet" and low[:1] == ["tool"])):
+            return ("send", "it publishes a package") if low[:1] == ["publish"] else ("system", "it installs or removes a program")
+        if verb == "sc" and low[:1] and low[0] in ("create", "config", "delete", "start", "stop", "failure", "sdset"):
+            return "system", "it changes a Windows service"
+        if verb == "reg" and low[:1] and low[0] in ("add", "delete", "import", "restore", "load", "copy"):
+            return "system", "it changes the Windows registry"
+        if verb == "reg":
+            return "run", ""
+        if verb == "schtasks" and not set(low) & {"/create", "/change", "/delete", "/run", "/end"}:
+            return "run", ""
+        if verb in SYSTEM_VERBS:
+            return "system", "it changes Windows itself or adds something that runs by itself"
+        if STARTUP.search(command):
+            return "system", "it adds something that starts by itself"
+        if verb in MOVE_VERBS:
+            target = rest[-1] if rest and not rest[-1].startswith("-") else None
+            if target and os.path.exists(self._real(p, target)) and not self._inside(self._real(p, target), self._free(p)) and \
+                    (verb in ("mv", "move", "move-item", "mi") or any(w in ("-force", "-f", "/y") for w in low)):
+                return "delete", "it writes over a file that exists"
+            return over or ("run", "")
+        if verb in OVERWRITE_VERBS and not any(w in ("-append", "-a") for w in low):
+            target = next((rest[i + 1] for i, w in enumerate(low) if w in ("-path", "-filepath", "-literalpath") and i + 1 < len(rest)),
+                          next((w for w in rest if not w.startswith("-")), None))
+            if target and os.path.exists(self._real(p, target)) and not self._inside(self._real(p, target), self._free(p)):
+                return "delete", "it writes over a file that exists"
+            return over or ("run", "")
+        if verb in READ_VERBS or verb in ("python", "py", "python3", "pythonw") and low[:1] in (["-c"], ["--version"], ["-v"]):
+            if verb in ("python", "py", "python3", "pythonw"):
+                return "judge", None
+            return over or ("run", "")
+        if verb in ("python", "py", "python3", "pythonw", "node", "deno", "bun", "ruby", "perl", "php", "java", "cscript", "wscript", "bash", "sh") or \
+                verb.endswith(SCRIPTS):
+            script = next((w for w in rest if w.lower().endswith(SCRIPTS)), words[0] if verb.endswith(SCRIPTS) else None)
+            return "judge", self._script_text(p, script) if script else None
+        return "judge", None
+
+    def _acting_flags(self, p, verb, rest, low, bash):
+        """A read command made to act by a flag (fault 1): find -delete or -exec, sed -i, an output file over one that exists, an archive
+        unpacked over files. Gives the class, or None."""
+        if verb == "find" and any(w.startswith("-") for w in low):
+            if "-delete" in low:
+                return "delete", "it deletes the files it finds"
+            for i, w in enumerate(low):
+                if w in ("-exec", "-execdir", "-ok", "-okdir"):
+                    run = []
+                    for x in rest[i + 1:]:
+                        if x in (";", "\\;", "+"):
+                            break
+                        run.append("x" if x == "{}" else x)
+                    kind = self._command_class(p, " ".join(run), bash) if run else ("judge", None)
+                    if kind[0] != "run":
+                        return kind
+            for i, w in enumerate(low):
+                if w in ("-fprint", "-fprint0", "-fprintf", "-fls") and i + 1 < len(rest) and self._over(p, rest[i + 1]):
+                    return "delete", "it writes over a file that exists"
+            return None
+        targets = []
+        if verb == "sed" and _write_flag(verb, low):
+            plain = [w for w in rest if not w.startswith("-")]
+            targets = plain if any(w in ("-e", "-f", "--expression", "--file") or w.startswith(("--expression=", "--file=")) for w in low) else plain[1:]
+        elif verb in ("awk", "gawk") and _write_flag(verb, low):
+            targets = [w for w in rest if not w.startswith("-")][1:]
+        elif verb in ("sort", "curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm", "export-csv", "export-clixml", "epcsv",
+                      "new-item", "ni", "expand-archive", "unzip", "7z", "tar", "out-file"):
+            for i, w in enumerate(low):
+                if w in ("-o", "--output", "-outfile", "-path", "-literalpath", "-filepath", "-destinationpath", "-d", "-c", "--directory", "-output") \
+                        and i + 1 < len(rest):
+                    targets.append(rest[i + 1])
+                elif w.startswith(("--output=", "-o")) and verb in ("curl", "7z") and len(w) > 2 and not w.startswith("-oa"):
+                    targets.append(rest[i][len("--output="):] if w.startswith("--output=") else rest[i][2:])
+            if verb in ("export-csv", "export-clixml", "epcsv", "new-item", "ni") and not targets:
+                targets = [w for w in rest if not w.startswith("-")][:1]
+            if verb in ("new-item", "ni") and "-force" not in low:
+                targets = []
+            if verb in ("expand-archive", "unzip", "7z", "tar") and _write_flag(verb, low):
+                targets = targets or ["."]
+                if any(self._over(p, t) or (os.path.isdir(self._real(p, t)) and not self._inside(self._real(p, t), self._free(p))) for t in targets):
+                    return "delete", "it unpacks over files that exist"
+                return None
+            if verb in ("expand-archive", "unzip", "7z", "tar"):
+                return None
+        if any(self._over(p, t) for t in targets):
+            return "delete", "it writes over a file that exists"
+        return None
+
+    def _over(self, p, target):
+        """Writing to this path loses what is there: it exists, outside the run's free places."""
+        real = self._real(p, target)
+        return os.path.isfile(real) and not self._inside(real, self._free(p))
+
+    def _overwrites(self, p, command):
+        """A > onto a file that exists outside the free places: writing over it loses what was there."""
+        for m in re.finditer(r"(?<![>2&\d])>(?!>)\s*(\"[^\"]+\"|'[^']+'|[^\s|;&]+)", command):
+            target = m[1].strip("'\"")
+            if target.lower() in ("nul", "$null", "/dev/null", "&1", "&2"):
+                continue
+            real = self._real(p, target)
+            if os.path.exists(real) and not self._inside(real, self._free(p)):
+                return "delete", "it writes over a file that exists"
+        return None
+
+    def _web_class(self, p, command):
+        if UPLOAD_FLAGS.search(command):
+            return "send", "it sends something to a web address"
+        urls = _urls(command)
+        if not urls:
+            return "web", "it opens a web address this run did not find in its own inputs"
+        worst = ("run", "")
+        for u in urls:                                           # the one address rule, each address the line opens
+            kind = self._address(p, u)
+            if _RANK[kind[0]] > _RANK[worst[0]]:
+                worst = kind
+        return worst
+
+    def _script_text(self, p, path):
+        try:
+            with open(self._real(p, path), encoding="utf-8", errors="replace") as f:
+                return f.read(20_000)
+        except OSError:
+            return None
+
+    def _judged(self, p, command, script):
+        """Design 4.3 step 6: a quick judge reads a command (and its script) it cannot classify by name; runs or waits. No answer: wait."""
+        key = hashlib.sha256(f"{dt.date.today()}\n{command}\n{script or ''}".encode("utf-8", "replace")).hexdigest()
+        cache = self.__dict__.setdefault("_judge_cache", {})
+        if key not in cache:
+            try:
+                said = self._judge(command, script)
+            except Exception:  # noqa: BLE001 - no answer is a wait, never a run
+                said = None
+            if said in ("runs", "waits"):
+                cache[key] = said
+            else:
+                return "unknown", "it runs a program or script the quick check could not clear"
+        return ("run", "") if cache[key] == "runs" else ("unknown", "it runs a program or script that may send, delete or pay")
+
+    def _judge(self, command, script):
+        """The command_check brief on the fastest model, at once, outside the queue, with no tools; its tokens count in the day's usage. At the
+        day's limit, or with no answer in JUDGE_S seconds: None. Tests put a stand-in on _judge_with."""
+        if getattr(self, "_judge_with", None) is not None:
+            return self._judge_with(command, script)
+        said = self._quick("command_check.md", "The command:\n" + command + ("\n\nThe script it runs:\n" + script if script else ""))
+        said = str(said or "").strip().lower()
+        return "runs" if said.startswith("runs") else "waits" if said.startswith("waits") else None
+
+    def _quick(self, brief_name, ask):
+        """One quick judge (a brief of the gate's own on the fastest model, no tools), at once and outside the queue; its tokens count in the
+        day's usage. Gives its answer's words, or None at the day's limit or with no answer in JUDGE_S seconds."""
+        import shutil
+        import subprocess
+        most = int((self.desk.settings.get("daily_ai_limit") if self._has("settings") else 0) or 0)
+        with self._db.read() as con:
+            try:
+                used = con.execute("SELECT COALESCE(SUM(tokens),0) FROM runner_usage WHERE at>=?", (dt.date.today().isoformat(),)).fetchone()[0]
+            except sqlite3.OperationalError:
+                used = 0
+        if most and used >= most:
+            return None
+        program = shutil.which("claude")
+        brief = os.path.join(os.path.dirname(os.path.abspath(__file__)), "briefs", brief_name)
+        if not program or not os.path.isfile(brief):
+            return None
+        home = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), ".assistant-app")
+        env = {k: v for k, v in os.environ.items() if not re.match(r"CLAUDE|ANTHROPIC|DESK_", k, re.I)}
+        env.update(CLAUDE_CONFIG_DIR=home, CLAUDE_CODE_DISABLE_ATTACHMENTS="1", CLAUDE_CODE_DISABLE_CLAUDE_MDS="1")
+        try:
+            got = subprocess.run([program, "-p", "--model", "haiku", "--output-format", "json", "--tools", "", "--mcp-config", '{"mcpServers":{}}',
+                                  "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--append-system-prompt-file", brief],
+                                 input=ask, capture_output=True, text=True, timeout=JUDGE_S, env=env, cwd=os.path.join(self.desk.data_dir),
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            res = json.loads(got.stdout or "{}")
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+        u = res.get("usage") or {}
+        tokens = sum(int(u.get(k) or 0) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+        if tokens:
+            with self._db.write() as con:
+                try:
+                    con.execute("INSERT INTO runner_usage(job, card, tokens, seconds, at) VALUES(?,?,?,?,?)",
+                                ("gate " + brief_name[:-3], None, tokens, None, dt.datetime.now().isoformat(timespec="seconds")))
+                except sqlite3.OperationalError:
+                    pass
+        return str(res.get("result") or "") or None
+
+    # ---- what the user's press covers (design 4.1) ---------------------------------------------------------------------------------------
+    def _covered(self, p, tool, given):
+        """A call that is one of the items the user's pressed button listed (yes type actions): each once. An upload item runs only as the send of
+        that one card file to the address its item's call gave back."""
+        yes = (p.get("turn") or {}).get("yes")
+        if not (isinstance(yes, dict) and yes.get("type") == "actions" and isinstance(yes.get("items"), list)):
+            return False
+        used = p.setdefault("used_items", [])
+        for i, item in enumerate(yes["items"]):
+            if i in used or not isinstance(item, dict):
+                continue
+            hit = False
+            if item.get("tool") and _same_tool(tool, item["tool"]) and json.dumps(item.get("input") or {}, sort_keys=True, default=str) == \
+                    json.dumps(given, sort_keys=True, default=str):
+                hit = True
+                p.setdefault("waiting_result", []).append(i)
+            elif item.get("command") and tool in SHELLS and str(given.get("command") or "").strip() == str(item["command"]).strip():
+                hit = True
+            elif item.get("upload") and tool in SHELLS:
+                bound = (p.get("bound") or {}).get(str(i))
+                hit = bool(bound) and self._is_upload(p, str(given.get("command") or ""), str(item["upload"]), bound)
+            if hit:
+                used.append(i)
+                return True
+        return False
+
+    def _is_upload(self, p, line, name, address):
+        """Exactly: curl -T "<card file>" "<address>" (or --upload-file), or Invoke-WebRequest -InFile "<card file>" -Uri "<address>" -Method Put,
+        nothing else on the line."""
+        if len(_shell_parts(line)) != 1 or p.get("card") is None:
+            return False
+        want = os.path.normcase(os.path.realpath(os.path.join(self.desk.data_dir, "cards", str(p["card"]), name)))
+        if os.path.dirname(want) != os.path.normcase(os.path.realpath(os.path.join(self.desk.data_dir, "cards", str(p["card"])))):
+            return False
+        w = _words_of(line)
+        v = _verb(w[0]) if w else ""
+        files = [w[i + 1] for i, x in enumerate(w[:-1]) if x in ("-T", "--upload-file") or x.lower() == "-infile"]
+        urls = [x for x in w[1:] if re.match(r"https?://", x)]
+        flags = [x for x in w[1:] if x.startswith("-") and x not in ("-T", "--upload-file") and x.lower() not in ("-infile", "-uri", "-method", "-s",
+                                                                                                                  "--silent", "-f", "--fail", "-usebasicparsing")]
+        if v not in ("curl", "invoke-webrequest", "iwr") or len(files) != 1 or urls != [address] or flags:
+            return False
+        return os.path.normcase(os.path.realpath(self._real({**p, "cwd": os.path.join(self.desk.data_dir, "cards", str(p["card"]))}, files[0]))) == want
+
+    def _seen_result(self, p, tool, given, result):
+        """After a call: every web address in its result counts as seen in this run; a covered call's result binds the address an upload item
+        names it for (to: {from_item: n})."""
+        text = result if isinstance(result, str) else json.dumps(result, default=str)
+        found = _addresses_in(text)
+        seen = p.setdefault("seen", [])
+        for u in found:
+            if u not in seen:
+                seen.append(u)
+        yes = (p.get("turn") or {}).get("yes")
+        waiting = p.get("waiting_result") or []
+        if waiting and isinstance(yes, dict) and isinstance(yes.get("items"), list):
+            i = next((k for k in waiting if k < len(yes["items"]) and isinstance(yes["items"][k], dict) and _same_tool(tool, yes["items"][k].get("tool"))), None)
+            if i is not None:
+                waiting.remove(i)
+                for j, up in enumerate(yes["items"]):
+                    if isinstance(up, dict) and up.get("upload") and str((up.get("to") or {}).get("from_item")) == str(i + 1) and found:   # items count from 1
+                        upload = sorted(found, key=lambda u: ("upload" not in u.lower(), -len(u)))[0]
+                        p.setdefault("bound", {})[str(j)] = upload
+        return {"ok": True}
+
+    # ---- the wait: the exact call kept, with its Allow on the asking card (design 4.1) ---------------------------------------------------
+    def _wait(self, p, tool, given, kind, why):
+        name = (self.desk.settings.get("first_name") if self._has("settings") else "") or "the user"
+        card = p.get("card") if p.get("card") is not None else (p.get("turn") or {}).get("card")
+        card = card if card is not None else p.get("show_card")
+        text = _plain_action(tool, given, why)
+        if len(text) > APP_TEXT_MOST:
+            return {"allow": False, "why": "it is too long to show for an Allow, so it is not done"}
+        if card is None and self._has("cards"):
+            got = self.desk.cards.open_note(content={"kind": "allow", "key": f"allow-run-{p.get('job')}-{secrets.token_hex(3)}",
+                                                     "title": "Allow " + _plain_tool(tool) + "?", "top": True}) or {}
+            card = got.get("card")
+        if card is None:
+            return {"allow": False, "why": "it waits for an Allow, and there is no card to show it on, so it is not done"}
+        asker = p.get("asker") or ({"call": "main.chat", "args": {"message_id": (p.get("turn") or {}).get("message_id"), "card": None}}
+                                   if p.get("role") == "main" and (p.get("turn") or {}).get("card") is None and p.get("card") is None
+                                   else {"call": "cards.say", "args": {"card": str(card)}})
+        want = json.dumps(given, sort_keys=True, default=str)
+        with self._db.read() as con:
+            had = con.execute("SELECT id FROM app_actions WHERE state='waiting' AND tool=? AND input=? AND card=?", (tool, want, str(card))).fetchone()
+        n = had["id"] if had else self.app_wait(tool=tool, input=given, connector=tool.split("__")[1] if tool.startswith("mcp__") else "", asker=asker,
+                                                 card=card, text=text, kind=kind, role=p.get("role")).get("action")
+        if n is None:
+            return {"allow": False, "why": "it could not be kept for an Allow, so it is not done"}
+        if self._has("web"):
+            try:
+                self.desk.web.refresh(change={"card": str(card)})
+            except Exception:  # noqa: BLE001 - the card shows it at its next read
+                pass
+        return {"allow": False, "wait": True, "action": n, "why": WAIT_SAY.format(name=name)}
 
     def app_end(self, action, answered):
         """Every ending of an Allow run: used stays used; still allowed after a run that answered is dropped (never put
@@ -1965,7 +3044,7 @@ class Gate:
                     con.execute("SELECT * FROM app_actions WHERE id=?", (_int(action),))).fetchall()
         moved = []
         for r in rows:
-            got = (self.desk.cards.open_note(content={"kind": "allow", "key": f"allow-{r['id']}", "title": f"Allow: {r['tool']}",
+            got = (self.desk.cards.open_note(content={"kind": "allow", "key": f"allow-{r['id']}", "title": "Allow " + _plain_tool(r["tool"]) + "?",
                                                       "top": True}) or {}) if self._has("cards") else {}
             if got.get("card") is None:
                 continue
@@ -1975,13 +3054,14 @@ class Gate:
         return {"moved": moved}
 
     def _app_marks(self):
-        """Each tool's mark, reads or acts, as app_tools.json in the data folder keeps them; a tool not there acts."""
+        """Each tool's mark as app_tools.json in the data folder keeps it, and whether the three-mark judge gave it: {tool: (mark, judged)}."""
         try:
             with open(os.path.join(self.desk.data_dir, "app_tools.json"), encoding="utf-8") as f:
                 kept = json.load(f)
         except (OSError, ValueError):
             return {}
-        return {t: v.get("marks") if isinstance(v, dict) else v for c in (kept.get("connectors") or {}).values() for t, v in ((c or {}).get("tools") or {}).items()}
+        return {t: (v.get("marks"), ((v.get("evidence") or {}).get("judged") == 3)) if isinstance(v, dict) else (v, False)
+                for c in (kept.get("connectors") or {}).values() for t, v in ((c or {}).get("tools") or {}).items()}
 
     def log(self, entry):
         """A plain record of everything done and on whose authority.  Takes: entry {what, items, by, card, detail,

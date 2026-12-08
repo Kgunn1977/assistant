@@ -94,6 +94,8 @@ color-scheme:dark;box-sizing:border-box;padding:20px 24px 40px;background:var(--
 .bgl a,.cown a,.desk .bgk{color:var(--accent);text-decoration:underline;text-underline-offset:2px;background:none;border:0;padding:0;cursor:pointer;text-align:left}
 /* Hide these and Mark as spam: two choices above the button, each joined to it by a line */
 .fanw{display:inline-flex;position:relative}
+.pshoww{display:inline-flex;flex-direction:column;align-items:flex-start;max-width:100%}
+.pshows{margin:4px 0 0;padding-left:1.1em;font-size:.85em;line-height:1.35;overflow-wrap:anywhere}
 .fanw.out{padding-top:60px}
 .fanw .up{position:absolute;top:0;left:50%;transform:translateX(-50%);width:max-content;height:60px}
 .fanw .up>span{display:flex;gap:8px}

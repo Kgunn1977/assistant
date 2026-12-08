@@ -1,11 +1,12 @@
 """The tool door as a Claude run's one tool server (MCP over stdio, one JSON message per line).
 
-The runner starts a Claude run with this as its only tool server (--strict-mcp-config) and puts the turn's pass in the
-run's environment as DESK_PASS (never on the command line, in the brief or in a file; P2, P18). Each tool request is
-forwarded to the door on the page server, inside this computer only, with the pass in the connection header. The door
-checks the pass and the role; this bridge decides nothing.
+The runner starts every Claude run with this as its door server, beside his own servers. The turn's pass is in the file
+runs\\pass-<job> (0.1.35 design 4.2), named to this bridge alone in its own server settings as DESK_PASS_FILE, so no shell the
+run starts inherits it; never on the command line or in the brief. Each tool request is forwarded to the door on the page
+server, inside this computer only, with the pass in the connection header. The door checks the pass and the role; this
+bridge decides nothing.
 
-Environment: DESK_PASS (required), DESK_DOOR (default http://127.0.0.1:8770/door).
+Environment: DESK_PASS_FILE (required), DESK_DOOR (default http://127.0.0.1:8770/door).
 """
 import json
 import os
@@ -27,19 +28,21 @@ HELP = {
             "contact's id], contact {vcard, book_id, id}.",
     "act": "Write (content), close (reason, evidence), sub_close (sub_card, reason, evidence) or park (wait: sub_card, until, whose) your card; "
            "draft an email or text; propose (text, categories), vote on (rule, up, why) or note the use of a rule (rule_used: rule); for an "
-           "addition, bring_in (message) and own_card (title, text); on an add-on's change card, after the owner's words there change what it builds, "
-           "build_list (plan: the whole new plan, every part).",
+           "addition, bring_in (message) and own_card (title, text); attach (path: a file on this computer, name: what to call it, to_card: the card, "
+           "for the main session and an add-on) puts the file on the card, where a file view shows it (views: {kind: file, source: {card_file: its name}}); "
+           "on an add-on's change card, after the user's words there change what it builds (also after a build that was not made), "
+           "build_list (plan: the whole new plan, every part; it answers with the add-on's true state).",
     "ask": "Leave a request for the main session. It never waits; the answer comes as your card's next turn.",
     "main": "Main session only: ask a card a question (ask_card: card_asked, question), or a reserved tool with the owner's Allow (reserved: "
             "tool, input, why). Only in a turn the owner's own chat message started: propose_change (plan), open_card for a message "
             "(mailbox, message_id, date; or channel \"text\", message_id, thread), and close_card (card_asked) when the owner asks to close it.",
     "app": "The Claude app connector: leave the one-time mark (mark), or send (send).",
     "apptools": "Every connector and server the owner's Claude app has (Ramp, Drive, Slack and the like): list (each one and its tools, "
-                "marked reads or acts), use (connector, task: what to look up or do, in plain words; the answer comes as your next turn, "
-                "and anything that acts waits for the owner's Allow on the page). An add-on's program or page gives use an ask id of its own "
-                "and gets the answer back by answer (ask): waiting, or answered with its words; it never shows in the chat. "
-                "Instead of a task it may give tool and input: one of its connection's reading tools, called once with exactly that input, "
-                "and its answer's words are that tool's own result. "
+                "marked reads, changes or acts). Your own run already has them all as tools of its own; use (connector, task: what to look up or "
+                "do, in plain words) is for an add-on's program or page piece: a task run with every tool, whose answer comes back by answer (ask): "
+                "waiting, allow (a step waits for the owner's Allow on a card), or answered with its words; it never shows in the chat. "
+                "Instead of a task it may give tool and input: one reading tool, called once with exactly that input, "
+                "and its answer's words are that tool's own result. check is the gate's own, asked before every call. "
                 "Never propose a new tool for an app listed here.",
 }
 # What each op takes, by the names assistant\tools.py reads (a change, a draft: the gate's). tests\test_tools.py holds the two together.
@@ -54,23 +57,26 @@ FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops i
              "event_add": _EVENT + " ics", "event_change": _EVENT, "event_remove": _EVENT,
              **dict.fromkeys(("contact_add", "contact_change", "contact_remove"), "items contact"), "draft": _DRAFT},
     "act": {"write": "content", "close": "reason evidence", "sub_close": "sub_card reason evidence", "wait": "sub_card until whose", "draft": _DRAFT,
-            "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text", "build_list": "plan"},
+            "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text", "build_list": "plan",
+            "attach": "path name to_card"},
     "main": {"ask_card": "card_asked question", "reserved": "tool input why", "propose_change": "plan", "open_card": _MSG + " channel thread", "close_card": "card_asked"},
     "app": {"mark": "session mode email fingerprint", "send": "email"},
-    "apptools": {"list": "", "use": "connector task ask tool input", "check": "tool input job", "answer": "ask"},
+    "apptools": {"list": "", "use": "connector task ask tool input", "check": "tool input job event result", "answer": "ask"},
 }.items()}
 FIELDS["ask"] = {None: ["request"]}
 _STR, _OBJ = {"type": "string"}, {"type": "object"}
 _LIST = {"type": "array", "items": {"type": "string"}}
 _BUTTON = ("{kind: \"standard\" or \"own\", name (a standard one's: got, hide, spam, unsub, remind, wait, draft, cal, rule), face (short), hover (one line), "
-           "follows: [rule ids], against: [rule ids], hear_back: true or false, yes: {type, items} only for one that needs a yes}")
+           "follows: [rule ids], against: [rule ids], hear_back: true or false, yes: {type, items} only for one that needs a yes; type actions lists "
+           "exactly what its press lets run, each once: items [{tool, input} | {command: the exact line} | {upload: a file on this card, to: {from_item: "
+           "the number, from 1, of the item whose answer gives the address}}]}")
 CARD = ("write: the whole card, as an object, never as text: {tag: \"need\" (Needs your OK), \"q\" (Question) or \"fyi\" (For you to know), tag_words: its words, "
         "area, sender, date, title, what: [bullet], about: {mailbox, message_id, date, channel} (only when not set), "
         "background: [{date, words, source}], could_not_confirm: [words], buttons: [" + _BUTTON + "], "
         "sub_cards: [{sub_card: its id if it exists, name, question, buttons: [as above], event, open_again: {message, why}}], timing, alert: true or false, "
         "event: {title, start, end, all_day, place, repeat}, covers: [message ids in this version], "
         "views: [{kind: rule (rule), thread (channel text and conversation, or channel email and messages: [source]), contact (name), file (source with part "
-        "or name), day or week (date YYYY-MM-DD), item (what: order, invoice or job; source), addon (addon, item), updates}], at most 6, "
+        "or name, or {card_file: a file you put on this card}), day or week (date YYYY-MM-DD), item (what: order, invoice or job; source), addon (addon, item), updates}], at most 6, "
         "interface: {name, use (one line: how the user is meant to use it), meant (the name its hand-back gives that use), html (the assistant's own classes, "
         "no formatting of its own, its hand-back sent from a button's click)} or {format: a saved one's name}, rules_applied: [{rule, how (how it changed the card), why}]}. A source is {mailbox, "
         "message_id, date}, with part and name too for an attached file, {channel, message_id} for a text, or a list of them.")
@@ -111,10 +117,19 @@ KIND = {  # a field's form; one not here is plain text
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # loopback goes direct, never via a proxy
 
 
+def _pass():
+    """The run's pass, read from its file at each request (the file goes when the turn ends)."""
+    try:
+        with open(os.environ.get("DESK_PASS_FILE", ""), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def _door(body):
     req = urllib.request.Request(DOOR, data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json",
-                                          "X-Desk-Pass": os.environ.get("DESK_PASS", "")})
+                                          "X-Desk-Pass": _pass()})
     try:
         with _opener.open(req, timeout=120) as r:
             return json.loads(r.read() or b"{}")

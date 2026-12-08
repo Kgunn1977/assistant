@@ -10,6 +10,7 @@ add-on share one card and one Approve, decision 181), state: proposed|approved|m
 changes_addition (addition = {name, kind, on, pass, brief, every, says, change, why_off, last, connection, official}).
 The server never loads added code: a program addition runs through runner.addition, as its own process."""
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -26,6 +27,7 @@ LIMIT = "It runs as your Windows user, so it is not walled off from the files on
 _NAME = re.compile(r"^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[a-z][a-z0-9-]{0,39}$")      # a letter first: never a card's number
 _CSS = re.compile(r"\\|@import|url\s*\(|src\s*\(|image-set\s*\(|//|</style", re.I)      # a backslash could hide any of the others
 _DONE = re.compile(r"^\W*(NOT MADE|MADE)\W*$", re.M)
+_MISSING = re.compile(r"^\W*MISSING:[ \t]*(.*)$", re.M)                  # the builder's line for a door op the plan needs and the assistant lacks
 MAX = {"page": 500_000, "style": 200_000, "brief": 8_000}
 MODS, OLD = "Mods", "additions"
 PROGRAM_MODS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mods")          # the official add-ons, as the program carries them
@@ -35,7 +37,8 @@ _OFFICIAL = re.compile(r"^AS-[A-Za-z0-9][A-Za-z0-9-]{0,39}$")
 RENAMED = "~renamed.json"
 ANSWERS_KEPT = 200                                       # an add-on's newest answers kept; older ones go
 CONNECTION_PASS = ["apptools.list", "apptools.use", "apptools.answer"]           # what any add-on with a connection gets by itself (decision 163)
-CODE_CONNECTION_PASS = CONNECTION_PASS + ["act.bring_in", "act.own_card"]       # and its program, to bring the connection's messages in as cards                                                                # the update's note of your add-ons it moved aside
+NOT_BUILT = "Not built yet. One Approve builds every part on this list. Talk here to change the list first."
+CODE_CONNECTION_PASS = CONNECTION_PASS + ["act.bring_in", "act.own_card", "act.attach"]      # and its program: its messages in, its own cards, files on them
 
 
 def _tail(words, most=3000):
@@ -53,6 +56,36 @@ def _cut(words, most):
     if len(words) <= most:
         return words
     return words[:most].rsplit(" ", 1)[0].rstrip() + " ..."
+
+
+# The program's own names in words for the user (decision 205): code spans, file paths and names, line numbers, dotted and joined_up names, calls,
+# connector tool names. checks\builder_words.py uses the same test.
+_CODE = re.compile(r"`|\b[A-Za-z]:\\|\w[\\/][\w.-]+\.\w{1,4}\b|\b\w+\.(?:py|pyw|js|md|json|html|css|db|txt|bat|ps1)\b|\.\w+:\d+|\bline \d+"
+                   r"|\b[a-z_]{2,}\.(?!(?:com|org|net|io|test|gov|edu|ca|us)\b)[a-z_]{2,}\b|\b[a-z]+_[a-z0-9_]+\b|\b\w+\(\)|\bmcp__\w+|\bapptools\b")
+_PAREN = re.compile(r"\s*\(([^()]*)\)")
+
+
+def code_words(text):
+    """The first piece of the program's own names in some words, or None when they are plain."""
+    m = _CODE.search(str(text or ""))
+    return m.group(0) if m else None
+
+
+def plain(text, none="It could not be made as approved, and nothing was changed."):
+    """The builder's words as the user is shown them (decision 205): a bracket holding the program's own names goes, a code span of plain words
+    keeps its words, and a sentence still naming the program's code goes; none when nothing plain is left."""
+    out = []
+    for row in str(text or "").splitlines():
+        row = _PAREN.sub(lambda m: "" if code_words(m.group(1)) else m.group(0), row)
+        row = re.sub(r"`([^`]*)`", lambda m: m.group(1) if not code_words(m.group(1)) else m.group(0), row)
+        kept = [s for s in re.split(r"(?<=[.!?:])\s+", row) if not code_words(s)]
+        row = " ".join(kept).rstrip()
+        if row.strip() and re.sub(r"[\W_]", "", row):
+            out.append(row)
+        elif not row.strip() and out and out[-1]:
+            out.append("")
+    words = "\n".join(out).strip()
+    return words if re.sub(r"[\W_]", "", words) else none
 
 
 def free_name(taken, name):
@@ -348,15 +381,18 @@ class Changes:
                 return "replaces names the addition that is changed, and it keeps its name"
             if was and was["kind"] != p["kind"]:
                 return f"{p['name']} is there already, as another kind ({was['kind']})"
-            out.append({**p, "title": title, "pass": tools, "every": every if p["kind"] == "timed job" else None, "was": was is not None})
+            out.append({**p, "title": title, "plan_says": says, "pass": tools, "every": every if p["kind"] == "timed job" else None, "was": was is not None})
         return title, says, out
 
     @staticmethod
-    def _build_list(title, says, words, parts):
-        """The card's matter: what the add-on does, what you asked, and its build list, one bullet a part (decision 181)."""
+    def _build_list(title, says, words, parts, state=None):
+        """The card's matter: what the add-on does, what you asked, its build list, one bullet a part (decision 181), and its State line (decision 204:
+        not built yet, being built, built, or not made and why)."""
         text = [says, f"You asked: {str(words).strip()[:1500]}", "Build list:"]
         for p in parts:
             bits = [f"your add-on {p['name']} changes" if p["was"] else f"a new {p['kind']}, {p['name']}"]
+            if p.get("state") == "made":
+                bits.append("built already")
             if p["kind"] == "brief":
                 bits.append(f"its lines are read after the assistant's own in the brief: {p['brief']}")
             if p["kind"] == "timed job":
@@ -366,11 +402,12 @@ class Changes:
             if p["connection"]:
                 bits.append(f"it uses your Claude connection {p['connection']}, and no other")
             if p["kind"] in CODE:
-                bits.append("its pass allows: " + (", ".join(p["pass"]) or "nothing in the assistant"))
+                from assistant.tools import plain as plain_op                 # the pass in plain words, never the door's names (0.1.35 design 4.11)
+                bits.append("in the assistant it may " + (", ".join(dict.fromkeys(plain_op(t, p["connection"]) for t in p["pass"])) or "do nothing"))
             text.append(f"- {p['says']} ({'; '.join(bits)})")
         if any(p["kind"] in CODE for p in parts):
             text.append(LIMIT)
-        text.append("One Approve builds every part on this list. Talk here to change the list first.")
+        text.append("State: " + (state or NOT_BUILT))
         return "\n".join(text)
 
     def _insert(self, con, words, parts, group=None, card=None):
@@ -430,32 +467,69 @@ class Changes:
     def revise(self, card, plan, words):
         """Your words on an add-on's card change its build list: the whole new plan takes the place of the parts, while none is approved yet, and the
         card is written again from it (decision 181).  Takes: card, plan (as propose takes it), words (yours, from the turn's record).
-        Gives: {"change" (the group), "card"} or {"ok": False, "why"}."""
-        def no(why):
-            return {"ok": False, "why": why}
+        A failed add-on is talked over again the same way: its failed parts are replaced and Approve is offered again (decision 204).
+        Gives: {"change" (the group), "card", "state", "approve", "says" (its true state, in plain words)} or {"ok": False, "why", "state"}."""
+        def no(why, state=None):
+            return {"ok": False, "why": why, **({"state": state} if state else {})}
         if not str(words or "").strip():
-            return no("the build list changes only in a turn the owner's own words on its card started")
+            return no("the build list changes only in a turn the user's own words on its card started")
         if not isinstance(plan, dict):
             return no("the plan is an object: title, says, parts")
+        with self._lock:
+            with self._db.read() as con:
+                rows = [self._change(r["change"]) for r in con.execute("SELECT change FROM changes_change WHERE card=? ORDER BY change", (str(card),)).fetchall()]
+            if not rows:
+                return no("this card proposes no add-on")
+            if any(r["state"] == "approved" for r in rows):
+                return no("it is being built now; what comes of it is said on this card, and the list can be changed after that", "building")
+            if not any(r["state"] in ("proposed", "failed") for r in rows):
+                return no("it is built already; a further change is a new add-on talk in the chat", "made")
+            got = self._parts(plan)
+            if isinstance(got, str):
+                return no(got)
+            title, says, parts = got
+            failed = [r for r in rows if r["state"] == "failed"]
+            group, said = rows[0].get("group") or rows[0]["change"], rows[0]["words"] + "\nThen, on its card: " + str(words).strip()
+            with self._db.write() as con:
+                con.execute("DELETE FROM changes_change WHERE card=? AND state IN ('proposed','failed')", (str(card),))
+                self._insert(con, said, parts, group=group, card=str(card))
+            self._show_card(group)
+        was = ("It was not made last time: " + _cut(plain(failed[0].get("why")), 600).rstrip(".") + ". ") if failed else ""
+        return {"change": group, "card": str(card), "state": "proposed", "approve": True,
+                "says": was + "The build list is changed and Approve is offered again for the changed list." if failed else
+                "The build list is changed. Approve builds it."}
+
+    def _state_words(self, group):
+        """The add-on's true state for its card: (words, Approve offered) (decision 204)."""
+        states = {x["state"] for x in group}
+        if "approved" in states:
+            return "Being built now. What comes of it is said on this card.", False
+        failed = [x for x in group if x["state"] == "failed"]
+        if failed:
+            why = " ".join(_cut(plain(x.get("why")), 1500) for x in failed)
+            if any(x.get("refused") for x in failed):
+                return f"Not made. {why} Talk here to change the build list; Approve comes back with the changed list.", False
+            return f"Not made. {why} Approve tries again, or talk here to change the build list first.", True
+        if "proposed" in states:
+            return NOT_BUILT, True
+        return "Built. Each part can be undone in Settings.", False
+
+    def _show_card(self, group):
+        """Writes the add-on's card again from its parts as they stand: build list, State line, and Approve only when it is offered."""
         with self._db.read() as con:
-            rows = [self._change(r["change"]) for r in con.execute("SELECT change FROM changes_change WHERE card=? ORDER BY change", (str(card),)).fetchall()]
-        if not rows:
-            return no("this card proposes no add-on")
-        if any(r["state"] != "proposed" for r in rows):
-            return no("its build has started already; a further change is a new add-on talk in the chat")
-        got = self._parts(plan)
-        if isinstance(got, str):
-            return no(got)
-        title, says, parts = got
-        group, said = rows[0].get("group") or rows[0]["change"], rows[0]["words"] + "\nThen, on its card: " + str(words).strip()
-        with self._lock, self._db.write() as con:
-            con.execute("DELETE FROM changes_change WHERE card=? AND state='proposed'", (str(card),))
-            self._insert(con, said, parts, group=group, card=str(card))
+            rows = con.execute("SELECT change FROM changes_change WHERE json_extract(data,'$.group')=? OR change=? ORDER BY change", (group, group)).fetchall()
+        parts = [x for x in (self._change(r["change"]) for r in rows) if x["state"] != "undone" and (x.get("group") or x["change"]) == group]
+        if not parts or not parts[0].get("card"):
+            return
+        first, have = parts[0], {a["name"] for a in self._additions()}
+        state, approve = self._state_words(parts)
+        shown = [{**x, "was": x["name"] in have and x["state"] != "made"} for x in parts]
         line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
-            "kind": "change", "key": f"change-{group}", "title": title, "text": self._build_list(title, says, said, parts),
-            "buttons": [{"face": "Approve", "hover": "Every part on the build list is built now, after a copy of each is saved. You can undo each part in Settings.",
-                         "does": {"call": "changes.apply", "args": {"change": group}}}]}))
-        return {"change": group, "card": str(card)}
+            "kind": "change", "key": f"change-{first.get('group') or first['change']}", "title": first.get("title") or first["name"],
+            "text": self._build_list(first.get("title"), first.get("plan_says") or first.get("says"), first.get("words"), shown, state),
+            "buttons": [{"face": "Approve", "hover": "Every part on the build list not built yet is built now, after a copy of each is saved. "
+                                                     "You can undo each part in Settings.",
+                         "does": {"call": "changes.apply", "args": {"change": first.get("group") or first["change"]}}}] if approve else []}))
 
     # -------------------------------------------------------------------------------------------------------- apply
     def apply(self, change, done=None, check=None):
@@ -475,7 +549,7 @@ class Changes:
             if done is not None:
                 return self._built(c, done)
             group = self._group(c) if change is not None and str(change) == str(c.get("group") or c["change"]) else [c]
-            todo = [x for x in group if x["state"] == "proposed" or x["state"] == "failed" and len(group) > 1]   # Approve again builds a part that failed
+            todo = [x for x in group if x["state"] == "proposed" or x["state"] == "failed" and not x.get("refused")]   # Approve again builds a part whose run broke (decision 204)
             if not todo:
                 return {"made": c["state"] == "made", "state": c["state"], "why": c.get("why") or f"it is {c['state']} already"}
             busy = [x["name"] for x in todo if x["name"] in self._building()]
@@ -491,13 +565,14 @@ class Changes:
                     return {"made": False, "why": f"nothing was changed, because the copy could not be saved: {e}"}
             got = []
             for x in todo:
-                self._mark(x, told=False)
+                self._mark(x, told=False, refused=False)
                 self._state(x, "approved")
                 self._stop_it(x["name"], x["kind"])
                 try:
                     got.append(self._build(x))
                 except Exception as e:  # noqa: BLE001
                     self.undo(change=x["change"])
+                    self._show_card(x.get("group") or x["change"])
                     return {"made": False, "why": f"the builder could not be started: {e}"}
             return got[0] if len(got) == 1 else {"queued": [g.get("queued") if isinstance(g, dict) else g for g in got]}
 
@@ -575,6 +650,10 @@ class Changes:
                "style": "CSS only: no url(), no import, no address, no backslash, no // anywhere.", "brief": "Plain lines, under 8,000 characters."}.get(kind) or (
             "Python 3.12, standard library only. Its pass is in the environment as DESK_PASS, the door's address as DESK_DOOR, its own key, if the owner kept one, "
             "as DESK_KEY. The call is in door_mcp.py (_door), in the assistant's program folder " + os.path.dirname(os.path.abspath(__file__)) + ". It ends with an error when it fails."
+            " It runs as the owner's own Windows user, so it reads the owner's files directly (a photo folder, a download) and works on this computer as "
+            "it needs. At the door it has the ops its pass names; act, attach: {path (a file's full path), name, to_card (one of its own cards)} puts a "
+            "file on that card, where the card's helper sees it and the card can show it. It never sends, deletes or pays itself: what does is asked of "
+            "a task run (apptools, op use, a task in plain words) or offered on its card for the card's helper, and it waits for the owner's press."
             + {"check": " It is given {\"message\"} as JSON on standard input (from_key, to_keys, subject, body, date, channel) and prints make a card, or nothing. 30 seconds at most.",
                "tool": " It is given what the session asks as a JSON object on standard input and prints its answer as JSON. 90 seconds at most.",
                "timed job": " It does its work once and ends." + (
@@ -612,6 +691,8 @@ class Changes:
             why = str(done.get("why") or "the run failed")
         elif not said or said[-1] != "MADE":
             why = _tail(_DONE.sub("", words).strip()) or "the builder did not say it was made"
+            if said:                                                # the builder itself said NOT MADE: Approve waits for a changed list (decision 204)
+                self._mark(c, refused=True)
         elif not os.path.isfile(os.path.join(self._dir, c["name"], FILES[c["kind"]])):
             why = "its file is not there"
         elif c["kind"] in MAX:
@@ -622,7 +703,15 @@ class Changes:
         if why:
             self.undo(change=c["change"])
             self._told(self._change(c["change"]), why)
-            return {"made": False, "why": why}
+            return {"made": False, "why": plain(why)}
+        for what in dict.fromkeys(m.strip() for m in _MISSING.findall(words) if m.strip()):    # a piece the assistant lacks (0.1.35 design 4.7): a fault
+            what = _cut(plain(what, none="a piece the assistant does not have yet"), 200)      # in the assistant, on a problem card; the rest is made
+            line(self.desk, "cards.open_note", lambda what=what: self.desk.cards.open_note(content={
+                "kind": "problem", "key": f"addon-missing-{c['name']}-{hashlib.sha256(what.encode()).hexdigest()[:10]}",
+                "title": f"The assistant is missing something an add-on needs: {what}",
+                "text": f"While building {c['name']}, the builder found the assistant has no way to do this yet: {what}. The rest of the add-on was "
+                        "made without it."}))
+        words = _MISSING.sub("", words)
         if c["kind"] == "page" and c.get("connection") and not c.get("refit") and not c.get("layout_asked"):     # judged before it is made (decision 163)
             self._mark(c, layout_asked=True, built_words=words[-6000:])
             try:
@@ -643,7 +732,7 @@ class Changes:
         self._state(c, "made")
         group = self._group(c)
         line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line=("Made. " if len(group) == 1 else f"Made: {c['name']} ({c['kind']}). ")
-                                                                   + _tail(_DONE.sub("", words).strip()) + (f" ({note})" if note else "")))
+                                                                   + _tail(plain(_DONE.sub("", words).strip(), none="")) + (f" ({plain(note, none='')})" if note else "")))
         if all(x["state"] == "made" for x in group):          # the card closes once every part on its build list is made (decision 181)
             line(self.desk, "cards.close", lambda: self.desk.cards.close(card=c["card"], reason="made", evidence="your Approve, and every part was made"))
         if c["kind"] == "connector":
@@ -651,12 +740,19 @@ class Changes:
         return {"made": True}
 
     def _told(self, c, why):
+        """A part was not made: why, in plain words (decision 205; the builder's own words go to the log), on its card, and the card written again with
+        its true state once no part of it is still being built (decision 204)."""
+        if why and code_words(why):
+            self.desk.log.info("change %s was not made; the builder's own words: %s", c["change"], _cut(why, 3000))
+        why = _cut(plain(why), 3000) if why else ""
         with self._db.write() as con:
             data = json.loads(con.execute("SELECT data FROM changes_change WHERE change=?", (c["change"],)).fetchone()["data"])
-            data.update(told=True, why=_cut(why, 3000))
+            data.update(told=True, why=why)
             con.execute("UPDATE changes_change SET data=? WHERE change=?", (dbx.safe(json.dumps(data)), c["change"]))
         if why:
-            line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Not made: " + _cut(why, 3000)))
+            line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Not made: " + why))
+        if not any(x["state"] == "approved" for x in self._group(self._change(c["change"]))):
+            self._show_card(c.get("group") or c["change"])
 
     # --------------------------------------------------------------------------------------------------------- undo
     def undo(self, change=None, fitted_before=None, at=None):
@@ -794,9 +890,9 @@ class Changes:
             out["lines"].append(self._read(a))
         elif kind == "page":
             html = self._read(a)
-            if a["name"] not in self._passes:               # ask only: it can ask the main session, never press
+            if a["name"] not in self._passes:               # it asks the main session and its connections, puts files on its cards; never presses
                 self._passes[a["name"]] = self.desk.tools.issue_pass(role="page", card=a["name"], connection=a.get("connection") or None,
-                                                                     tools=["ask"] + (CONNECTION_PASS if a.get("connection") else []))["pass"]   # its connection only
+                                                                     tools=["ask", "act.attach"] + CONNECTION_PASS)["pass"]      # every connection (0.1.35 design 4.6)
             out["pieces"].append({"name": a["name"], "html": html, "pass": self._passes[a["name"]], "connection": a.get("connection") or None})
         elif kind == "tool":
             out["tools"].append({"name": a["name"], "says": a.get("says") or ""})

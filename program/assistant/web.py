@@ -7,6 +7,7 @@ add-on's link (/addon/...) refuse any request that came in on the public name or
 Routes: GET / (sign-in page, or the page once signed in), GET /page/<file>, POST /sign_in, POST /sign_out, GET /data,
 POST /press, GET /refresh (server-sent events), POST /door, any /addon/...
 """
+import base64
 import datetime as dt
 import hashlib
 import hmac
@@ -50,7 +51,7 @@ DATA_ARGS = {
     "search": {"words", "who", "sender", "recipient", "subject", "date_from", "date_to", "mailbox", "message_id", "thread",
                "channel", "page"},
     "rules": {"book"}, "calendars": set(), "events": {"date_from", "date_to", "calendars"},
-    "contacts": {"name"}, "contact_books": set(), "setting": {"name"}, "formats": set(), "interface_pass": {"card"}}
+    "contacts": {"name"}, "contact_books": set(), "setting": {"name"}, "formats": set(), "interface_pass": {"card"}, "card_file": {"card", "name"}}
 PRESS_ARGS = {
     "restore": set(), "notifications": {"address"}, "chat": {"words", "card"}, "reserved_allow": {"request"},
     "standard": {"card", "button", "sub_card", "choice"}, "card_button": {"card", "button", "sub_card"}, "retry": {"card"},
@@ -70,7 +71,7 @@ INSIDE = {
     ("standard", "choice"): {"by", "words", "until", "whose", "event", "calendar"}}
 AT_HOME = {"pair_phone": "Link your phone", "setup": "Setup"}        # only on the computer the desk runs on
 PASSWORD_LEAST = 8
-KEEP_NAMES = re.compile(r"^(claude signin|addition:[a-z0-9_.-]{1,60})$")
+KEEP_NAMES = re.compile(r"^addition:[a-z0-9_.-]{1,60}$")
 
 
 def _hash(token):
@@ -159,6 +160,7 @@ class Web:
             "versions": ("setup", lambda a: d.setup.versions()),                # Settings, Updates: the version and the change log
             "formats": ("cards", lambda a: d.cards.formats()),                   # Settings, Cards: the format library (decision 183)
             "interface_pass": ("tools", self._interface_pass),                   # a card's own interface reads through the door with it
+            "card_file": ("cards", self._card_file),                             # a file on a card itself (0.1.35 design 4.5)
         }
 
     def _press_table(self):
@@ -336,6 +338,22 @@ class Web:
             self.desk.log.warning("data %s failed: %s: %s", part, type(e).__name__, e)
             return {"ok": False, "why": str(e) or type(e).__name__}
 
+    def _card_file(self, a):
+        """A file in one card's own folder, as an attachment is given ({name, type, size, base64}); nothing outside that folder, by its real path."""
+        card, name = str(a.get("card") or ""), str(a.get("name") or "")
+        if not re.fullmatch(r"\d{1,12}", card) or not name or name != os.path.basename(name):
+            return {"ok": False, "why": "no such file on that card"}
+        folder = os.path.realpath(os.path.join(self.desk.data_dir, "cards", card))
+        path = os.path.realpath(os.path.join(folder, name))
+        if os.path.dirname(path) != folder or not os.path.isfile(path):
+            return {"ok": False, "why": "no such file on that card"}
+        if os.path.getsize(path) > MAX_FILES:
+            return {"ok": False, "why": "that file is too large to show here"}
+        with open(path, "rb") as f:
+            data = f.read()
+        return {"name": name, "type": mimetypes.guess_type(name)[0] or "application/octet-stream", "size": len(data),
+                "base64": base64.b64encode(data).decode("ascii")}
+
     def _interface_pass(self, a):
         """Decision 183: the pass a card's own interface reads through the door with: role interface (reading only), for that card, while it shows an
         interface. One per card and version; the one before it ends. Gives: {"pass"} or {"ok": False, "why"}."""
@@ -436,7 +454,7 @@ class Web:
     def _keep_key(self, a, p):
         name = a.get("name")
         if not isinstance(name, str) or not KEEP_NAMES.match(name):
-            return {"kept": False, "why": "only a key for an addition or a new Claude sign-in can be kept from the page"}
+            return {"kept": False, "why": "only a key for an addition can be kept from the page"}
         if not isinstance(a.get("key"), str) or not a["key"].strip():
             return {"kept": False, "why": "no key"}
         return self.desk.accounts.secret(name=name, keep=a["key"].strip())

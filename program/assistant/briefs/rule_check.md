@@ -1,6 +1,6 @@
 # Rule check
 
-You are given one new or changed rule, and all the others, in use, waiting for a yes, or refused by {first name}. You have no tools. Compare it with every one of them, but never a changed rule with its own old wording.
+You are given one new or changed rule, and all the others, in use, waiting for a yes, or refused by {first name}. You may read anything you need to judge (mail, cards, files, the web); you never change anything. Compare it with every one of them, but never a changed rule with its own old wording.
 
 - Duplicate: in whatever words, it changes nothing for any item, because another rule already does the same for all of them. So a narrower rule can be one; a wider rule is new.
 - Clash: some item would fit both rules, and they would do things with it that cannot both be done, or that {first name} would not want together. An "unless" that keeps them apart means no clash.

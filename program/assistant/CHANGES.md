@@ -2,6 +2,24 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.35
+- An add-on's card always says where the add-on stands: not built yet, being built, built, or not made and why. One that was not made can be talked over on its card again, and Approve comes back for the changed list.
+- When an add-on is not made, the card says why in plain words, without the program's own names.
+- Every part of the assistant can now use every tool your Claude has: your connectors, files, the web, scripts and Chrome. Reading and looking things up just happen; anything that sends, deletes or pays, or reaches an address it found by itself, waits on the card for your Allow.
+- One Allow on a card covers that task's steps in a website until the card's turn ends; inside it, a step that sends, buys, pays or deletes still waits for its own Allow.
+- A button that does a job for you shows, under it, each step its press will do.
+- A new connector's tools that only look things up work at their first use, with no Allow.
+- Searches of your home and Documents folders work; they skip the assistant's own records and sign-ins.
+- A card button can do a whole job at once, such as fetching a receipt and putting it on the right charge; your press is the yes for exactly those steps. Trash and Archive on a card are buttons the same way.
+- Changes made inside an app (such as filling in a memo) are listed on the card that made them.
+- A card can carry files: photos, receipts or documents the assistant found are put on the card.
+- The assistant uses your one Claude sign-in for everything. When it is signed out, the card has a Sign in button. Setup uses the same Sign in, and no code is copied or kept any more.
+- Skills from your Claude plugins work in the assistant too.
+- When an add-on needs something the assistant cannot do yet, a card says so plainly.
+- An add-on's list of what it may use is in plain words.
+- An open card's form now follows Windows when it switches between light and dark.
+- A card form can no longer bring its own look through a hidden part of the page.
+
 ## 0.1.34
 - Cards think ahead: each card is written to have ready what you will want when you open it, even for something new. Only your own rules act; anything that sends, changes, pays or deletes still waits for your press, Send or Allow.
 - A card can show the thing itself: a rule to read and change, a whole text or email conversation, a contact, a file, your calendar for a day or a week, an order or invoice it found, an add-on's own view, or the assistant's version and change log.

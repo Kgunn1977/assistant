@@ -15,6 +15,7 @@ import datetime as dt
 import email.utils
 import hashlib
 import json
+import mimetypes
 import os
 import re
 import threading
@@ -50,6 +51,8 @@ CREATE TABLE IF NOT EXISTS cards_formats (name TEXT PRIMARY KEY, says TEXT NOT N
 VIEWS = {"rule": ("rule",), "thread": ("channel",), "contact": ("name",), "file": ("source",), "day": ("date",), "week": ("date",), "item": ("source",),
          "addon": ("addon",), "updates": (), "allow": ()}
 MOST_VIEWS = 6                                                          # decision 185
+PLAIN_TOOLS = {"Write": "writes the file", "Edit": "changes the file", "MultiEdit": "changes the file", "NotebookEdit": "changes the notebook",
+               "Bash": "runs on this computer", "PowerShell": "runs on this computer", "WebFetch": "opens the web page"}     # a press's step, in words
 # The format library's own formats (decision 188): the program's drawing, listed with what each is for; never removed.
 BUILT_IN = (("Card rows", "The card itself: status, area, title, What this is, Background, buttons and Timing."),
             ("Sub-cards", "Two or more things to decide on one card, each with its own question and buttons."),
@@ -117,9 +120,11 @@ TAGS = {"need": "Needs your OK", "q": "Question", "fyi": "For you to know"}
 NOTE_TAGS = {"question": ("q", "Question"), "junk": ("q", "Question"), "problem": ("need", "Problem"), "summary": ("fyi", "Summary"), "change": ("need", "Change"),
              "allow": ("need", "Needs your OK"), "app_send": ("need", "Needs your OK")}
 CARD_FORMAT = 1                      # raise by one when a change in this program changes how a card is written or shown
-ADDON_CARD = ("This card is one add-on. The bullets on the card are its build list, one for each part, and are always shown. When the owner's words "
-              "here change how the add-on is built, answer with act build_list and the whole revised plan, every part; the card is then written "
-              "again from it. Never change the list without his words.")
+ADDON_CARD = ("This card is one add-on. The bullets on the card are its build list, one for each part, and are always shown; its State line says where "
+              "it stands: not built yet, being built, built, or not made and why. When the user's words here change how the add-on is built, answer "
+              "with act build_list and the whole revised plan, every part; the card is then written again from it, and a list that was not made is "
+              "talked over and offered for Approve again the same way. Say the add-on's state only as the State line or build_list's answer says it, "
+              "never from memory: one that was not made is never said to be being built. Never change the list without the user's words.")
 CARD_BRIEFS = ("card.md", "card_check.md", "card_edit.md", "writing.md")    # the briefs that write a card; a change in any of them rebuilds the cards
 STD = {"got": ("Got it", "Closes this card. Nothing is sent."),
        "hide": ("Hide these", "No more cards for mail like this. It still arrives in your mailbox."),
@@ -506,9 +511,9 @@ class Cards:
         message = d["message"]
         if n not in self._mine:
             again = "The assistant stopped while this was being asked, so it may have been asked before. Look first at what is already done."
-            message = f"{again}\n\n{message}" if isinstance(message, str) else {"note": again, "of": message}
+            message = {"note": again, "of": message}
         if str(c.get("note_key") or "").startswith("change-"):         # an add-on's card carries its own instruction, never the card brief (decision 181)
-            message = f"{ADDON_CARD}\n\n{message}" if isinstance(message, str) else {"note": ADDON_CARD, "of": message}
+            message = {"note": ADDON_CARD, "of": message}              # a note around the user's words, never in them (decision 204)
         call = {"button": "cards.press", "words": "cards.say", "main_question": "cards.say"}.get(r["kind"], "cards.judge")
         return self.desk.runner.helper(card=str(r["card"]), message=message, kind=r["kind"], sub_card=d.get("sub"), messages=d.get("messages") or [],
                                        yes=d.get("yes"), yours=bool(d.get("yours")), own_sent=bool(c.get("own_sent")), date=d.get("date"),
@@ -977,7 +982,7 @@ class Cards:
                     return f"offered is a number from 1 to {len(offered)}, the action's place in the matter's offered list" if offered else "this card has no offered actions"
                 given[k] = b = {**b, "name": None, "kind": "own"}                   # a button with an offered action is always your own: a name on it is dropped
                 picks[f"own{k + 1}"] = offered[n - 1]["does"]
-        buttons = self._clean_buttons(given, STD, lambda *n: self._std(*n, channel=c.get("channel")), any(m["unsub"] for m in msgs))
+        buttons = self._clean_buttons(given, STD, lambda *n: self._std(*n, channel=c.get("channel")), any(m["unsub"] for m in msgs), mail=msgs)
         if isinstance(buttons, str):
             return buttons
         for b in buttons:
@@ -988,7 +993,7 @@ class Cards:
             old = self._part(c, s.get("sub_card")) if isinstance(s, dict) else None
             if not isinstance(s, dict) or (s.get("sub_card") and not old) or not (old or _s(s.get("name"))):
                 return "a sub-card comes as an object with a name, or with the id of one that is on the card"
-            some = self._clean_buttons(s.get("buttons"), {n: PART[n] for n in ("got", "remind", "wait", "draft", "cal")}, self._part_std)
+            some = self._clean_buttons(s.get("buttons"), {n: PART[n] for n in ("got", "remind", "wait", "draft", "cal")}, self._part_std, mail=msgs)
             if isinstance(some, str):
                 return some
             again = s.get("open_again") if isinstance(s.get("open_again"), dict) else None
@@ -1017,8 +1022,56 @@ class Cards:
                 "kind_of_mail": _s(x.get("kind_of_mail"), 60)}                # the kind words This kind prefills, given by record as hide_kind (note 50)
 
     @staticmethod
-    def _clean_buttons(given, names, std, unsub=False):
-        """The buttons in the shape the page shows, or the words that say what is wrong."""
+    def _press_lines(yes, mail=()):
+        """What a press will do, in plain words drawn from its yes's own items (fault 2: never from the helper's hover words), one line per item;
+        or the words that say why it cannot be drawn (then the button is refused). mail: the card's messages, so an email is named by its subject."""
+        items, kind = yes.get("items"), str(yes.get("type") or "")
+        if not isinstance(items, list) or not items:
+            return "a button's yes lists its items"
+        said = {str(m.get("message_id")): m for m in mail or () if isinstance(m, dict)}
+        val = lambda v: (v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))[:300]      # noqa: E731
+        out = []
+        for i, it in enumerate(items):
+            if kind == "actions":
+                if not isinstance(it, dict):
+                    return f"step {i + 1} of a button's yes is not one of: a tool with its input, a command, an upload"
+                if it.get("tool") and isinstance(it.get("input"), dict) and len(it) == 2:
+                    t = str(it["tool"])
+                    parts = t.split("__")
+                    app = re.sub(r"^claude_ai_", "", parts[1]).replace("_", " ") if len(parts) >= 3 else ""
+                    name = re.sub(r"^" + re.escape(app.lower().replace(" ", "_")) + "_", "", parts[-1]) if app else parts[-1]
+                    name = PLAIN_TOOLS.get(name, re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).replace("_", " ").lower())
+                    args = ", ".join(f"{str(k).replace('_', ' ')}: {val(v)}" for k, v in it["input"].items())
+                    out.append((f"{app}: {name}" if app else name[:1].upper() + name[1:]) + (f" ({args})" if args else ""))
+                elif isinstance(it.get("command"), str) and it["command"].strip() and len(it) == 1:
+                    out.append("Runs on this computer: " + it["command"].strip())
+                elif it.get("upload") and isinstance(it.get("to"), dict) and len(it) == 2:
+                    n = it["to"].get("from_item")
+                    src = items[n - 1] if isinstance(n, int) and 1 <= n <= len(items) and n - 1 != i else None
+                    if not (isinstance(src, dict) and src.get("tool")):
+                        return f"step {i + 1} of a button's yes sends a file to the address another step gives, and names no such step"
+                    out.append(f"Sends the card file {val(it['upload'])} to the address step {n} gives back")
+                else:
+                    return f"step {i + 1} of a button's yes is not one of: a tool with its input, a command, an upload"
+            else:
+                if isinstance(it, dict) and it.get("message_id"):
+                    m = said.get(str(it["message_id"]))
+                    what = f'the email "{m.get("subject") or ""}" from {m.get("who") or "its sender"}' if m else f"the email {it['message_id']}"
+                elif isinstance(it, dict) and it:
+                    what = ", ".join(f"{str(k).replace('_', ' ')}: {val(v)}" for k, v in it.items())
+                elif isinstance(it, (str, int)) and str(it).strip():
+                    what = str(it)
+                else:
+                    return f"item {i + 1} of a button's yes cannot be shown"
+                out.append(kind.replace("_", " ").capitalize() + ": " + what)
+        if sum(map(len, out)) > 4000:
+            return "a button's yes is too long to show under it; give fewer or shorter steps"
+        return out
+
+    @staticmethod
+    def _clean_buttons(given, names, std, unsub=False, mail=()):
+        """The buttons in the shape the page shows, or the words that say what is wrong. A button with a yes carries shows: what its press will
+        do, drawn from the yes's own items; a yes that cannot be drawn is refused."""
         buttons, seen = [], set()
         for k, b in enumerate(_list(given)):
             if not isinstance(b, dict):
@@ -1031,11 +1084,17 @@ class Cards:
                     buttons.append({**std(name)[0], **rules})
                 continue
             face = _s(b.get("face"), 80)
-            if not face or re.search(r"\b(trash|archive|delete this email)\b", face, re.I):
-                return "a button has a short face, and none offers Trash or Archive"
             yes = b.get("yes") if isinstance(b.get("yes"), dict) and b["yes"].get("type") and b["yes"].get("items") else None
+            if not face:
+                return "a button has a short face"
+            if re.search(r"\b(trash|archive|delete this email)\b", face, re.I) and (yes or {}).get("type") not in ("trash", "archive"):
+                return "a Trash or Archive button carries its yes: type trash or archive, with the exact items; its press is the user's yes"
+            shows = Cards._press_lines(yes, mail) if yes else []
+            if isinstance(shows, str):
+                return shows
             buttons.append({"button": f"own{k + 1}", "kind": "own", "name": None, "face": face, "hover": _s(b.get("hover"), 400), **rules,
-                            "hear_back": b.get("hear_back") is True, "yes": {k2: yes[k2] for k2 in ("type", "items")} if yes else None})
+                            "hear_back": b.get("hear_back") is True, "yes": {k2: yes[k2] for k2 in ("type", "items")} if yes else None,
+                            **({"shows": shows} if shows else {})})
         # Got it is added only where nothing is answered: never beside answers, which close the card themselves (decision 115)
         return buttons if "got" in seen or any(b["kind"] == "own" for b in buttons) else buttons + std("got")
 
@@ -1067,8 +1126,14 @@ class Cards:
                 one["name"] = _s(v["name"], 200)
             elif k in ("file", "item"):
                 s = v["source"]
+                if k == "file" and isinstance(s, dict) and s.get("card_file"):          # a file on this card itself (act attach, 0.1.35 design 4.5)
+                    name = _s(s["card_file"], 200)
+                    if not name or name != os.path.basename(name) or name in (".", ".."):
+                        return "a file view's card_file is the name of a file on this card"
+                    out.append({"kind": "file", "source": {"card_file": name}})
+                    continue
                 if not isinstance(s, dict) or not s.get("message_id") or (k == "file" and not (s.get("part") or s.get("name"))):
-                    return f"a {k} view's source is {{mailbox, message_id, date}}" + (", with part or name" if k == "file" else "")
+                    return f"a {k} view's source is {{mailbox, message_id, date}}" + (", with part or name; or {card_file: a file on this card}" if k == "file" else "")
                 one["source"] = {f: s[f] for f in ("mailbox", "message_id", "date", "part", "name", "channel", "thread") if s.get(f) is not None}
                 if k == "item":
                     one["what"] = _s(v.get("what"), 40) or "item"
@@ -2182,9 +2247,8 @@ class Cards:
     def open_note(self, content):
         """A card with no message behind it: what the caller gives is the card's matter, and its helper writes the card (note 52). Takes: content {kind
         (problem, question, junk, summary, change, allow, app_send, addition), key (one card per key while it is open; the same key gives its helper a new
-        turn), only_open (as_is only: change the open card of that key, never make one), title, text, draft, buttons [{face, hover, does {call, args}}] (offered actions), lines, ticks, rule, only_connection (a card an add-on
-        made: the one Claude connection its helper turns may use, "" for none; given back by record), system (a problem with the system
-        itself)}.  Gives: {"card": id}."""
+        turn), only_open (as_is only: change the open card of that key, never make one), title, text, draft, buttons [{face, hover, does {call, args}}] (offered actions), lines, ticks, rule, addition (the add-on that made
+        it: its helper has every tool, as on any card), system (a problem with the system itself)}.  Gives: {"card": id}."""
         x = content or {}
         kind, key = str(x.get("kind") or "question"), _s(x.get("key"), 300) or None
         tag = NOTE_TAGS.get(kind, ("fyi", "For you to know"))
@@ -2212,8 +2276,6 @@ class Cards:
                  "views": views}
         extra = {"ticks": x.get("ticks"), "lines": lines, "rule": x.get("rule"), "addition": x.get("addition"), "matter": matter, "offered": offered, "words": words,
                  "top": bool(x.get("top"))}
-        if isinstance(x.get("only_connection"), str):                 # a card an add-on made: every helper turn on it holds only that add-on's connection
-            extra["only_connection"] = x["only_connection"]
         if x.get("as_is"):                                            # final words from the program (the What's new card): shown at once, no helper, not rebuilt
             close = [{**self._std("got")[0], "face": _s(x["close_face"], 80), "hover": _s(x.get("close_hover"), 400)}] if x.get("close_face") else []
             words["buttons"] = (self._own(offered) + close) or self._std("got")     # close_face: a Got it under the caller's own words (the update card's Not now)
@@ -2332,14 +2394,25 @@ class Cards:
 
     # ----------------------------------------------------------------------------------------------------- add_file
     def add_file(self, card, source="email", mailbox=None, message_id=None, date=None, part=None, name=None, file=None):
-        """Puts a file from an email or a text in the card's own files, where its helper may read it; documents also as text.
-        Takes: card, source ("email": mailbox, message_id, date, part, name; "text": file, its id or name).
+        """Puts a file from an email, a text or this computer in the card's own files, where its helper may read it and a file view may show it;
+        documents also as text.  Takes: card, source ("email": mailbox, message_id, date, part, name; "text": file, its id or name; "path": file,
+        a full path on this computer that the door has let through, and name, what to call it on the card).
         Gives: {"file": path, "text": path or None, "name"} or {"ok": False, "why"}."""
         with self._db.read() as con:
             c = self._get(con, card)
         if c is None or c["status"] == "closed":
             return {"ok": False, "why": "this card is closed" if c else "no such card"}
-        if source == "text":
+        if source == "path":
+            try:
+                if os.path.getsize(str(file)) > 50_000_000:
+                    return {"ok": False, "why": "that file is larger than 50 MB"}
+                with open(str(file), "rb") as fh:
+                    raw = fh.read()
+            except (OSError, TypeError) as e:
+                return {"ok": False, "why": f"that file could not be read ({type(e).__name__})"}
+            f = {"name": str(name or "").strip() or os.path.basename(str(file)), "type": mimetypes.guess_type(str(file))[0],
+                 "base64": base64.b64encode(raw).decode("ascii")}
+        elif source == "text":
             got = None
             for m in reversed(self.desk.store.get(channel="text", thread=c["thread"].split(NOTE)[0]) or []) if c["thread"] else []:
                 a = next((a for a in m["attachments"] if str(file) in (str(a["id"]), str(a["name"]))), None)
@@ -2420,13 +2493,13 @@ class Cards:
                 c["due"] = False
                 self._put(con, c)
             shape["due"] = False
-        out = {"card": shape, "history": hist, "opened_days": c.get("opened_days", []), "old_card": c.get("old_card")}
+        out = {"card": shape, "history": hist, "opened_days": c.get("opened_days", []), "old_card": c.get("old_card"),
+               **({"addition": c["addition"]} if c.get("addition") else {})}          # the add-on that made it (act attach checks it)
         if mine:
             rows = self.desk.store.get(ids=[m["message"] for m in msgs]) if msgs else []
             seen = bool(c["listed"] and (c.get("shown") or c.get("program"))) and not self._unseen(msgs, c)
             out.update(messages=[self._mail(m) for m in rows or []], last_versions=vers,
-                       seen={"shown": seen, "not_shown": [] if seen else [s["sub_card"] for s in c.get("subs") or []]},
-                       **({"only_connection": c["only_connection"]} if isinstance(c.get("only_connection"), str) else {}))     # held to an add-on's connection
+                       seen={"shown": seen, "not_shown": [] if seen else [s["sub_card"] for s in c.get("subs") or []]})
         return out
 
     def _past(self, query):

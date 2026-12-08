@@ -1,6 +1,6 @@
 # Style note
 
-You are given emails {first name} sent. You have no tools. Write the style note: a short note that others follow when they write drafts for {first name}.
+You are given emails {first name} sent. You may read anything you need to judge (mail, cards, files, the web); you never change anything. Write the style note: a short note that others follow when they write drafts for {first name}.
 
 - Count only {first name}'s own words. Leave out quoted and forwarded text, automatic replies and the signature block; the sign-off above it counts.
 - Say which greetings, sign-offs and phrases {first name} uses, as written, and when each is used if that shows, such as with people known well or not.

@@ -119,14 +119,6 @@
     el.replaceChildren(row("Where people added by themselves go", "People you write to or hear from are added by themselves, never anyone hidden. Changing this moves no one already added.", pick, said));
   }
 
-  function secret(title, about, kind, face) {
-    const said = status(), i = h("input", { type: "password", autocomplete: "off" }), b = D.button(face, async () => {
-      if (!i.value.trim()) { said.textContent = "Paste it first."; return; }
-      b.disabled = true; const r = await desk.press("keep_key", { name: kind, key: i.value }); b.disabled = false;
-      if (r && r.kept) { i.value = ""; said.textContent = "Kept. Cards go on by themselves if it is right."; } else said.textContent = "Not kept: " + D.why(r);
-    });
-    return row(title, about, h("label", {}, h("span", { class: "vh" }, title), i), b, said);
-  }
   function password() {
     const f = (l) => h("input", { type: "password", autocomplete: "new-password", placeholder: l, "aria-label": l }), a = f("The password now"), b = f("The new one, at least 8 letters"), c = f("The new one again"), said = status();
     const go = D.button("Change password", async () => {
@@ -197,8 +189,7 @@
           row("Check now", "Runs the 15-minute check at once: new mail and texts, cards that are due, and a new version of the assistant.", job("Check now", "check_now", cn, (r) => !!(r && r.started), "Started. New cards come in as they are made."), cn), field("Daily AI limit, in tokens", "Empty means no limit. When a limit is reached, background work waits until tomorrow. What you type and press still runs.", "daily_ai_limit", v.daily_ai_limit === 0 ? "" : v.daily_ai_limit, "number"),
           field("AI model", "", "ai_model", v.ai_model, "text"),
           tick("Start a new chat session every day", "After midnight the chat's session writes its notes and a new one starts. Off: one session goes on until you press Start a new chat session.", "daily_session", v.daily_session),
-          row("New chat session", "Clears the chat and starts a new session now. The old session writes its notes first, and the notes are kept.", job("Start a new chat session", "new_session", ns, (r) => !!(r && (r.queued != null || r.fresh || r.waiting)), "Done. The chat is cleared, and your next message starts a new session."), ns, clearNotes()),
-          secret("Claude's sign-in", "When a card says the sign-in is refused or has expired: open a command window, type claude setup-token, sign in, and paste the code here.", "claude signin", "Keep it")),
+          row("New chat session", "Clears the chat and starts a new session now. The old session writes its notes first, and the notes are kept.", job("Start a new chat session", "new_session", ns, (r) => !!(r && (r.queued != null || r.fresh || r.waiting)), "Done. The chat is cleared, and your next message starts a new session."), ns, clearNotes())),
         sec("Phone alerts", row("Alerts here", "On your Android phone: open this page in Chrome, choose Install app in Chrome's menu, open it from your home screen, then press this there.", D.button("Turn on notifications", () => alertsOn(al)), al), v.phone_alerts ? tick("Alerts", "", "phone_alerts", v.phone_alerts) : null, field("Quiet hours", "Written like 22:00-07:00. Empty for none.", "quiet_hours", v.quiet_hours, "text")),
         sec("Password", password(), row("Sign out", "Signs out every phone and computer that has this page open.", D.button("Sign out everywhere", D.signOutAll))),
         sec("Setup", row("Setup steps", "Start with Windows, the address for your phone, and any other step you skipped. On the computer your assistant runs on.", D.button("Open the setup steps", () => D.go("setup"), "own"))),
