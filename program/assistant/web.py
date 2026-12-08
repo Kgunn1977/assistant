@@ -60,7 +60,7 @@ PRESS_ARGS = {
     "sub_open": {"card", "sub_card"}, "send": {"draft"}, "send_text": {"conversation", "to", "body"}, "act": {"action", "yes"}, "checked_not_sent": {"draft"},
     "junk_all": set(), "draft": {"draft"}, "style": set(), "undo": {"entry"}, "rule_confirm": {"rule", "answer", "text", "categories", "card"},
     "rule_level": {"rule", "level", "permission"}, "rule_wrong": {"rule", "action"}, "rule_edit": {"rule", "change"},
-    "change_approve": {"change"}, "change_undo": {"change"}, "addon_switch": {"name", "on"}, "addon_new": set(),
+    "change_approve": {"change"}, "change_undo": {"change"}, "addon_switch": {"name", "addon", "on"}, "addon_remove": {"addon"}, "addon_new": set(),
     "task_change": {"name", "task"}, "task_delete": {"name"}, "task_run": {"name"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
     "setting": {"name", "value"}, "keep_key": {"name", "key"}, "format_remove": {"name"}, "interface_use": {"card", "version", "hand", "input"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "new_session": set(), "clear_notes": set(), "retest": set(),
     "pair_phone": {"request"}, "setup": {"step", "given"}, "password": {"old", "new"}}
@@ -201,7 +201,9 @@ class Web:
             "rule_edit": ("rules", lambda a, p: d.rules.edit(**a)),
             "change_approve": ("changes", lambda a, p: d.changes.apply(**a)),
             "change_undo": ("changes", lambda a, p: d.changes.undo(**a)),
-            "addon_switch": ("changes", lambda a, p: d.changes.load(switch={"name": a.get("name"), "on": a.get("on")})),
+            "addon_switch": ("changes", lambda a, p: d.changes.load(switch={"name": a.get("name"), "on": a.get("on"),
+                                                                             **({"addon": a["addon"]} if a.get("addon") is not None else {})})),
+            "addon_remove": ("changes", lambda a, p: d.changes.undo(addon=str(a.get("addon") or ""))),      # Settings' Remove: the whole add-on (row 260)
             "addon_new": ("changes", lambda a, p: d.changes.begin()),            # Settings' Add an add-on: its own card (row 236)
             "task_change": ("tasks", lambda a, p: d.tasks.change(name=a.get("name"), task=a.get("task"))),
             "task_delete": ("tasks", lambda a, p: d.tasks.delete(name=a.get("name"))),

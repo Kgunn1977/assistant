@@ -1,5 +1,5 @@
-// Add-ons: Settings' Add-ons section (the official ones and your own, each with its switch; your own keep Undo; Add an add-on opens the add-on's own
-// card, where all talk about it happens), your style sheet, loaded last, and each add-on's own page, reached from the section buttons. A page piece sits in its own frame with another
+// Add-ons: Settings' Add-ons section (one entry per add-on, the official ones and your own, each with its switch; your own have Remove; Add an add-on
+// opens the add-on's own card, where all talk about it happens), your style sheet, loaded last, and each add-on's one section, reached from its section button. A page piece sits in its own frame with another
 // origin. It can ask: parent.postMessage({ask: "words"}, "*"); the words go to the main session and the answer shows in the chat. One with a Claude
 // connection also gets that connection's answers back in the page (decision 163): postMessage({use: "what to look up or do", ask: "its own id"}) starts
 // a connector run, answered in the frame as {queued: {ask}} and then {answer: {ask, state, ok, words, at}}; postMessage({last: "id"}) gives the answer
@@ -37,7 +37,7 @@
   // the frame's first lines: the look, and the one listener that takes a new look, only from this page
   const BOOT = "<script>addEventListener('message',function(e){if(e.source===parent&&e.data&&typeof e.data.look==='string'){var s=document.getElementById('addon-look');if(s)s.textContent=e.data.look;}});<\/script>";
   const title = (a) => a.name.replace(/^as-/i, "").replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
-  const paged = (a) => a.on && a.kind !== "style" && a.kind !== "brief";        // a style sheet or added lines change the assistant itself: no page
+  const paged = (a) => a.on;                            // every add-on that is on has its one section (row 262)
 
   function faces() {                                    // the looks' typefaces (fonts.css), with the assistant's own full addresses
     if (A.faces !== null) return A.faces;
@@ -66,23 +66,23 @@
     A.frames.set(f, p.pass); A.conn.set(f, p.connection || null);
     return f;
   }
-  // an add-on's own page: its frame, or, for one with no page piece, what it does
-  function page(el, name) {
-    const r = A.r || {}, a = (r.list || []).find((x) => x.name === name), p = (r.pieces || []).find((x) => x.name === name);
+  // an add-on's one section (row 255): its page part in its frame, or, for one made before it had a page, what it does
+  function page(el, id) {
+    const r = A.r || {}, a = (r.addons || []).find((x) => x.id === id), p = a && a.page ? (r.pieces || []).find((x) => x.name === a.page) : null;
     for (const f of [...A.frames.keys()]) if (!f.isConnected) A.frames.delete(f);
     if (!a) { el.replaceChildren(D.empty("This add-on is not there any more.")); return; }
-    const body = p ? frame(p) : h("p", {}, a.kind === "page" ? "Its page could not be read. " + (a.why_off || "") : "It has no page of its own yet. Ask for one in the chat at the top.");
-    D.frame(el, title(a), h("div", { class: "col addonpage", style: "gap:12px" }, a.says ? h("p", { class: "small" }, a.says) : null, body));
+    const body = p ? frame(p) : h("p", {}, a.page ? "Its page could not be read. " + (a.why_off || "") : "It has no view of its own yet.");
+    D.frame(el, a.title, h("div", { class: "col addonpage", style: "gap:12px" }, a.says ? h("p", { class: "small" }, a.says) : null, body));
   }
-  // each add-on that is on gets its own section button, before Settings
+  // each add-on that is on adds exactly one section button, before Settings, named as the user calls it; its parts never get one (row 255)
   function nav(r) {
     for (const b of [...D.el.nav.querySelectorAll('[data-sec^="' + ADDS + '"]')]) b.remove();
     for (const k of Object.keys(D.sections)) if (k.startsWith(ADDS)) delete D.sections[k];
     const before = D.el.nav.querySelector('[data-sec="settings"]');
-    for (const a of (r.list || []).filter(paged)) {
-      const id = ADDS + a.name;
-      D.sections[id] = { show: (el) => page(el, a.name) };
-      D.el.nav.insertBefore(h("button", { type: "button", class: "btn" + (D.section === id ? " on" : ""), "data-sec": id, on: { click: () => D.go(id) } }, title(a)), before);
+    for (const a of (r.addons || []).filter(paged)) {
+      const id = ADDS + a.id;
+      D.sections[id] = { show: (el) => page(el, a.id) };
+      D.el.nav.insertBefore(h("button", { type: "button", class: "btn" + (D.section === id ? " on" : ""), "data-sec": id, on: { click: () => D.go(id) } }, a.title), before);
     }
     if (A.want && D.sections[A.want]) { D.go(A.want); A.want = null; }
     else if (D.section && D.section.startsWith(ADDS)) D.go(D.sections[D.section] ? D.section : "cards");      // drawn again as it is now
@@ -123,34 +123,36 @@
     D.note(r && r.asked ? "Your page piece asked. The answer comes in the chat." : "Your page piece could not ask: " + D.why(r), !(r && r.asked));
   });
 
-  // Settings' Add-ons: the official ones, each with its switch; your own, each with its switch and Undo; and Add an add-on. Added instruction lines
-  // (kind brief) are no add-on: lines=true draws them for the Rule book instead (decision 153).
+  // Settings' Add-ons (row 255): one entry for each add-on, however many parts it has, under the name the user calls it: the ready-made ones,
+  // each with its switch; your own, each with its switch and one Remove (row 260); and Add an add-on. Added instruction lines (kind brief) are no
+  // add-on: lines=true draws them for the Rule book instead (decision 153).
   function draw(el, r, lines) {
     if (D.bad(r) || !Array.isArray(r.list)) { el.replaceChildren(h("p", {}, "Your add-ons could not be read. " + D.why(r))); return; }
     const one = (a) => {
-      const said = h("span", { class: "small", role: "status" }), i = h("input", { type: "checkbox", "aria-label": title(a) + " on" });
+      const name = a.title || title(a), said = h("span", { class: "small", role: "status" }), i = h("input", { type: "checkbox", "aria-label": name + " on" });
       i.checked = !!a.on;
       i.onchange = async () => {
         const want = i.checked; i.disabled = true;
-        const x = await desk.press("addon_switch", { name: a.name, on: want });
+        const x = await desk.press("addon_switch", a.id != null ? { addon: a.id, on: want } : { name: a.name, on: want });
         i.disabled = false;
         if (x && x.on === want) { said.textContent = want ? "On." : "Off."; load(); } else { i.checked = !want; said.textContent = "Not switched: " + D.why(x); }
       };
-      const b = a.official || a.change == null ? null : D.button("Undo", async () => {
+      const b = a.official || (a.id == null && a.change == null) ? null : D.button("Remove", async () => {
         b.disabled = true;
-        const x = await desk.press("change_undo", { change: a.change });
-        if (x && x.undone) load(); else { b.disabled = false; said.textContent = "Not undone: " + D.why(x); }
-      }, "sm", "Puts back what was there before this change.");
-      return h("div", { class: "row hideline" }, h("span", { class: "grow" }, title(a) + (a.official || lines ? "" : " (" + a.kind + ")"), a.says ? h("p", { class: "small" }, a.says) : null,
-        a.on || !a.why_off ? null : h("p", { class: "small" }, "Switched off: " + a.why_off)), h("label", { class: "tick" }, i, "On"), b, said);
+        const x = a.id != null ? await desk.press("addon_remove", { addon: a.id }) : await desk.press("change_undo", { change: a.change });
+        if (x && x.undone) load(); else { b.disabled = false; said.textContent = "Not removed: " + D.why(x); }
+      }, "sm", a.id != null ? "Takes " + name + " off the assistant: its section and everything it does in the background. A copy is kept." :
+        "Takes these instructions off the assistant.");
+      return h("div", { class: "row hideline" }, h("span", { class: "grow" }, name, a.says ? h("p", { class: "small" }, a.says) : null,
+        !a.why_off ? null : h("p", { class: "small" }, (a.on ? "Part of it stopped: " : "Switched off: ") + a.why_off)), h("label", { class: "tick" }, i, "On"), b, said);
     };
     if (lines) {
       const mine = r.list.filter((a) => a.kind === "brief");
       el.hidden = !mine.length;                                // shown apart from the rules, and only while there are any (decision 159)
-      el.replaceChildren(h("h2", {}, "Your added instructions"), h("p", { class: "small" }, "Older instructions added to the assistant before rules could do this. They are not rules: each is on until you undo it."), ...mine.map(one));
+      el.replaceChildren(h("h2", {}, "Your added instructions"), h("p", { class: "small" }, "Older instructions added to the assistant before rules could do this. They are not rules: each is on until you remove it."), ...mine.map(one));
       return;
     }
-    const ready = r.list.filter((a) => a.official), own = r.list.filter((a) => !a.official && a.kind !== "brief");
+    const all = Array.isArray(r.addons) ? r.addons : [], ready = all.filter((a) => a.official), own = all.filter((a) => !a.official);
     el.replaceChildren(
       h("h3", {}, "Ready-made add-ons"), ...(ready.length ? ready.map(one) : [h("p", { class: "small" }, "None yet. They come with updates.")]),
       h("h3", {}, "Your own add-ons"), ...(own.length ? own.map(one) : [h("p", { class: "small" }, "None yet.")]),
@@ -181,7 +183,8 @@
         if (!p) { box.replaceChildren(h("p", { class: "small" }, a.says || "It has no page of its own.")); return; }
         const f = frame(p);
         if (item != null) f.addEventListener("load", () => tell(f, { item }));
-        box.replaceChildren(h("b", {}, title(a)), f);
+        const whole = ((r && r.addons) || []).find((x) => (x.parts || []).includes(name));      // named as the add-on, never its part (row 255)
+        box.replaceChildren(h("b", {}, whole ? whole.title : title(a)), f);
       });
       return box;
     },

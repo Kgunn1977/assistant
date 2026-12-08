@@ -21,6 +21,7 @@ from assistant.index import line
 _FAILED = object()
 INTERVAL = 900                      # seconds between ticks
 FIRST_TICK = 5                      # seconds after start() before the first tick
+RECONNECT_S = 600                   # after a start, how long Thunderbird's add-on and the text link have to link again before a card says they are not (row 261)
 PENDING = "update_pending.json"
 NIGHTLY_STEPS = ("summary", "new_day", "month")
 
@@ -45,6 +46,9 @@ class Clock:
                 self._st.update(json.load(f))
         except (OSError, ValueError):
             pass
+        # row 261: a link is counted down only by looks since this start, and only after it has had RECONNECT_S to come back by itself
+        self._st.update(unlinked=0, texts_down=0)
+        self._since = self._now()
         self._busy = threading.Lock()           # one tick at a time
         self._halt = threading.Event()
         self._thread = None
@@ -154,7 +158,7 @@ class Clock:
                     ran.append("collect.check_new")
                 elif isinstance(link, dict):
                     self._st["unlinked"] += 1
-                    if self._st["unlinked"] >= 2 and setup_done:
+                    if self._st["unlinked"] >= 2 and setup_done and self._settled(now):
                         said = "Thunderbird is closed, or its add-on is not linked, so no new mail is being looked at."
                         if version:
                             said += " Thunderbird version %s." % version
@@ -177,7 +181,7 @@ class Clock:
                     line(self.desk, "cards.close_note", lambda: self.desk.cards.close_note(            # note 48: the card closes itself
                         key="texts:", reason="The text link works again.", evidence=f"connected since {since}" if since else "connected at the look of "
                         + dt.datetime.fromtimestamp(now).isoformat(timespec="minutes")))
-                elif self._down() >= 2 and setup_done and line(self.desk, "settings.get", lambda: self.desk.settings.get("text_link_first_connected"), ""):     # a phone was linked
+                elif self._down() >= 2 and setup_done and self._settled(now) and line(self.desk, "settings.get", lambda: self.desk.settings.get("text_link_first_connected"), ""):     # a phone was linked
                     say = texts.get("say") or "The text link is not working."       # another trouble with the link is said too, each once (a count in the words aside)
                     wanted.append(("texts:" + re.sub(r"\d+", "", say), "The text link is down", say))
             line(self.desk, "gate.check_sent", lambda: self.desk.gate.check_sent())
@@ -244,6 +248,11 @@ class Clock:
             return False                               # not made (not built, or it failed): tried again at the next tick
         self._st["noted"].append(key)
         return True
+
+    def _settled(self, now):
+        """Row 261: whether this start is long enough ago that a link not back yet is truly down (Thunderbird's add-on links again on its own,
+        a few minutes after the assistant restarts)."""
+        return now - self._since >= RECONNECT_S
 
     def _down(self):
         """One more look in a row that finds the text link not working (decision 46: a card only at the second). Gives: the count."""

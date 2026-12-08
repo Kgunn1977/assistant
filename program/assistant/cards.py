@@ -121,22 +121,31 @@ TAGS = {"need": "Needs your OK", "q": "Question", "fyi": "For you to know"}
 NOTE_TAGS = {"question": ("q", "Question"), "junk": ("q", "Question"), "problem": ("need", "Problem"), "summary": ("fyi", "Summary"), "change": ("need", "Change"),
              "allow": ("need", "Needs your OK"), "app_send": ("need", "Needs your OK")}
 CARD_FORMAT = 1                      # raise by one when a change in this program changes how a card is written or shown
-ADDON_CARD = ("This card is one add-on. The bullets on the card are its build list, one for each part, and are always shown; its State line says where "
-              "it stands: not built yet, being built, built, or not made and why. When the user's words here change how the add-on is built, answer "
-              "with act build_list and the whole revised plan, every part; the card is then written again from it, and a list that was not made is "
-              "talked over and offered for Approve again the same way. Say the add-on's state only as the State line or build_list's answer says it, "
-              "never from memory: one that was not made is never said to be being built. Never change the list without the user's words. "
-              "A new add-on starts here, from Settings' Add an add-on button, with nothing on its list yet; all talk about it happens on this card. "
-              "Work out with the user, one short question at a time, what the add-on should do. An add-on has every tool Claude has, as any card's "
-              "helper does; what sends, deletes or pays waits for the user's press on its card. When it works in an app, it uses a connection the user "
-              "has already hooked up to Claude (apptools list shows them): ask which. If none fits, say to connect it to Claude first (in the Claude app, "
-              "under its connectors), then come back, and stop there. When it is clear, answer with act build_list: a title, what the add-on does as a "
-              "whole, and its parts, each with what it does, its kind, a name of small letters, digits and dashes that never starts with as-, and "
-              "connection set to the connector it works in. The first part is kind page, which draws the app's own items itself and can use every tool, "
-              "reads freely and acts only after the user's Allow. When its app carries messages between people, a second part, kind timed job every 15 "
-              "minutes on the same connection, brings every message in and out into the assistant's messages. A timed job is only that: something the "
-              "user wants done on a schedule is a scheduled task (tasks make), never an add-on. Anything else it needs is a part too. Never ask whether "
-              "to keep a part the add-on needs; its pass comes with its connection, so never ask about passes.")
+ADDON_CARD = ("This card is one add-on. What an add-on is (row 262): 1. one extra section of the assistant, alongside Cards, Mail, Texts, Calendar and "
+              "Contacts, exactly one, never none and never more; 2. made only on this card, which the Add an add-on button in Settings opened: regular "
+              "work and repeated tasks (like a daily report) are not add-ons, the user asks the assistant for those; 3. its section is where the user "
+              "uses it (for a chat app, a regular message view); 4. whatever it needs to work (bringing messages in, sending replies, background work) "
+              "lives inside it and never shows as its own thing, and cards it makes go into the normal Cards section, like mail and texts; 5. it follows "
+              "the user's rules like anything else, and the user takes it off with one Remove. "
+              "The assistant draws this card itself from the plan: never write it, and never give it buttons. Its top line asks what the user would like "
+              "to do, its bullets are the plan, and its State line says where it stands: not built yet, being built, built, or not made and why. "
+              "Every reply in which the user says anything about what the add-on should do, from the very first, calls act build_list first with the "
+              "whole plan as it stands, every part, so the bullets show it at once; a part the user's words did not change is repeated word for word, "
+              "since a part that reads differently is built again; then answer in a few plain words. Also while it is being built: "
+              "build_list takes the changed plan in and the changed or added part is built when the build before it ends; never say the plan cannot "
+              "change. Say the add-on's state only as the State line or build_list's answer says it, never from memory. Never change the plan without "
+              "the user's words. Work out with the user, one short question at a time, what the add-on should do. An add-on has every tool Claude has, "
+              "as any card's helper does; what sends, deletes or pays waits for the user's press. When it works in an app, it uses a connection the "
+              "user has already hooked up to Claude (apptools list shows them): ask which. If none fits, say to connect it to Claude first (in the "
+              "Claude app, under its connectors), then come back, and stop there. The plan: a title that is the add-on's name as the user would say it, "
+              "one to three words (like Slack); what the add-on does as a whole; and the fewest parts that do the job, each with what it does, its "
+              "kind, a name of small letters, digits and dashes that never starts with as-, and connection set to the connector it works in. Exactly one "
+              "part is kind page: its one section, which draws the app's own items itself and can use every tool, reads freely and acts only after the "
+              "user's Allow. When its app carries messages between people, one way in brings every message in and out into the assistant's messages: one "
+              "part, kind timed job every 15 minutes on the same connection; never a second part that also brings them in. Cards for those messages "
+              "come from the assistant's normal sorting into the Cards section, never from a part of their own. No two parts do the same job. "
+              "Something the user wants done on a schedule is a scheduled task (tasks make), never an add-on. Never ask whether to keep a part the "
+              "add-on needs; its pass comes with its connection, so never ask about passes.")
 CARD_BRIEFS = ("card.md", "card_check.md", "card_edit.md", "writing.md")    # the briefs that write a card; a change in any of them rebuilds the cards
 STD = {"got": ("Got it", "Closes this card. Nothing is sent."),
        "hide": ("Hide these", "No more cards for mail like this. It still arrives in your mailbox."),
@@ -880,6 +889,8 @@ class Cards:
             msgs = self._msgs(con, c["id"]) if c else []
         if c is None or c["status"] == "closed":
             return {"received": False, "why": "this card is closed" if c else "no such card"}
+        if str(c.get("note_key") or "").startswith("change-") and c.get("as_is"):     # row 257: an add-on's card is drawn by the assistant
+            return {"received": False, "why": "the assistant draws this add-on's card from its plan; change the plan with build_list and answer in words"}
         clean = self._clean(content, c, msgs)
         if isinstance(clean, str):
             return {"received": False, "why": clean}
@@ -2322,15 +2333,19 @@ class Cards:
                  **({"owner": _s(x["owner"], 80)} if x.get("owner") else {})}     # the add-on or change it belongs to: closes with it (row 251)
         if x.get("as_is"):                                            # final words from the program (the What's new card): shown at once, no helper, not rebuilt
             close = [{**self._std("got")[0], "face": _s(x["close_face"], 80), "hover": _s(x.get("close_hover"), 400)}] if x.get("close_face") else []
-            words["buttons"] = (self._own(offered) + close) or self._std("got")     # close_face: a Got it under the caller's own words (the update card's Not now)
+            # close_face: a Got it under the caller's own words (the update card's Not now); an add-on's card never has the standard ones (row 257)
+            words["buttons"] = (self._own(offered) + close) or ([] if kind == "change" else self._std("got"))
             extra.update(as_is=True, program=words)
             with self._db.write() as con:
                 r = con.execute("SELECT id FROM cards WHERE status<>'closed' AND note_key=?", (key,)).fetchone() if key else None
                 if r:
                     c = self._get(con, r["id"])
-                    c.update(**extra)
+                    c.update(**extra, listed=1)
                     self._put(con, c)
-                    return {"card": c["id"]}
+            if r:
+                self._show(c["id"])                                   # the page shows the new words at once (row 257)
+                return {"card": c["id"]}
+            with self._db.write() as con:
                 if x.get("only_open"):                                # a change to a card that may have been closed: never a new card
                     return {"card": None}
                 data = {"about": None, "sender": "Your assistant", "date": _iso(), "title": title, "covers": [], "shown": 0, "fails": 0, "own_sent": False, "questions": [],

@@ -2,6 +2,15 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.38
+- An add-on is one thing: one entry in Settings, under Add-ons, by the name you call it (like Slack), with one switch and one Remove, and exactly one section on the page, where you use it. What it needs to work inside (bringing messages in, sending, background work) is never listed or shown on its own, and the cards it makes go into Cards like mail and texts. An add-on made earlier in several pieces now shows as one.
+- The button that takes your own add-on off is called Remove. It takes off the whole add-on at once, and a copy is kept.
+- An add-on is planned with the fewest pieces that do the job: one way in for its messages, and no two pieces doing the same thing.
+- A new add-on's card asks "What would you like to do?" from the moment it opens. As you talk, the plan shows on the card at once, with Approve and Cancel. Cancel closes the card and builds nothing. The card never shows Got it, Hide these, Mark as spam or Remind me.
+- What you ask on an add-on's card while it is being built is taken in: the plan changes on the card, the changed or added piece is built right after, and the card stays open until it is.
+- An add-on's practice runs on made-up data in its own folder no longer ask for your Allow. Any Allow a build did ask for closes when the build ends, and nothing more is asked after it.
+- After the assistant restarts, Thunderbird and the text link get ten minutes to link again by themselves before a card says they are not linked.
+
 ## 0.1.37
 - When you remove an add-on or undo a change, everything waiting for it goes with it: its Allow cards and questions close with one line saying why, and nothing new is asked for it afterwards.
 - An Allow or a button's steps say in plain words what will happen. Any command or code behind it sits under a closed "Show what it runs" link; cards and chat replies fold code away the same way, under "Show the code".

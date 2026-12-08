@@ -2335,11 +2335,15 @@ class Gate:
             return None
         return (r["o"] or None) if r else None
 
-    def app_close(self, owner=None, action=None, cards=None, why=None):
-        """Row 251: closes what waits for an Allow.  Takes: owner (an add-on or change that was removed or undone: every waiting or allowed action
-        it owns, or that shows on one of its cards or on cards, is dropped, and nothing new is kept for it afterwards), or action (one waiting
-        action the user declined), why (the plain line).  Gives: {"dropped": [{"action", "card"}]}."""
+    def app_close(self, owner=None, action=None, cards=None, why=None, reopen=False):
+        """Row 251: closes what waits for an Allow.  Takes: owner (an add-on or change that was removed or undone, or whose build ended (row 259):
+        every waiting or allowed action it owns, or that shows on one of its cards or on cards, is dropped, and nothing new is kept for it
+        afterwards), or action (one waiting action the user declined), why (the plain line); owner with reopen: a new build of that change starts,
+        so it may ask again.  Gives: {"dropped": [{"action", "card"}]}."""
         with self._db.write() as con:
+            if owner and reopen:
+                con.execute("DELETE FROM app_owners_closed WHERE owner=?", (str(owner),))
+                return {"dropped": []}
             if owner:
                 con.execute("INSERT OR REPLACE INTO app_owners_closed(owner, why, at) VALUES(?,?,?)", (str(owner), str(why or ""), _iso()))
                 try:
@@ -2803,6 +2807,13 @@ class Gate:
             if target and os.path.exists(self._real(p, target)) and not self._inside(self._real(p, target), self._free(p)):
                 return "delete", "it writes over a file that exists"
             return over or ("run", "")
+        if verb in ("python", "py", "python3", "pythonw") and p.get("role") == "builder" and p.get("folder"):
+            script = next((w for w in rest if not w.startswith("-")), None)          # row 259: a builder's practice run of its own program file,
+            home = [os.path.normcase(os.path.realpath(p["folder"]))]                   # inside the add-on's own folder, runs without an Allow
+            if script and script.lower().endswith(".py") and not (low[:1] and low[0] in ("-c", "-m")):
+                for where in (self._real(p, script), self._real({**p, "cwd": p["folder"]}, script)):     # a builder starts in its folder
+                    if self._inside(where, home) and os.path.isfile(where):
+                        return over or ("run", "")
         if verb in READ_VERBS or verb in ("python", "py", "python3", "pythonw") and low[:1] in (["-c"], ["--version"], ["-v"]):
             if verb in ("python", "py", "python3", "pythonw"):
                 return "judge", None
