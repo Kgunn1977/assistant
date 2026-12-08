@@ -55,15 +55,16 @@ DATA_ARGS = {
     "contacts": {"name"}, "contact_books": set(), "setting": {"name"}, "formats": set(), "interface_pass": {"card"}, "card_file": {"card", "name"},
     "tasks": set(), "task_runs": {"name"}}
 PRESS_ARGS = {
-    "restore": set(), "notifications": {"address"}, "chat": {"words", "card", "view"}, "reserved_allow": {"request"},
+    "restore": set(), "notifications": {"address"}, "chat": {"words", "card", "view", "addon"}, "reserved_allow": {"request"},
     "standard": {"card", "button", "sub_card", "choice"}, "card_button": {"card", "button", "sub_card"}, "retry": {"card"},
     "say": {"card", "words", "sub_card"}, "open_card": _MSG | {"channel", "thread"}, "reopen": {"card", "words"},
     "sub_open": {"card", "sub_card"}, "send": {"draft"}, "send_text": {"conversation", "to", "body"}, "act": {"action", "yes"}, "checked_not_sent": {"draft"},
     "junk_all": set(), "draft": {"draft"}, "style": set(), "undo": {"entry"}, "rule_confirm": {"rule", "answer", "text", "categories", "card"},
     "rule_level": {"rule", "level", "permission"}, "rule_wrong": {"rule", "action"}, "rule_edit": {"rule", "change"},
     "change_approve": {"change"}, "change_undo": {"change"}, "addon_switch": {"name", "addon", "on"}, "addon_remove": {"addon"}, "addon_new": set(), "addon_change": {"addon"},
+    "addon_offer": {"part", "tool", "input", "says", "ask"}, "addon_act": {"part", "action"},
     "task_change": {"name", "task"}, "task_delete": {"name"}, "task_run": {"name"}, "hide": {"sender", "by", "words", "why", "message", "remove", "rule"},
-    "setting": {"name", "value"}, "keep_key": {"name", "key"}, "format_remove": {"name"}, "interface_use": {"card", "version", "hand", "input"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "new_session": set(), "clear_notes": set(), "retest": set(),
+    "setting": {"name", "value"}, "keep_key": {"name", "key"}, "format_remove": {"name"}, "interface_use": {"card", "version", "hand", "input"}, "interface_act": {"card", "version", "tool", "input", "says"}, "rule_check": {"rule"}, "update": set(), "check_now": set(), "new_session": set(), "clear_notes": set(), "retest": set(),
     "pair_phone": {"request"}, "setup": {"step", "given"}, "password": {"old", "new"}}
 # what a thing inside an argument may hold, where the page gives a whole thing
 INSIDE = {
@@ -77,7 +78,7 @@ AT_HOME = {"pair_phone": "Link your phone", "setup": "Setup"}        # only on t
 # row 263: the same press (its kind and every argument) while it is being done, or within AGAIN_S after it was done, is done once; a refused press
 # may be pressed again at once. A card's own interface hands back each use, so its repeats are its own.
 AGAIN_S = 5
-AGAIN_OK = {"interface_use"}
+AGAIN_OK = {"interface_use", "interface_act", "addon_offer"}
 REPEAT = {"ok": True, "repeat": True, "why": "That was pressed already, so it is done once."}
 NOT_DONE = ("ok", "done", "sent", "saved", "drafted", "deleted", "removed", "closed", "undone", "allowed", "changed", "received", "kept")
 PASSWORD_LEAST = 8
@@ -183,7 +184,7 @@ class Web:
             "restore": ("setup", lambda a, p: d.setup.restore(by="press")),
             "notifications": ("notify", lambda a, p: d.notify.subscribe(**a)),
             "chat": ("main", lambda a, p: d.main.chat(words=a.get("words"), message_id=p["message_id"],
-                                                      card=a.get("card"), view=a.get("view"))),     # decision 250: what is open
+                                                      card=a.get("card"), view=a.get("view"), addon=a.get("addon"))),     # decision 250: what is open; row 269: the add-on section open
             "reserved_allow": ("main", lambda a, p: d.main.reserved(allow=True, press=p, **a)),
             "standard": ("cards", lambda a, p: d.cards.standard(press=p, **a)),
             "card_button": ("cards", lambda a, p: d.cards.press(press=p, **a)),
@@ -214,6 +215,9 @@ class Web:
             "addon_remove": ("changes", lambda a, p: d.changes.undo(addon=str(a.get("addon") or ""))),      # Settings' Remove: the whole add-on (row 260)
             "addon_new": ("changes", lambda a, p: d.changes.begin()),            # Settings' Add an add-on: its own card (row 236)
             "addon_change": ("changes", lambda a, p: d.changes.edit(addon=str(a.get("addon") or ""))),    # Settings' Change: the add-on's card (row 267)
+            # rows 305 and 306: an act an add-on's frame offers, drawn by the page outside the frame; the user's press there is its OK, once
+            "addon_offer": ("changes", lambda a, p: d.changes.act_offer(part=a.get("part"), tool=a.get("tool"), input=a.get("input"), says=a.get("says"), ask=a.get("ask"))),
+            "addon_act": ("changes", lambda a, p: d.changes.act_press(part=a.get("part"), action=a.get("action"), press=p)),
             "task_change": ("tasks", lambda a, p: d.tasks.change(name=a.get("name"), task=a.get("task"))),
             "task_delete": ("tasks", lambda a, p: d.tasks.delete(name=a.get("name"))),
             "task_run": ("tasks", lambda a, p: d.tasks.run_now(name=a.get("name"))),
@@ -233,6 +237,7 @@ class Web:
             "format_remove": ("cards", lambda a, p: d.cards.formats(remove=a.get("name"))),
             # a card's own interface handed back what the user did in it: its card is the one the page drew it on (decision 187)
             "interface_use": ("cards", lambda a, p: d.cards.interface_used(**a)),
+            "interface_act": ("cards", lambda a, p: d.cards.interface_act(**a)),      # row 307: kept as an Allow on the card
         }
 
     def _has(self, part):

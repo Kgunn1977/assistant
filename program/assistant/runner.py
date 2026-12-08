@@ -45,9 +45,8 @@ CREATE INDEX IF NOT EXISTS runner_usage_at ON runner_usage(at);
 CREATE TABLE IF NOT EXISTS runner_sessions (name TEXT PRIMARY KEY, session TEXT NOT NULL)
 """
 HELPERS = 5                                  # runs at once; one place more for what he types to the main session (P18)
-TIMEOUT = {"builder": 3600}                  # seconds for one run; all others TIMEOUT_ANY (the plan names no number)
-TIMEOUT_ANY = 900
-ADDED_S = {"check": 30, "tool": 90, "timed job": 3600, "start": 1.5, "send": 60}     # seconds for an addition: the last two are a connector's
+SILENT_S = 600                               # no run has a fixed time: one that prints nothing for this long is stopped (row 291); an add-on's program too
+ADDED_S = {"start": 1.5, "send": 60}         # seconds a connector has to start, and to answer one send (waits, never a kill of its work)
 HOLD_S = {"signin": 1800, "usage": 900}       # seconds until one job tries again after a refused sign-in, or what else in WAITS (all as the usage limit)
 IN_A_ROW, ASIDE_S = 3, 1800                  # a job held up by its own answer this often in a row is set aside, and tried again this often, holding up no other
 AGAIN_S = (1, 5, 30, 120, 600, 1800)         # seconds until what was not taken (an answer, a failure's line) is handed on again; the last one goes on
@@ -67,20 +66,24 @@ KINDS = {"write": "Write this card.", "new_message": "A new message arrived.", "
          "words": "{first name} typed this.", "main_question": "A question from the main session.", "due": "The card is due.", "reopen": "The card was reopened.",
          "again": "{first name} pressed Try again: write the card again.", "fix": "The card check sent the card back.",
          "answer": "The main session's answer to your request.", "rebuild": "The assistant was updated: write this card again from what it holds."}
-CHROME_ROLES = ("card", "main", "apprun")      # runs that may work inside a website: Claude in Chrome is on for them (0.1.35, the owner's answer 4)
 # every run (0.1.35 design 4.2): his Claude app's connectors and servers, every built-in tool, one gate check before each call, on the assistant's own
 # normal sign-in (the owner's answer 1)
 APP_HOME = ".assistant-app"                     # in his Windows user folder: every run's own Claude folder and sign-in
 APP_ATTACH_S = 5                                # a task run's prompt is held this long, so its connector has attached (P6; 5 s since decision 163)
 APP_LEAST = (2, 1, 295)                         # the Claude Code that knows a hook's "onFailure": "block"
-HOOK_S = 45                                     # the hook's own time limit, past its door wait (the command judge takes up to 25 s)
-OWN_PLUGINS = ("assistant", "desk")             # never passed to a connector run
+HOOK_S = 600                                    # the hook's own time limit, well past the gate's judge (JUDGE_S, 240 s), so a judged call is never cut off
+LOOK_WORDS = ("Call no tool. For every tool you have whose name starts with mcp__, write one line: its full name, then \" :: \", then its "
+              "description exactly as you were given it, on one line. Write nothing else.")      # the look-up run: each tool and what it does
+OWN_PLUGINS = ("assistant", "desk")             # never passed to a run: its mail tools would only repeat the door's mail (row 301)
 OWN_SERVERS = ("assistant-mail", "desk-mail", "door")
 _URL = re.compile(r"(?:https?|ftp)://[^\s\"'<>`|)\]]+", re.I)
 SIGNED_OUT = "The assistant needs you to sign in to Claude again: press Sign in on the card at the top."
-# Claude Code's own switches: no "@path" in the input is read, and no CLAUDE.md or AGENTS.md is, at the start or beside a file it reads
-READS_NOTHING = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
+# row 295: runs read CLAUDE.md and "@path" as Claude does, and have the user's own skills and CLAUDE.md (copied into the runs' own Claude folder);
+# never the user's Claude sign-ins or permission settings (row 275 (4)): an "@" naming one of these is not read
 _MENTION = re.compile(r"(?<![\w.%+'-])@(?=\S)")
+_GUARDED = re.compile(r"credential|\.claude|assistant-app|claude_desktop|claude-data|cookies|login data|web data|local state|key4\.db|logins\.json|"
+                      r"password|token|\.ssh|\.aws", re.I)
+OWN_SETUP = ("skills", "CLAUDE.md")                  # of the user's own Claude folder, what every run is given (row 295); nothing else of it
 _PLACE = re.compile(r"\{(first name|about me|style note|look-back span|report back|today|additions folder|notes|areas|area names)\}")
 
 
@@ -184,6 +187,29 @@ def _app_home():
     return os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), APP_HOME)
 
 
+def _own_setup():
+    """Row 295: the user's own skills (~\\.claude\\skills) and CLAUDE.md, made the same in the runs' own Claude folder before a run starts, so every
+    run has them as Claude does; one the user removed goes there too. Nothing else of the user's Claude folder (sign-ins, settings) is copied."""
+    mine, ours = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), ".claude"), _app_home()
+    if os.path.normcase(os.path.abspath(mine)) == os.path.normcase(os.path.abspath(ours)):
+        return
+    for name in OWN_SETUP:
+        src, dst = os.path.join(mine, name), os.path.join(ours, name)
+        try:
+            if os.path.isdir(src):
+                if os.path.isdir(dst):
+                    shutil.rmtree(dst, ignore_errors=True)
+                shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git", "__pycache__", "node_modules"))
+            elif os.path.isfile(src):
+                shutil.copyfile(src, dst)
+            elif os.path.isdir(dst):
+                shutil.rmtree(dst, ignore_errors=True)
+            elif os.path.isfile(dst):
+                os.remove(dst)
+        except OSError:
+            pass                                             # a run still starts; it lacks only what could not be copied
+
+
 def _json_file(path):
     """A JSON file's content, or None when it is missing or cannot be read."""
     try:
@@ -200,7 +226,7 @@ def _tool_parts(tool):
 
 
 def _typed(job):
-    return bool(job["yours"] and (job["kind"] == "words" if job["role"] == "card" else (job["asker"] or {}).get("call") == "main.chat"))
+    return bool(job.get("yours") and (job.get("kind") == "words" if job.get("role") == "card" else (job.get("asker") or {}).get("call") == "main.chat"))
 
 
 def _owner(job):
@@ -273,7 +299,7 @@ class Runner:
         self._aside, self._wait = {}, {}           # job number -> when it is tried again: one set aside; one whose answer or cut-off was not taken
         self._banner = None
         self._added, self._added_bad = [], {}      # your additions' processes that run now; name -> why a timed job failed the last time
-        self._need_link = set()                    # jobs taken up at start that use mail: they wait until the add-on is linked
+        self._need_link = set()                    # jobs taken up at start that read mail: they wait until the add-on is linked; no other does (row 297)
         with self._db.read() as con:
             self._old = {r["id"] for r in con.execute("SELECT id FROM runner_jobs")}       # an earlier desk's jobs, left alone until resume
         self._thread = threading.Thread(target=self._loop, name="assistant-runner", daemon=True)
@@ -353,9 +379,10 @@ class Runner:
         return self.take_turn(job=job, fill={"first name": self.desk.settings.get("first_name"), "areas": self.desk.settings.get("areas")})
 
     # --------------------------------------------------------------------------------------------------------- main
-    def main(self, message=None, message_id=None, card=None, asker=None, yours=False, job=None):
+    def main(self, message=None, message_id=None, card=None, asker=None, yours=False, job=None, addon=None):
         """Starts or continues today's main session.  Takes: message, message_id (your own chat message's "chat:..." id; kept only when main.chat
-        asks), card (the open card, or the card that asks), asker {"call", "args"}, yours (your press started it).  Gives: {"queued": job}; its final
+        asks), card (the open card, or the card that asks), asker {"call", "args"}, yours (your press started it), addon (the add-on whose section
+        the words came from, kept on the turn: rows 269, 270).  Gives: {"queued": job}; its final
         words go to the asker.  A second call for the midnight notes while one is in the queue answers that one.  Internal: job, as in helper."""
         if job is None:
             call = (asker or {}).get("call")
@@ -365,7 +392,8 @@ class Runner:
                                                 turn={"yours": bool(own or yours), "message_id": message_id if own else None,
                                                       "card": None if own or card is None else str(card),       # the card whose request this is
                                                       # the user's own words, never the input around them (what is open, decision 250)
-                                                      "words": _words(((asker or {}).get("args") or {}).get("words", message)) if own else None}))
+                                                      "words": _words(((asker or {}).get("args") or {}).get("words", message)) if own else None,
+                                                      **({"addon": str(addon)} if addon else {})}))
         fill = {n: self.desk.settings.get(s) for n, s in (("first name", "first_name"), ("about me", "about_me"), ("areas", "areas"))}
         fill["style note"] = self._style_note()
         notes = line(self.desk, "main.notes", lambda: self.desk.main.notes(), default={})
@@ -377,7 +405,7 @@ class Runner:
     def apprun(self, connector=None, task=None, asker=None, action=None, press=None, job=None, read=None):
         """A task run (0.1.35 design 4.6): every tool under the gate, with the connector it names first, on the assistant's own normal sign-in in
         %USERPROFILE%\\.assistant-app; what sends, deletes or pays waits for the user's Allow on the asking card.
-        Takes: connector (its server name, as in its tools' names), task (what to look up or do, in plain words), asker {"call", "args"} (the asking
+        Takes: connector (its server name, as in its tools' names; none for a job that names none, row 274), task (what to look up or do, in plain words), asker {"call", "args"} (the asking
         card's cards.say, main.chat or an add-on's changes.app_answer); or read {tool, input} instead of task: an exact read, one reading tool called once with that input, its own
         result the answer's words (decision 167); or action (a waiting call's id, from the gate, of any tool) and press (your press, with its id): the
         Allow run of that one call. Internal: job.  Gives: {"queued": job} (its answer goes to the asker) / {"ok": False, "why"} (a press refused; nothing started)."""
@@ -391,12 +419,12 @@ class Runner:
                 return {"ok": False, "why": f"{tool} is switched off in the Claude app"}
             task = (f"Call the tool {tool} exactly once, with exactly this input, and then answer only: done. Call no other tool.\n\nThe input:\n"
                     + json.dumps(given, ensure_ascii=False))
-        if not connector or not task:
-            raise ValueError("a connector run names its connector and what to do")
+        if not task or (read and not connector):
+            raise ValueError("a task run says what to do; an exact read names its connector")       # row 274: a job may name no connector
         if not asker:
             raise ValueError("say who asks")
-        j = self._job("apprun", "apprun", message=task if read else f"Connector: {connector}\n\nWhat to do: {task}", asker=asker)
-        j["app"] = {"connector": str(connector), "task": str(task)[:300]}
+        j = self._job("apprun", "apprun", message=task if read else (f"Connector: {connector}\n\n" if connector else "") + f"What to do: {task}", asker=asker)
+        j["app"] = {"connector": str(connector or ""), "task": str(task)[:300]}
         if read:
             j["app"].update(tool=tool, read={"tool": tool, "input": given})
         return self.take_turn(job=j)
@@ -412,8 +440,10 @@ class Runner:
             if self._app_looked is not None and now - self._app_looked < (APP_LOOK_FAILED_S if self._app_look_failed else APP_LOOK_S):
                 return {"failed": self._app_look_failed} if self._app_look_failed else {"queued": None}
             self._app_looked, self._app_look_failed = now, None
-            j = self._job("apprun", "apprun", message="Say the word ready. Call no tool.", asker={"call": "runner._looked", "args": {}})
-            j["app"] = {"connector": "", "task": "look up the connectors"}
+            known = self._app_known()                           # descriptions are asked for only while a known tool has none, so most looks stay short
+            told = all(t in (c.get("descriptions") or {}) for c in known.values() for t in c["tools"]) and known
+            j = self._job("apprun", "apprun", message="Say the word ready. Call no tool." if told else LOOK_WORDS, asker={"call": "runner._looked", "args": {}})
+            j["app"] = {"connector": "", "task": "look up the connectors", "look": True}
             got = self.take_turn(job=j)
         return got
 
@@ -423,6 +453,11 @@ class Runner:
         with self._app_lock:
             known = self._app_known()
             if (done or {}).get("ok") and (done or {}).get("offered_any"):
+                for row in str((done or {}).get("words") or "").splitlines():   # each tool's own description, as the run was given it (the gate's judge reads it)
+                    name, _, said = row.strip().strip("-* `").partition(" :: ")
+                    c = known.get(_tool_parts(name.strip("` "))[0])
+                    if c and name.strip("` ") in c["tools"] and said.strip():
+                        c.setdefault("descriptions", {})[name.strip("` ")] = said.strip()[:2000]
                 self._app_keep(known)
             else:
                 self._app_look_failed = ((done or {}).get("why") or "the look-up run failed") if not (done or {}).get("ok")                     else "no connectors were offered to the look-up run"
@@ -450,8 +485,11 @@ class Runner:
             kept = self._app_action(n)
             if kept is None:
                 return self.take_turn(job=job, broken="the allowed action is no longer kept")
+            given = json.dumps(kept.get("input"), ensure_ascii=False)
+            filed = (" A value that starts with saved-file: names a file the user picked, saved at the path it gives; give that value exactly as "
+                     "written, and the assistant hands the tool the file's whole content in its place.") if "saved-file:" in given else ""   # row 310
             job["message"] = (f"Call the tool {kept['tool']} exactly once, with exactly this input, and then say its result in plain words. "
-                              f"Call no other tool. \n\nThe input:\n{json.dumps(kept.get('input'), ensure_ascii=False)}")
+                              f"Call no other tool.{filed} \n\nThe input:\n{given}")
         return self.take_turn(job=job, fill={"first name": self.desk.settings.get("first_name")})
 
     def _app_press(self, action, press):
@@ -525,8 +563,8 @@ class Runner:
                    {**got, "ok": False, "words": None, "why": "the tool failed: " + hit["text"][:300]} if hit["error"] else
                    {**got, "words": hit["text"]})
         for k in ("why", "words"):
-            if isinstance(got.get(k), str):                     # an exact read keeps its long ids and cursors whole: its program pages by them
-                got[k] = _app.redact(got[k], long_words=not (read and k == "words"))
+            if isinstance(got.get(k), str):                     # ids and cursors come back whole; only real secrets are hidden (row 300)
+                got[k] = _app.redact(got[k], long_words=False)
         if job["app"].get("action") is not None:
             job["message"] = None                                # the exact input is kept only in the gate's action
         return got
@@ -583,8 +621,7 @@ class Runner:
             return {"ok": False, "why": v["why"]}
         if not str(tool).startswith("mcp__") or str(tool).startswith(("mcp__door__", "mcp__claude-in-chrome__")):
             return {"ok": True}                                  # a built-in tool, the door or the browser: always on the line
-        if _tool_parts(tool)[0] != connector:
-            return {"ok": False, "why": "That tool is not one of that connection's tools."}
+        connector = _tool_parts(tool)[0]                          # row 301: the tool's own server, wherever the call came from
         plan = self._app_plan(connector, tool=tool)
         if not plan["present"]:
             return {"ok": False, "why": "That connector is switched off or gone in the Claude app; turn it on there to allow it."}
@@ -600,7 +637,7 @@ class Runner:
             return {"ok": False, "why": f"Claude Code could not be asked its version ({type(e).__name__})"}
         m = re.search(r"(\d+)\.(\d+)\.(\d+)", said or "")
         if not m or tuple(map(int, m.groups())) < APP_LEAST:
-            return {"ok": False, "why": "Claude Code on this computer is older than 2.1.295, which connector runs need; update Claude Code"}
+            return {"ok": False, "why": "Claude Code on this computer is too old for this: it needs version 2.1.295 or newer. Update Claude Code, then press again."}
         return {"ok": True}
 
     def _app_signin_check(self):
@@ -621,11 +658,8 @@ class Runner:
     # the connector runs' servers and tool lists: every file read at the call
     @staticmethod
     def _tool_mark(tool, judged=None):
-        """The judge's mark (0.1.35 design 4.4): reads, changes (inside that app, and the app can change it back) or acts; a withheld (secret) word
-        always acts, and so does a tool not yet judged."""
-        words = {w for w in re.split(r"[_\-\s.]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", _tool_parts(tool)[1]).lower()) if w}
-        if words & set(_app.WITHHELD) or {"card", "number"} <= words:
-            return "acts"
+        """The judge's mark (0.1.35 design 4.4): reads, changes (inside that app, and the app can change it back) or acts, judged by what the tool
+        does, never by how its name sounds (A10); a tool not yet judged acts."""
         return judged if judged in ("reads", "changes") else "acts"
 
     def _app_file(self):
@@ -642,14 +676,16 @@ class Runner:
             if isinstance(c, dict):
                 tools = {str(t): v if isinstance(v, dict) else {} for t, v in (c.get("tools") or {}).items()}
                 out[str(s)] = {"first_listed": c.get("first_listed"), "tools": {t: v.get("marks") if v.get("marks") in ("reads", "changes") else "acts" for t, v in tools.items()},
-                               "evidence": {t: v["evidence"] for t, v in tools.items() if v.get("evidence")}, "later": list(c.get("later") or [])}
+                               "evidence": {t: v["evidence"] for t, v in tools.items() if v.get("evidence")}, "later": list(c.get("later") or []),
+                               "descriptions": {t: str(v["description"]) for t, v in tools.items() if v.get("description")}}
         return out
 
     def _app_keep(self, known):
         """Writes app_tools.json in its INTERFACES shape, with left_out: every tool he switched off in the Claude app, read now."""
         off = self._app_off(known)
         conns = {s: {"first_listed": c.get("first_listed"), "later": c.get("later") or [],
-                     "tools": {t: {"marks": m, **({"evidence": c["evidence"][t]} if (c.get("evidence") or {}).get(t) else {})}
+                     "tools": {t: {"marks": m, **({"evidence": c["evidence"][t]} if (c.get("evidence") or {}).get(t) else {}),
+                                   **({"description": c["descriptions"][t]} if (c.get("descriptions") or {}).get(t) else {})}
                                for t, m in c["tools"].items()}} for s, c in known.items()}
         part = self._app_file() + ".part"
         with open(part, "w", encoding="utf-8") as f:
@@ -774,9 +810,9 @@ class Runner:
         off |= {t for c in ai.values() for t in c["tools"] if _tool_parts(t)[1] in names}       # a run names a connector, never its id
         for i in new:
             mine = ids.get(i)
-            hit = [s for s, c in ai.items() if any(_tool_parts(t)[1] in mine for t in c["tools"])] if mine else list(ai)
-            if not mine:
-                self.desk.log.info("newtools=%s names no tool of its own: new tools stay off on every claude.ai connector", i)
+            hit = [s for s, c in ai.items() if any(_tool_parts(t)[1] in mine for t in c["tools"])] if mine else []
+            if not mine:                                         # row 298: it switches off only its own connector's new tools, never every one's
+                self.desk.log.info("newtools=%s names no tool of its own, so its connector cannot be told: no connector's new tools are switched off by it", i)
             for s in hit:
                 off |= set(ai[s]["later"])
         return off
@@ -829,6 +865,13 @@ class Runner:
             d = _json_file(f)
             if isinstance(d, dict):
                 self._app_add(servers, d.get("mcpServers"), None)
+                # row 301: also every server he added to Claude Code for a project folder, and his organization's managed ones
+                for p in (d.get("projects") or {}).values() if isinstance(d.get("projects"), dict) else []:
+                    if isinstance(p, dict):
+                        self._app_add(servers, {k: v for k, v in (p.get("mcpServers") or {}).items() if k not in servers}, None)
+        managed = _json_file(os.path.join(os.environ.get("ProgramData") or r"C:\ProgramData", "ClaudeCode", "managed-mcp.json"))
+        if isinstance(managed, dict):
+            self._app_add(servers, managed.get("mcpServers"), None)
         return servers
 
     def _app_plugin(self, servers, folder):
@@ -902,8 +945,7 @@ class Runner:
     def _record_start(self, job):
         """The run's start line in the log (note 51). Gives: its fields, which the end line repeats."""
         settings = getattr(self.desk, "settings", None)
-        app = job["role"] == "apprun"                        # a connector run uses the connector model (decision 163)
-        model = (settings.get("connector_model" if app else "ai_model") if settings is not None else None) or ("haiku" if app else "opus")
+        model = (settings.get("ai_model") if settings is not None else None) or "opus"       # every run, a task run too (row 290)
         said = {"job": job["job"], "role": job["role"], "brief": job["brief"], "card": job["card"], "model": model}
         self.desk.log.info("record %s %s", "run", said)
         return said
@@ -1124,7 +1166,7 @@ class Runner:
         sid = None if new or not key else self._session(key)
         resume = sid is not None
         sid = sid or str(uuid.uuid4())
-        model = (self.desk.settings.get("connector_model") or "haiku") if app else (self.desk.settings.get("ai_model") or "opus")    # decision 163
+        model = self.desk.settings.get("ai_model") or "opus"                       # every run, a task run too (row 290)
         added = line(self.desk, "changes.load", lambda: self.desk.changes.load(kind="brief", brief=job["brief"]), default={})
         brief = self._brief(job, fill, (added or {}).get("lines") if isinstance(added, dict) else None)
         message = self._message(job, fill, before)
@@ -1165,9 +1207,10 @@ class Runner:
                 box = _Box(proc) if os.name == "nt" else None
                 live.update(proc=proc, box=box)
                 live["pass"] = given
-            began, late = time.monotonic(), False
-            need = [str(job["app"].get("connector"))] if app and str(job["app"].get("connector") or "").startswith("claude_ai_") else \
-                [] if app else self._app_needs(message)      # fault 9: any run that needs a claude.ai connector, whatever its role
+            began = time.monotonic()
+            named = str((job.get("app") or {}).get("connector") or "") if app else ""
+            need = [named] if named.startswith("claude_ai_") else [] if app and (named or job["app"].get("look")) else \
+                self._app_needs(message)      # fault 9: any run that needs a claude.ai connector, whatever its role; row 274: a job naming none too
             if need and APP_ATTACH_S and (app or not self._app_attached or job.get("tries")):     # held until it attached; a first empty line goes at
                 try:                                            # once, since Claude Code stops waiting for its input after 3 s with none (decision 161)
                     proc.stdin.write(b"\n")
@@ -1175,12 +1218,7 @@ class Runner:
                 except OSError:
                     pass
                 time.sleep(APP_ATTACH_S * (3 if job.get("tries") else 1))     # a second try, after its connector had not attached: longer
-            try:
-                out, err = proc.communicate(message.encode("utf-8", "replace"), timeout=TIMEOUT.get(job["role"], TIMEOUT_ANY))
-            except subprocess.TimeoutExpired:
-                late = True
-                self._kill(live)
-                out, err = proc.communicate()
+            out, err, late = self._talk(live, message.encode("utf-8", "replace"))      # no fixed time: only a silent run is stopped (row 291)
             got = self._read(out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), proc.returncode, late, resume)
             got["seconds"] = round(time.monotonic() - began, 1)
             for secret in (given, token):                       # before anything is cut, so no part of one is left
@@ -1234,7 +1272,7 @@ class Runner:
     def _line(self, role, model, brief, sid, resume, memory, folder, pass_file=None):
         """One line for every role (0.1.35 design 4.2), the same on every turn. No pass, no sign-in, no words of a message.
         Every built-in tool; the door (its pass read from pass_file by the bridge, given in the bridge's own settings, never the run's environment)
-        and every server he has; his plugins' skills; Claude in Chrome for the roles that may work inside a website. Nothing is taken off but what he
+        and every server he has; his plugins' skills and his own skills and CLAUDE.md (row 295); Claude in Chrome for every role (row 299). Nothing is taken off but what he
         switched off in the Claude app. Before every call, gate_hook.py asks the one gate check with the run's pass and fails closed; after every
         call it hands the result to the gate (seen addresses, a press's upload address). folder: a builder's additions folder (its free place)."""
         py = sys.executable
@@ -1250,12 +1288,11 @@ class Runner:
         out = [*self._program(), "-p", "--model", model, "--output-format", "stream-json", "--verbose", "--tools", "default"]
         if plan["disallowed"]:
             out += ["--disallowedTools", ",".join(plan["disallowed"])]
-        out += ["--mcp-config", json.dumps({"mcpServers": servers}), "--settings", json.dumps(settings), "--setting-sources", "",
+        out += ["--mcp-config", json.dumps({"mcpServers": servers}), "--settings", json.dumps(settings), "--setting-sources", "user",     # the runs' own folder (row 295), never the user's own settings
                 "--permission-mode", "default", "--permission-prompts", "none", "--append-system-prompt-file", brief, "--system-prompt-snapshot", "off"]
         for d in self._plugin_dirs():
             out += ["--plugin-dir", d]
-        if role in CHROME_ROLES:
-            out.append("--chrome")
+        out.append("--chrome")                                   # every role (row 299); a checker's steps still only read, at the gate
         return out + (["--resume" if resume else "--session-id", sid] if memory else ["--no-session-persistence"])
 
     def _program(self):
@@ -1271,7 +1308,8 @@ class Runner:
         sign-in token (a shell the run starts inherits all of this)."""
         env = {k: v for k, v in os.environ.items() if not re.match(r"CLAUDE|ANTHROPIC|DESK_", k, re.I)}
         os.makedirs(_app_home(), exist_ok=True)
-        env.update(CLAUDE_CONFIG_DIR=_app_home(), **READS_NOTHING)
+        _own_setup()
+        env.update(CLAUDE_CONFIG_DIR=_app_home())
         return env
 
     @staticmethod
@@ -1322,7 +1360,7 @@ class Runner:
             if retry is not None:                                # Claude Code was still trying to reach Claude
                 status = retry.get("error_status")
                 return {**got, "held": "net" if status is None else "usage" if status == 429 else "busy"}
-            return {**got, "ok": False, "why": "it took too long"}
+            return {**got, "ok": False, "why": f"it printed nothing for {SILENT_S // 60} minutes, so it was stopped"}
         stopped = bool(res.get("is_error") or _STOPPED.search(last))
         if code == 0 and res and not stopped:
             return {**got, "ok": True, "words": str(res.get("result") or "")}
@@ -1378,12 +1416,18 @@ class Runner:
             top.append(f"{name}'s own message in this chat." if own else f"This turn was not started by {name}'s own chat message.")
             if job["card"]:
                 top.append(f"The open card is {job['card']}." if own else f"It is about card {job['card']}.")
-        return self._plain("\n\n".join(x for x in (before, "\n".join(top), _words(job["message"]) if job["message"] is not None else "") if x))
+        return self._plain("\n\n".join(x for x in (before, "\n".join(top), _words(job["message"]) if job["message"] is not None else "") if x),
+                           typed=_typed(job))
 
     @staticmethod
-    def _plain(text):
-        """Claude Code reads the file an "@path" in its input names, by itself, before the model sees the words. "@ path" names none. Addresses stay."""
-        return _MENTION.sub("@ ", text)
+    def _plain(text, typed=False):
+        """Claude Code reads the file an "@path" in its input names, by itself, before the gate sees a call. In a turn the user typed (typed), "@"
+        stays, so the user's words read files as Claude does (row 295), except a path that names a sign-in, password, cookie or Claude setting
+        (row 275 (4)). In every other turn (mail, texts, pages, a helper's request) no "@" reads a file: "@ path" names none."""
+        def one(m):
+            path = re.match(r"\"[^\"]*\"|\S+", text[m.end():])
+            return "@ " if not typed or (path and _GUARDED.search(path[0])) else "@"
+        return _MENTION.sub(one, text)
 
     def _style_note(self):
         try:
@@ -1414,7 +1458,7 @@ class Runner:
                 failed += self._safely(j, lambda: self._cut(j, went)) or 0               # noqa: B023 - called at once
         for j in sorted((j for j in old if j["job"] not in cut), key=_order):
             if j["state"] == "waiting":
-                if j["role"] in ("card", "main") and not linked:
+                if j["role"] in ("card", "main") and j.get("messages") and not linked:     # only work that reads mail waits for the link (row 297)
                     self._need_link.add(j["job"])
                 taken.append(j["job"])
             self._safely(j, lambda: self.take_turn(job=j))       # noqa: B023 - called at once
@@ -1550,7 +1594,7 @@ class Runner:
                 return {"running": True}
             live["over"].wait(5)
             return {"running": False, "why": "it ended at once: " + (live["said"].strip()[-200:] or f"code {live['proc'].returncode}")}
-        out, why = self._added_wait(live, json.dumps(request or {}, default=str), ADDED_S[kind])
+        out, why = self._added_wait(live, json.dumps(request or {}, default=str))
         if why:
             return {"ok": False, "why": why}
         if kind == "check":
@@ -1562,7 +1606,7 @@ class Runner:
 
     def _added_start(self, a):
         """Its own process: no window, no setting of the desk or of Claude, no store path; its pass, and its own key if one is kept, in its environment."""
-        named = list(dict.fromkeys((a.get("pass") or []) + (["apptools.list", "apptools.use", "apptools.answer"] if a.get("connection") else [])))   # one made before decision 163 too
+        named = list(dict.fromkeys((a.get("pass") or []) + ["apptools.list", "apptools.use", "apptools.answer"]))   # one made before decision 163 too; row 274: every add-on, connection or not
         given = self.desk.tools.issue_pass(role="addition", card=a["name"], turn={"yours": False}, tools=named, connection=a.get("connection"))["pass"]
         live = {"name": a["name"], "kind": a["kind"], "pass": given, "said": "", "over": threading.Event(), "asked": {}, "lock": threading.Lock()}
         try:
@@ -1598,14 +1642,55 @@ class Runner:
             wait["event"].set()
         live["over"].set()
 
-    def _added_wait(self, live, words, seconds):
-        """Waits for a check, tool or timed job.  Gives: (what it printed, why it failed or None)."""
-        try:
+    def _talk(self, live, data):
+        """Hands data to the process's standard input and reads all it prints until it ends. No fixed time: it is stopped only when it has printed
+        nothing for SILENT_S (row 291). Gives: (out, err, late: True when it was stopped for its silence)."""
+        proc, outs, errs, seen = live["proc"], [], [], [time.monotonic()]
+
+        def pump(pipe, into):
+            read = getattr(pipe, "read1", pipe.read)
             try:
-                out, err = live["proc"].communicate(words.encode("utf-8", "replace"), timeout=seconds)
-            except subprocess.TimeoutExpired:
+                for chunk in iter(lambda: read(65536), b""):
+                    into.append(chunk)
+                    seen[0] = time.monotonic()
+            except (OSError, ValueError):
+                pass
+
+        def feed():
+            try:
+                if data:
+                    proc.stdin.write(data)
+                proc.stdin.close()
+            except (OSError, ValueError):
+                pass
+
+        pumps = [threading.Thread(target=pump, args=(p, b), daemon=True) for p, b in ((proc.stdout, outs), (proc.stderr, errs)) if p is not None]
+        for t in [threading.Thread(target=feed, daemon=True), *pumps]:
+            t.start()
+        late = False
+        while proc.poll() is None:
+            if time.monotonic() - seen[0] > SILENT_S:
+                late = True
                 self._kill(live)
-                return "", f"it did not end within {seconds} seconds"
+                break
+            try:
+                proc.wait(min(1.0, SILENT_S))
+            except subprocess.TimeoutExpired:
+                pass
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            pass
+        for t in pumps:
+            t.join(5)
+        return b"".join(outs), b"".join(errs), late
+
+    def _added_wait(self, live, words):
+        """Waits for a check, tool or timed job, for as long as it keeps printing (row 291).  Gives: (what it printed, why it failed or None)."""
+        try:
+            out, err, late = self._talk(live, words.encode("utf-8", "replace"))
+            if late:
+                return "", f"it printed nothing for {SILENT_S // 60} minutes, so it was stopped"
             if live.get("ended") or self._halt:
                 return "", "it was stopped"
             if live["proc"].returncode:
@@ -1616,11 +1701,13 @@ class Runner:
             self._added_over(live)
 
     def _added_job(self, live):
-        _, why = self._added_wait(live, "", ADDED_S["timed job"])
+        out, why = self._added_wait(live, "")
         if why and not live.get("ended") and not self._halt:
             self.desk.log.error("the timed job %s: %s", live["name"], why)
             with self._cond:
                 self._added_bad[live["name"]] = why
+        if not self._halt:                                 # row 274: its ending, with what it printed, for its add-on's section
+            line(self.desk, "changes.job_ended", lambda: self.desk.changes.job_ended(name=live["name"], ok=not why, words=_hide(out, live["pass"]), why=why))
 
     def _added_lines(self, live):
         """Reads a connector's lines until it ends: its answers to sends."""

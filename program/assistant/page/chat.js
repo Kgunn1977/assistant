@@ -71,7 +71,9 @@
   function args(words, card) {
     let v = "";
     try { v = view(); } catch (e) { v = "Tab: " + String(D.section || ""); }          // never keeps a message back
-    return card != null && card !== "" ? { words, card, view: v } : { words, view: v };
+    // row 269: the add-on whose section is open, so a change asked here opens its card here, and a rule made here is approved here (row 270)
+    const addon = String(D.section || "").startsWith("addon:") ? String(D.section).slice(6) : null;
+    return Object.assign(card != null && card !== "" ? { words, card, view: v } : { words, view: v }, addon ? { addon } : {});
   }
 
   async function send(words, card) {

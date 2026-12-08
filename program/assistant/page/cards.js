@@ -4,7 +4,7 @@
 //   press(kind, args)  gives a promise of the answer, the same kinds and answers as desk.press
 //   listen(fn)         calls fn(change) for every live change; a change only makes the page read again
 // Also: title (the top line's words, "" for none), look (to start with; its theme comes with it), onStyle(look) when the user picks another, openText(thread, message_id) to show a text in its conversation.
-// Gives {open(card id), refresh(), stop()}. Every word from mail, people or a card is put in as text, never as markup.
+// Gives {open(card id), place(card id, host), under(card id), refresh(), stop()}. Every word from mail, people or a card is put in as text, never as markup.
 "use strict";
 var DeskCards = (function () {
   const LOOKS = ["glass", "broadsheet", "retro", "starship", "greenscreen"];
@@ -148,6 +148,9 @@ var DeskCards = (function () {
     const read = (p, a) => Promise.resolve().then(() => opts.read(p, a || {})).catch(() => null);
     const press = (k, a) => Promise.resolve().then(() => opts.press(k, a || {})).catch(() => null);
     const views = new Map();               // card id -> its view; a card's node is made once and then only changed
+    // row 268: a card shown where the user asked for it (Settings, an add-on's section, under another card, the chat): the same card, moved there,
+    // never a copy; out of the list while it is there, back in the list once that place is gone and the card is still open. card id -> {host, wrap}
+    const placed = new Map();
     const lost = new Map(), told = new Map();      // draft id -> its press with no answer {what, at, print}; and what the desk said of it since
     let filter = "needs", sort = "newest", byKind = false, byArea = false, drafts = new Map(), loadedOnce = false, stopped = false, pointer = false;
 
@@ -201,7 +204,10 @@ var DeskCards = (function () {
     const pick = (sel, choices) => { const v = choices.find((c) => c != null && [...sel.options].some((o) => o.value === c)); sel.value = v; };
     function applyStyle() {
       root.setAttribute("data-look", look.value); root.setAttribute("data-theme", THEME[look.value]);
+      placed.forEach((p) => lookOf(p.wrap));
     }
+    // a placed card's frame carries the look of the card page's root, so the card looks as it does in Cards (cards.css matches .cardplace as the root)
+    function lookOf(w) { ["data-look", "data-theme", "data-size"].forEach((a) => { const x = root.getAttribute(a); if (x == null) w.removeAttribute(a); else w.setAttribute(a, x); }); }
     pick(look, [opts.look, keep("look"), "glass"]); applyStyle();       // what the desk has saved, then what this browser remembers
     look.onchange = () => { applyStyle(); keep("look", look.value); placeFan(); if (opts.onStyle) opts.onStyle(look.value); relook(); };      // the page's whole look first, so a card's frame takes all of it
 
@@ -502,7 +508,7 @@ var DeskCards = (function () {
     function faceDoc(html, word) {
       const key = randomWord();
       const from = location.protocol === "file:" ? "file:" : location.origin + "/page/";
-      const rules = "default-src 'none'; script-src 'unsafe-inline'; style-src 'nonce-" + key + "'; font-src " + from + "; img-src data:";
+      const rules = "default-src 'none'; script-src 'unsafe-inline'; style-src 'nonce-" + key + "'; font-src " + from + "; img-src data: https:";      // row 307: pictures from the web too
       const outer = outerRoot();
       return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + esc(rules) + '">' +
         '<style nonce="' + key + '">' + pageSheets(lookNow()).replace(/<\/style/gi, "<\\/style") + "</style><script>(" + faceBoot + ")(" + JSON.stringify(word) + ")<\/script></head><body>" +
@@ -557,6 +563,17 @@ var DeskCards = (function () {
         f.said.textContent = "Handing it to this card.";
         const r = await hold(view, () => press("interface_use", { card: f.card, version: f.version, hand: d.hand.slice(0, 40), input: d.input === undefined ? null : d.input }));
         f.said.textContent = bad(r) ? unsure(r, "it was handed over", "Not handed over: ") : "Handed to this card. The answer comes on the card.";
+        return;
+      }
+      // row 307: the interface may act, under the gate: its exact call goes on this card as an Allow, drawn by the assistant outside the frame, and
+      // only the user's Allow there runs it. Offered only from the user's own press inside the frame, as a hand-back is.
+      if (d.act && typeof d.act === "object") {
+        const ua = navigator.userActivation, real = f.pressed > 0 && performance.now() - f.pressed < 3000 && !!ua && ua.isActive && document.activeElement === fr;
+        const answer = (result) => { if (fr.contentWindow) fr.contentWindow.postMessage({ actAnswer: Object.assign({ id: d.id }, result) }, "*"); };
+        if (!real) { answer({ ok: false, why: "An act is offered only from your own press inside it." }); return; }
+        f.pressed = 0;
+        const r = await press("interface_act", { card: f.card, version: f.version, tool: str(d.act.tool), input: d.act.input && typeof d.act.input === "object" ? d.act.input : {}, says: str(d.act.says) });
+        answer(bad(r) ? { ok: false, why: why(r) } : { ok: true, waits: true });
         return;
       }
       if (d.read && typeof d.read === "object") {
@@ -617,16 +634,37 @@ var DeskCards = (function () {
     }
     // anew: another list was asked for. Otherwise the cards in the list go where the chosen order puts them (decision 151), and a card that has left the
     // list stays faded right after the card it was under until the list is asked for again; the card being read or typed in is never moved (below).
+    // row 268: where a card is placed now, or null; a place no longer on the page gives the card back to the list
+    function placeOf(id) {
+      const k = str(id), p = placed.get(k); if (!p) return null;
+      if (p.host.isConnected) return p;
+      placed.delete(k); const v = views.get(k); if (v && p.wrap.contains(v.el)) v.el.remove(); p.wrap.remove();
+      return null;
+    }
+    async function place(id, host) {
+      const k = str(id);
+      if (!views.has(k)) await refresh();
+      const v = views.get(k); if (!v || !host || stopped) return false;
+      let p = placed.get(k);
+      if (!p || p.host !== host) { if (p) p.wrap.remove(); p = { host, wrap: el("div", { class: "deskroot cardplace" }) }; placed.set(k, p); }
+      lookOf(p.wrap);
+      if (p.wrap.parentNode !== host) host.append(p.wrap);
+      if (v.el.parentNode !== p.wrap) p.wrap.append(v.el);
+      v.unfade(); v.openHere();
+      arrange(false);
+      return true;
+    }
     function arrange(anew) {
       drawAreas();
       if (anew) {
         closeFan();
         views.forEach((v, k) => {
-          if (v.absent) { v.el.remove(); views.delete(k); return; }
+          if (v.absent && !placeOf(k)) { v.el.remove(); views.delete(k); return; }
+          if (placeOf(k)) return;
           if (belongs(v.card)) v.unfade(); else if (v.el.parentNode) { v.shut(); v.el.remove(); }
         });
       }
-      const shown = [...views.values()].filter((v) => belongs(v.card) || v.el.parentNode), sorted = shown.slice().sort((a, b) => order(a.card, b.card));
+      const shown = [...views.values()].filter((v) => !placeOf(v.card.card) && (belongs(v.card) || v.el.parentNode === feed)), sorted = shown.slice().sort((a, b) => order(a.card, b.card));
       let want = sorted;
       if (!anew) {
         const onPage = shown.filter((v) => v.el.parentNode).sort((a, b) => (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1));
@@ -774,13 +812,14 @@ var DeskCards = (function () {
       const r = s.card_file ? await read("card_file", { card: s.card, name: s.card_file })
         : await read("attachment", { mailbox: s.mailbox, message_id: s.message_id, date: s.date, part: s.part, name: s.name });
       const name = (r && r.name) || s.card_file || s.name || "Attached file", type = str(r && r.type).split(";")[0].trim();
-      box.append(el("div", { class: "ms" }, name));
-      if (bad(r) || !r.base64) { box.append(none("This file could not be opened. " + why(r))); return box; }
-      if (!SHOWABLE.test(type)) { box.append(none("This kind of file cannot be shown here. " + (s.card_file ? "It is kept with this card." : "It is attached to the email."))); return box; }
+      if (bad(r) || !r.base64) { box.append(none(name + " could not be opened. " + why(r))); return box; }
+      // row 308: a document is a link with its name that opens the whole document full size in a tab of its own, never a small viewer on the card;
+      // a picture shows as itself, with the same link
       const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
-      if (/^text/i.test(type)) { box.append(el("pre", { class: "src-text" }, new TextDecoder().decode(bytes))); return box; }
-      const url = URL.createObjectURL(new Blob([bytes], { type })); urls.push(url);
-      box.append(/^image/i.test(type) ? el("img", { class: "rd-file", src: url, alt: name }) : el("iframe", { class: "rd-file", src: url, title: name }));
+      const url = URL.createObjectURL(new Blob([bytes], { type: SHOWABLE.test(type) ? type : type || "application/octet-stream" }));
+      const link = el("a", { class: "doclink", href: url, target: "_blank", rel: "noopener noreferrer", title: "Opens " + name + " full size in a new tab." }, name);
+      if (!SHOWABLE.test(type) && !/^(application\/(msword|vnd\.)|text\/)/i.test(type)) link.setAttribute("download", name);     // the browser cannot show it: it is saved to open
+      box.append(/^image/i.test(type) ? el("img", { class: "rd-file", src: url, alt: name }) : null, el("p", {}, link));
       return box;
     }
     async function openReader(a, view, sources) {
@@ -1142,7 +1181,8 @@ var DeskCards = (function () {
       const rasks = el("div", { class: "rasks", hidden: true });          // each rule this card proposed that waits, or on a rule's own card that rule (decision 182), drawn as the Rule book draws it
       // decision 183: the Rules applied link, the views the card places and its own interface, under What this is
       const crap = el("div", { class: "crap", hidden: true }), cviews = el("div", { class: "cviews col", hidden: true }), cface = el("div", { class: "cface col", hidden: true });
-      const body = el("div", { class: "cbody", hidden: true }, fail, what, crap, cviews, cface, extra, cbg, cnc, copts, subs, rasks, ctim, hlog, dwin, form);
+      const under = view.under = el("div", { class: "cunder" });        // row 269: a card asked for from this card's talk shows here, under its words
+      const body = el("div", { class: "cbody", hidden: true }, fail, what, crap, cviews, cface, extra, cbg, cnc, copts, subs, rasks, ctim, hlog, dwin, form, under);
       const card = view.el = el("article", { class: "hcard ecard", id: "card-" + str(first.card) }, head, body);
       const parts = new Map(), was = {}, inside = (n) => n.contains(document.activeElement);
       let ticked = null;                       // what Hide the ticked ones did: its words and a Take back for each sender, shown once the card is closed
@@ -1157,7 +1197,12 @@ var DeskCards = (function () {
         markLocks();
       }
       // row 263: a pressed button is gone from its press until its work is over, here and, by the record's pressed mark, in every other open tab
-      function markLocks() { card.querySelectorAll("button[data-lock]").forEach((b) => { b.hidden = locks.has(b.getAttribute("data-lock")) || !!(b.spec && b.spec.pressed); }); }
+      // (only this card's own buttons: a card placed under it has its own)
+      function markLocks() { card.querySelectorAll("button[data-lock]").forEach((b) => { if (b.closest(".ecard") === card) b.hidden = locks.has(b.getAttribute("data-lock")) || !!(b.spec && b.spec.pressed); }); }
+      // row 271: a program's button (Approve, a rule's answer) that worked stays gone until the card's buttons are drawn anew without it or changed;
+      // the record may still carry it for a moment, and a reading then must not bring it back
+      const sigOf = (c) => JSON.stringify(list(c.buttons).map((b) => [b.button, b.face]));
+      function keepGone(k) { locks.set(k, { at: Infinity, sig: sigOf(view.card), made: Date.now() }); markLocks(); }
       view.late = (then) => unlock(Symbol("late"), null, then);
       // the desk was read again after a press with no answer: where the card stands now. A kept row goes when the card is closed.
       view.now = () => {
@@ -1177,9 +1222,10 @@ var DeskCards = (function () {
       view.big = () => !body.hidden;
       view.shut = () => { if (!body.hidden) setOpen(false); };
       view.unfade = () => { card.style.opacity = ""; note.hidden = true; leaving = ""; being(); };
+      view.openHere = () => { if (body.hidden) setOpen(true); };          // a placed card opens where it is, folding nothing else (row 268)
       view.toggle = () => {
         const on = body.hidden;
-        if (on) views.forEach((o) => { if (o !== view) o.shut(); });
+        if (on && !placed.has(str(view.card.card))) views.forEach((o) => { if (o !== view && !placed.has(str(o.card.card)) && !o.el.contains(card)) o.shut(); });
         setOpen(on);
         if (on) clearOfTop(card);
       };
@@ -1264,6 +1310,7 @@ var DeskCards = (function () {
         if (c.working) (view.where || log).busy(true); else { log.busy(false); parts.forEach((p) => p.log.busy(false)); view.where = null; }
         const free = began && !c.working ? [...locks].filter((l) => began > l[1].at) : [];
         free.forEach((l) => locks.delete(l[0]));
+        locks.forEach((l, k) => { if (l.sig && (l.sig !== sigOf(c) || Date.now() - l.made > 60000)) locks.delete(k); });      // row 271
         markLocks(); being(); left(before);
         free.forEach((l) => { if (l[1].then) l[1].then(); });
       };
@@ -1376,6 +1423,7 @@ var DeskCards = (function () {
         if (closing) shutAtPress(b);
         log.busy(true);
         const r = await tell(b, {}); log.busy(false); unlock(key, r, () => log.add("card", view.now()));
+        if (b.does && !bad(r) && r.done !== false && !isLost(r)) keepGone(key);        // row 271: a program's button that worked never comes back by itself
         if (closing && backIfRefused(r)) { log.add("card", no(r)); return; }
         if (r && r.form) { log.add("card", [w[0], becomes(w[1])]); calForm(log, r.form, (choice) => tell(b, { choice }), view); return; }
         if (k === "got" && r && r.done) { got(); return; }
@@ -1555,6 +1603,10 @@ var DeskCards = (function () {
     refresh();
     return {
       open: (c) => (views.has(str(c)) ? Promise.resolve(open(c)) : refresh().then(() => open(c))),
+      // row 268: the card shown and open in host, where the user asked for it, and not in the list while it is there; under(c): the place under
+      // card c's own words, for a card asked for from that card (row 269)
+      place: (c, host) => place(c, host),
+      under: (c) => { const v = views.get(str(c)); return v && v.el.isConnected ? v.under : null; },
       refresh,
       current: () => { const v = [...views.values()].find((x) => x.big()); return v ? str(v.card.card) : null; },       // the open card, for "this card" in the chat
       stop() {

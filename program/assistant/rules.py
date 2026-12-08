@@ -3,7 +3,7 @@
 A rule: {rule (number), channel ("email", "text", "addition:<name>"), when, do, because, unless, categories {senders, domains, subjects [{name, words}]},
 does {type, folder; for a send also what, to, subject, words} or None, name (his own short name for it, "" until given), state (proposed, in_use, off
 (switched off by him: kept, never used), refused), level, permission, up, down, events,
-yes_row, good, offered, offer_card, uses, check, change, question, asked_on, drop_kept, rev}.
+yes_row, good, offered, offer_card, uses, check, change, question, asked_on, drop_kept, rev, place ({"addon": id} or None: row 270)}.
 does.type: mark_read, mark_unread, flag, unflag, move, trash, send, event_add, contact_add, unsubscribe, hide, spam, remind, wait, draft, close.
 permission: {"kind": "trash"} or {"kind": "send", "what" (email, reply, reply_all, forward, text, event), "to" [addresses, or a text's conversation],
 "subject", "words" (the exact words), "event" (what = event)}.
@@ -34,7 +34,7 @@ RETIRED_GONE = "retired rules deleted (decision 159)"
 HIDE_PRESS = ("you pressed Hide these, Email address", "you pressed Hide these, Subject",       # cards.py's words on a rule whose press made a hide entry
               "you pressed Hide these, This number", "you pressed Hide these, This sender")    # a text card's and an add-on message card's (decision 194)
 YES_IN_A_ROW, GOOD_ONES = 5, 10
-MAY_ACT = {"mark_read", "mark_unread", "flag", "unflag", "move", "trash", "send", "hide"}       # what a rule can do by itself here; the rest it suggests
+MAY_ACT = {"mark_read", "mark_unread", "flag", "unflag", "move", "archive", "trash", "send", "hide"}       # what a rule can do by itself here; the rest it suggests
 NEEDS = {"send", "trash"}                                                                # these need their own permission as well
 BUTTON_DOES = {"got": "close", "hide": "hide", "spam": "spam", "unsub": "unsubscribe", "remind": "remind", "wait": "wait", "draft": "draft",
                "cal": "event_add"}
@@ -166,8 +166,6 @@ def _bad(r):
     """Why these words cannot be a rule, or ""."""
     if not r["when"] or not r["do"]:
         return "A rule needs its when and its do."
-    if (r["does"] or {}).get("type") == "archive":
-        return "No rule may archive."
     if (r["does"] or {}).get("type") == "move" and not r["does"].get("folder"):
         return "A rule that moves mail names the folder."
     if (r["does"] or {}).get("type") == "send" and _bad_permission(r["does"], {**r["does"], "kind": "send"}):     # decision 108
@@ -374,7 +372,7 @@ class Rules:
             for r in self._all():
                 check = {k: r["check"][k] for k in ("for", "state", "why")} if r["check"] else None
                 out.append({**self._show(r), "check": check, "change": r["change"], "question": r["question"], "offered": r["offered"],
-                        "card": r.get("card"), "kind_press": bool(r.get("kind_press")),
+                        "card": r.get("card"), "kind_press": bool(r.get("kind_press")), "place": r.get("place"),
                             "events": r["events"], "uses": r["uses"],
                             "ask_drop": r["state"] == "in_use" and r["level"] == 1 and r["down"] > r["up"] and not r["drop_kept"]})
             return {"rules": out}
@@ -389,12 +387,13 @@ class Rules:
 
     # ----------------------------------------------------------------------------------------------------- propose
     @_recorded(lambda a, out: "proposed" if a.get("done") is None else "checked")
-    def propose(self, text=None, categories=None, card=None, by_press=False, rule=None, done=None, kind_press=False):
+    def propose(self, text=None, categories=None, card=None, by_press=False, rule=None, done=None, kind_press=False, place=None):
         """A helper's new rule: saved as proposed, then checked as its own job, then shown on its card for your yes. One made by your own press on a
         card is in use at once and its check asks you nothing more (decision 105).
         Takes: text {when, do, because, unless, does {type, folder; for a send also what, to, subject, words, all needed: decision 108}}, categories {channel, senders, domains, subjects [{name, words}]}, card,
         by_press (your own Make a rule press asked: in use at level 1, said on its card), kind_press (your Hide these, This kind press: in use at level 2;
-        it never writes on its proposing card; a clash or a failed check comes on a card of its own at the top; note 27, decision 104).
+        it never writes on its proposing card; a clash or a failed check comes on a card of its own at the top; note 27, decision 104), place
+        ({"addon": id}: made while the user was in that add-on's section; row 270: its Approve and Cancel are drawn there, and no card is made for it).
         Gives: {"received": True, "rule": n} / {"received": False, "why"}.
         Internal: rule and done (the check's answer): {"waiting_for_you": rule}, or rules.resolve's answer."""
         if done is not None:
@@ -408,7 +407,8 @@ class Rules:
         mine = bool(kind_press or by_press)
         r.update(state="in_use" if mine else "proposed", permission=None, up=0, down=0, events=[], yes_row=0, good=0, offered=None, offer_card=None, uses=[],
                  change=None, question=None, asked_on=[], drop_kept=False, rev=1, card=card, kind_press=bool(kind_press), by_press=bool(by_press),
-                 check={"for": "propose", "state": "waiting", "at": _now(), "job": None, "why": "", "pressed": bool(by_press)})
+                 check={"for": "propose", "state": "waiting", "at": _now(), "job": None, "why": "", "pressed": bool(by_press)},
+                 place={"addon": str(place["addon"])} if isinstance(place, dict) and place.get("addon") else None)
         r["level"] = _press_level(r) if mine else 1
         with self._lock, self._db.write() as con:
             rule = con.execute("INSERT INTO rules(doc) VALUES(?)", (dbx.safe(json.dumps(r)),)).lastrowid
@@ -509,11 +509,15 @@ class Rules:
                 return {"in_use": rule}
             if r is None or r["state"] != "proposed":
                 return dict(GONE)
+            placed = r.get("place")
             r["question"] = self._question(r, "new", [], "A new rule, for your yes", _says(r),
-                                           [("Yes, use it", "yes"), ("No", "no")])
+                                           [("Approve", "yes"), ("Cancel", "no")] if placed else [("Yes, use it", "yes"), ("No", "no")])
             card, q = r.get("card"), r["question"]
             if r.get("kind_press") or again:                     # never on its proposing card: a card of its own, at the top (note 27)
                 card, q = None, {**q, "top": True}
+        if placed:                                               # row 270: asked in its add-on's section, on no card
+            self._here(placed)
+            return {"waiting_for_you": rule}
         on = None
         if card is not None:
             now = line(self.desk, "cards.record", lambda: self.desk.cards.record(card=card), default={}, raises=True) or {}
@@ -525,6 +529,10 @@ class Rules:
             on = {"card": got["card"], "own_card": True} if got.get("card") is not None else None
         self._asked(rule, on)
         return {"waiting_for_you": rule}
+
+    def _here(self, place):
+        """Row 270: the add-on section a rule is asked in is drawn again (its Approve and Cancel, a clash, or a failed check's Try again)."""
+        line(self.desk, "web.refresh", lambda: self.desk.web.refresh(change={"rules": True, "addon": str((place or {}).get("addon") or "")}))
 
     @staticmethod
     def _question(r, kind, others, title, text, buttons):
@@ -594,7 +602,12 @@ class Rules:
         return got
 
     def _failed_card(self, rule, why):
-        """A failed check's card, rule-check-<n> with Try again, at the top of the list (decision 55)."""
+        """A failed check's card, rule-check-<n> with Try again, at the top of the list (decision 55); for a rule asked in an add-on's section, its Try
+        again is there instead (row 270)."""
+        one = self._one(rule) or {}
+        if one.get("place") and one.get("state") == "proposed":
+            self._here(one["place"])
+            return
         line(self.desk, "cards.open_note", lambda: self.desk.cards.open_note(content={
             "kind": "problem", "key": f"rule-check-{rule}", "title": "A rule could not be checked", "text": why, "rule": rule, "top": True,
             "buttons": [{"face": "Try again", "does": {"call": "rules.check", "args": {"rule": rule}}}]}))
@@ -653,6 +666,10 @@ class Rules:
                                                "Two rules clash" if what == "clash" else "Your change makes two rules the same", text,
                                                [("Keep the new one", "keep_new"), ("Keep the old one", "keep_old"), ("Change it", "change")])
             card, mine = r.get("card"), not r.get("kind_press") and (r["state"] == "proposed" or (r.get("by_press") and not edit))
+            placed = r.get("place") if r["state"] == "proposed" else None
+        if placed:                                               # row 270: the clash is answered in the add-on's section, on no card
+            self._here(placed)
+            return {"card": None, "here": placed}
         if mine and card is not None:                            # a helper's rule whose proposing card is open: the clash goes there (note 31)
             now = line(self.desk, "cards.record", lambda: self.desk.cards.record(card=card), default={}, raises=True) or {}
             if (now.get("card") or {}).get("status") not in (None, "closed"):
@@ -753,6 +770,8 @@ class Rules:
                                     "no": "You said no to the rule"}[answer], card)
         for o in ended:
             self._close_questions(o, "You kept another rule in its place")
+        if now.get("place"):                                     # row 270: its Approve and Cancel leave the add-on's section at once
+            self._here(now["place"])
         return {"state": state, "rule": rule}
 
     def _close_questions(self, r, why, card=None):
@@ -879,7 +898,7 @@ class Rules:
             if level not in (1, 2, 3):
                 return {"saved": False, "why": "A level is 1, 2 or 3."}
             if level > 1 and kind not in MAY_ACT:
-                return {"saved": False, "why": {"unsubscribe": "An unsubscribe rule only suggests.", "archive": "No rule may archive."}.get(
+                return {"saved": False, "why": {"unsubscribe": "An unsubscribe rule only suggests."}.get(
                     kind, "What this rule does is only ever suggested, so it stays at level 1.")}
             new = r["permission"] if permission is None else permission or None
             if new and (new is not r["permission"] or level > 1):
@@ -1049,8 +1068,8 @@ class Rules:
         kind = a.get("type")
         if r is None or r["state"] != "in_use":
             return "the rule is not in use"
-        if kind in ("archive", "unsubscribe"):
-            return f"no rule may {kind}"
+        if kind == "unsubscribe":                                # a rule may archive: it can be undone (row 304)
+            return "no rule may unsubscribe"
         if r["level"] < 2:
             return "the rule is at level 1: it only suggests"
         if kind not in MAY_ACT or (r["does"] or {}).get("type") != kind:

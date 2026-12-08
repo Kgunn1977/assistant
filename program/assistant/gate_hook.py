@@ -5,15 +5,17 @@
 It reads the tool's name and input from Claude Code on standard input, the run's pass from the file runs\\pass-<job> (never from the
 environment), and asks the assistant's door (apptools, op check) whether this tool with this input may run. Only a plain allow from the door
 lets the call through; anything else (a deny, a wait for the user's Allow, no door, a broken or late answer, input it cannot read, any error) is
-Claude Code's deny answer and exit code 2, with the gate's words. Its entry in the run's settings has "onFailure": "block" and a 45-second limit,
-so a crash or a stall blocks the call too. After a call (PostToolUse) it hands the call's result to the gate (the addresses it holds count as
+Claude Code's deny answer and exit code 2, with the gate's words. It waits for the door's answer as long as the check is working (a judge
+reading a script takes minutes, row 279); the run's settings give the hook its outer limit, with "onFailure": "block", so a crash or a stall
+blocks the call too. After a call (PostToolUse) it hands the call's result to the gate (the addresses it holds count as
 seen; a pressed upload's address is bound), and never blocks. Standard library only; it imports nothing of the assistant.
 """
 import json
 import sys
 import urllib.request
 
-WAIT_S = 35                                      # seconds it waits for the door (the command judge takes up to 25); no answer by then is a deny
+WAIT_S = None                                    # it waits for the door as long as the check works (row 283); the hook's own limit is the run's
+AFTER_S = 35                                     # after a call: handing the result over never holds the run longer than this
 RESULT_MOST = 200_000                            # letters of a result handed to the gate after a call
 
 
@@ -35,7 +37,7 @@ def _after(argv, ask):
         body = json.dumps({"tool": "apptools", "args": {"op": "check", "event": "post", "tool": ask.get("tool_name"), "input": ask.get("tool_input"),
                                                         "result": said[:RESULT_MOST]}}).encode()
         req = urllib.request.Request(argv[1], data=body, method="POST", headers={"Content-Type": "application/json", "X-Desk-Pass": given})
-        urllib.request.urlopen(req, timeout=WAIT_S).read()                 # noqa: S310 - the assistant's own door on this computer
+        urllib.request.urlopen(req, timeout=AFTER_S).read()                 # noqa: S310 - the assistant's own door on this computer
     except Exception:  # noqa: BLE001 - after the call nothing is refused
         pass
     return 0, ""

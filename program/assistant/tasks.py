@@ -22,14 +22,14 @@ from assistant.index import line
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_WORDS = {"monday": "mon", "tuesday": "tue", "wednesday": "wed", "thursday": "thu", "friday": "fri", "saturday": "sat", "sunday": "sun",
              "tues": "tue", "weds": "wed", "thur": "thu", "thurs": "thu"}
-LEAST = 15                     # minutes: the shortest interval; each run is a whole helper turn
+LEAST = 1                      # minutes: the shortest interval (row 296)
+LOOK_AGAIN = 1                 # minutes: a run due while the last is open looks again this often, and runs once the last has ended (row 296)
 _NAME = re.compile(r"^[a-z][a-z0-9-]{0,59}$")
 _TIME = r"([01]?\d|2[0-3]):([0-5]\d)"
 RUNS_KEPT = 50                 # a task's newest runs kept; older ones go
 RETRY = 15                     # minutes: a run whose card could not be made is tried again at the next tick
 FAILS_SAID = 3                 # failed starts in a row before the user gets a card saying the task could not run
-OPEN = "its last run is still open: its card is being written or waits for you. Open that card, and run it again once it is done"
-SKIPPED = "the run before was still open (its card was being written or waited for you), so this one was skipped"
+WAITING = "the run before is still open (its card is being written or waits for you), so this one waits and runs once it has ended"
 RUN = ("Your scheduled task \"{title}\" is due. What it says to do, in the user's own words:\n\n{prompt}\n\n"
        "Do it now, with every tool you have. Then write this card with what came of it. When nothing came of it worth showing, "
        "close this card with that as the reason.")
@@ -231,19 +231,23 @@ class Tasks:
         return {"deleted": str(name)}
 
     def run_now(self, name=None):
-        """Runs a task once, now, as Claude's run_scheduled_task and the Run now button do; also a task switched off; never while its last run is
-        still open.  Takes: name.
-        Gives: {"started": name, "card"} or {"ok": False, "why"}."""
+        """Runs a task once, now, as Claude's run_scheduled_task and the Run now button do; also a task switched off. While its last run is still
+        open it waits and runs once that one has ended (row 296).  Takes: name.
+        Gives: {"started": name, "card"}, {"waits": name, "why"} or {"ok": False, "why"}."""
         t = self._get(name)
         if t is None:
             return {"ok": False, "why": f"there is no task named {name}"}
         if self._open(t):
-            return {"ok": False, "why": OPEN}
+            with self._lock:
+                t.update(asked=True, retry=_iso(self._now() + dt.timedelta(minutes=LOOK_AGAIN)))
+                self._put(t)
+            self._note(t, "you", "waiting", WAITING)
+            return {"waits": t["name"], "why": WAITING}
         return self._run(t, "you")
 
     def runs(self, name=None, n=10):
         """A task's past runs, newest first, as Claude's list_task_runs gives them.  Takes: name, n (how many, at most 50).
-        Gives: {"runs": [{run, at, by (clock or you), card, state (started, failed, skipped: the run before was still open), why, card_state (its card: open, waiting, closed)}]}."""
+        Gives: {"runs": [{run, at, by (clock or you), card, state (started, failed, waiting: the run before was still open, so it waited), why, card_state (its card: open, waiting, closed)}]}."""
         try:
             n = max(1, min(int(n or 10), 50))
         except (TypeError, ValueError):
@@ -263,32 +267,37 @@ class Tasks:
         """The assistant's own clock asks: every task switched on whose time has come starts one run now; a run missed while the assistant was off
         runs once. A one-time task is switched off after its run. A run counts as done only once its card exists: one whose card could not be made
         stays due and is tried again at the next tick, and after FAILS_SAID failures in a row the user gets a card saying it could not run and why.
-        A task never has two runs open at once: one due while its last run's card is still being written or waits is skipped, and noted in its
-        past runs (changed 12/7).  Gives: {"started": [names], "next_s": seconds to the next task's time, or None}."""
+        A task never has two runs open at once: one due while its last run's card is still being written or waits, waits, noted once in its past
+        runs, and runs as soon as that one has ended (row 296); so does a Run now pressed meanwhile.  Gives: {"started": [names], "next_s": seconds
+        to the next task's time, or None}."""
         started, now = [], self._now()
         with self._lock:
             for t in self._all():
                 at = dt.datetime.fromisoformat(t["next"]) if t.get("on") and t.get("next") else None
-                if at is None or at > now or t.get("retry") and dt.datetime.fromisoformat(t["retry"]) > now:
+                timed = at is not None and at <= now
+                if not (timed or t.get("asked")) or t.get("retry") and dt.datetime.fromisoformat(t["retry"]) > now:
                     continue
-                nxt = _next(t["when"], now)
                 if self._open(t):
-                    self._note(t, "clock", "skipped", SKIPPED)
-                    t.update(next=_iso(nxt), on=nxt is not None)
+                    if not t.get("held") and not t.get("asked"):
+                        self._note(t, "clock", "waiting", WAITING)
+                    t.update(held=True, retry=_iso(now + dt.timedelta(minutes=LOOK_AGAIN)))
                     self._put(t)
                     continue
-                got = self._run(t, "clock")
+                got = self._run(t, "you" if t.get("asked") and not timed else "clock")
                 if got.get("card") is None:
                     t.update(fails=int(t.get("fails") or 0) + 1, retry=_iso(now + dt.timedelta(minutes=RETRY)))
                     self._put(t)
                     if t["fails"] == FAILS_SAID:
                         self._said_failed(t, got.get("why"))
                     continue
-                t.update(next=_iso(nxt), last=_iso(now), on=nxt is not None, fails=0, retry=None)
+                if timed:
+                    nxt = _next(t["when"], now)
+                    t.update(next=_iso(nxt), last=_iso(now), on=nxt is not None)
+                t.update(fails=0, retry=None, held=False, asked=False)
                 self._put(t)
                 started.append(t["name"])
-        soon = [max(dt.datetime.fromisoformat(t["next"]), dt.datetime.fromisoformat(t.get("retry") or t["next"]))
-                for t in self._all() if t.get("on") and t.get("next")]
+        soon = [max(dt.datetime.fromisoformat(t["next"]) if t.get("on") and t.get("next") else now, dt.datetime.fromisoformat(t.get("retry") or now.isoformat()))
+                for t in self._all() if t.get("on") and t.get("next") or t.get("asked")]
         return {"started": started, "next_s": max(0.0, (min(soon) - self._now()).total_seconds()) if soon else None}
 
     def _open(self, t):

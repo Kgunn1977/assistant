@@ -58,7 +58,7 @@
     // one bubble: the words, then each picture under them, never beside them; files that are not pictures are named
     const files = m.attachments || [], pics = files.filter((a) => PICTURE.test(a.mime || "")), others = files.filter((a) => !PICTURE.test(a.mime || ""));
     const body = h("div", { class: "col", style: "gap:8px;min-width:0" }, m.body ? h("div", {}, m.body) : null,
-      others.length ? h("div", { class: "small" }, (m.body ? "With " : "") + others.map((a) => a.name || "a file").join(", ")) : null,
+      others.length ? h("div", { class: "small" }, m.body ? "With " : "", others.map((a, i) => [i ? ", " : "", fileLink(m, a)])) : null,
       pics.map((a) => picture(m, a)));
     const kids = [body];
     if (D.settings.card_button !== false) {
@@ -66,6 +66,20 @@
     }
     const hit = !!T.mark && m.message_id === T.mark;                      // the text a card is about (decision 170)
     return h("div", { class: "bub" + (outgoing(m) ? " me" : "") + (hit ? " hit" : ""), title: D.when(m.date, true), ...(hit ? { "aria-current": "true" } : {}) }, kids);
+  }
+
+  // row 308: a file that came with a text is a link with its name; it opens the whole file in a tab of its own, fetched when pressed
+  function fileLink(m, a) {
+    const name = a.name || "a file";
+    return h("a", { href: "#", class: "doclink", title: "Opens " + name + " in a new tab.", on: { click: async (e) => {
+      e.preventDefault();
+      const tab = window.open("", "_blank");                 // opened at the press, so the browser lets it; filled once the file is read
+      const r = await desk.data("texts file", { text: m.id, file: a.id });
+      if (D.bad(r) || !r.data_b64) { if (tab) tab.close(); D.note(name + " could not be opened. " + D.why(r), true); return; }
+      const bytes = Uint8Array.from(atob(r.data_b64), (c) => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: a.mime || "application/octet-stream" }));
+      if (tab) { tab.opener = null; tab.location.href = url; } else window.open(url, "_blank", "noopener");
+    } } }, name);
   }
 
   // a picture that came with a text: fetched once, when it comes near the screen (never dozens in one burst)

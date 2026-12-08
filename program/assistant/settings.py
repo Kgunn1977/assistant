@@ -40,8 +40,7 @@ CHOICES = {
     "text_size": ("choice", "normal", ("small", "normal", "large", "larger")),
     "load_email_pictures": ("bool", False, None),
     "mark_read_when_opened": ("bool", False, None),
-    "ai_model": ("text", "opus", 60),
-    "connector_model": ("text", "haiku", 60),        # a connector run reads one app and calls one tool: the small model (decision 163)
+    "ai_model": ("text", "opus", 60),                # every run, task runs included (row 290)
     "card_button": ("bool", True, None),
     "look_back_days": ("int", 365, (1, 36500)),
     "texts_take_back": ("text", "", 200),

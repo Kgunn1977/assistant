@@ -128,6 +128,13 @@ const D = {
     if (hid.length) out.push(h("details", { class: "codefold" }, h("summary", {}, summary || "Show the code"), h("pre", { class: "src-text" }, hid.join("\n"))));
     return out;
   },
+  // row 308: every document or outside link anywhere on the page opens in a tab of its own, never in place of the page
+  isDocLink(a) {
+    const href = a.getAttribute("href") || "";
+    if (!href || href.startsWith("#") || a.hasAttribute("download")) return false;
+    let u; try { u = new URL(href, location.href); } catch (x) { return false; }
+    return /^(blob|data):/.test(u.protocol) || u.origin !== location.origin || /\.(pdf|docx?|xlsx?|pptx?|csv|txt|rtf|odt|ods|png|jpe?g|gif|webp|zip)$/i.test(u.pathname);
+  },
   button(face, fn, cls, title) { return h("button", { type: "button", class: "btn" + (cls ? " " + cls : ""), title, on: { click: fn } }, face); },
   // row 263: a button that starts work is gone the moment it is pressed, so it cannot be pressed twice. go(e, b) does the press and gives its answer;
   // refused or failed, the button comes back with the reason beside it (o.quiet: go shows the reason itself); done, it comes back too unless o.stay.
@@ -339,6 +346,7 @@ const D = {
     D.note("");
     D.el.main.replaceChildren();
     D.el.cards.hidden = id !== "cards";
+    if (D.additions && D.additions.shown) D.additions.shown(id);      // each add-on's frame stays on the page, shown only in its own section (row 272)
     const s = D.sections[id];
     if (s) s.show(D.el.main);
     D.top();
@@ -388,3 +396,8 @@ D.placeView = (v, card) => {
   const n = draw();
   return n && n.nodeType ? n : box;
 };
+// row 308: a press on a document or outside link anywhere on the page (cards, mail, texts, chat, Settings) opens it in a tab of its own
+if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("click", (e) => {
+  const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+  if (a && D.isDocLink(a)) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+}, true);

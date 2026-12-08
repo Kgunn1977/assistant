@@ -20,18 +20,24 @@ HELP = {
             "card_asked (its number) gives one whole.",
     "mail": "Mail, calendar and contacts through the assistant: find (the index: words, person, sender, recipient, subject, date_from, "
             "date_to, mailbox, message_id, thread, channel, page), search (mailbox, sender, recipient, subject, date_from, date_to, "
-            "message_id, folder), read and attachment (mailbox, message_id, date), accounts, calendars, events, contacts; changes "
+            "message_id, folder; cap: how many at most, after_key: the key of the last one shown, for the next page), read and attachment (mailbox, message_id, date), accounts, calendars, events, contacts; changes "
             "(mark_read, move, ...: items [{mailbox, message_id, date}], folder) and draft (kind, mailbox, to, cc, bcc, subject, body, "
             "answers, answer, event, calendar, conversation) go through the safety gate. event_add, event_change, event_remove: items [the "
-            "event's id], event, event_id, base (the version shown), calendar, occurrence (one date of a series), ics (event_add, only by the "
+            "event's id; several at once for a change or remove], event, event_id, base (the version shown), calendar, occurrence (one date of a series), ics (event_add, only by the "
             "owner's press: the invite's calendar text; items then names its UID). contact_add, contact_change, contact_remove: items [the "
-            "contact's id], contact {vcard, book_id, id}.",
-    "act": "Write (content), close (reason, evidence), sub_close (sub_card, reason, evidence) or park (wait: sub_card, until, whose) your card; "
+            "contact's id; several at once for a change or remove], contact {vcard, book_id, id}.",
+    "act": "Write (content), close (reason, evidence), sub_close (sub_card, reason, evidence) or park (wait: sub_card, until, whose) your card, or another card named by card (its number); "
            "draft an email or text; propose (text, categories), vote on (rule, up, why) or note the use of a rule (rule_used: rule); for an "
            "addition, bring_in (message) and own_card (title, text); attach (path: a file on this computer, name: what to call it, to_card: the card, "
            "for the main session and an add-on) puts the file on the card, where a file view shows it (views: {kind: file, source: {card_file: its name}}); "
            "on an add-on's change card, after the user's words there change what it builds (also after a build that was not made), "
-           "build_list (plan: the whole new plan, every part; it answers with the add-on's true state).",
+           "build_list (plan: the whole new plan, every part; it answers with the add-on's true state); addon_change (addon: its name or id, or \"new\" for a new add-on) opens "
+           "an add-on's own card right where the user asked, to talk it over and approve it there.",
+    "keep": "An add-on's own stored data in the assistant, by its own key: put (key, value: any JSON) keeps it, get (key) gives it back; get (from: another add-on's name, key) reads that add-on's data, never changes it; "
+            "it survives switching, reloads and restarts.",
+    "run": "An add-on's section runs its own add-on's timed part now: now (name: the part; none: its one timed part) starts it, or follows the "
+           "run already going; state (name) gives {state: running, done, failed or never, started, ended, ok, words: what it printed, why}. Never "
+           "another add-on's part.",
     "ask": "Leave a request for the main session. It never waits; the answer comes as your card's next turn.",
     "main": "Main session only: ask a card a question (ask_card: card_asked, question), or a reserved tool with the owner's Allow (reserved: "
             "tool, input, why). Only in a turn the owner's own chat message started: open_card for a message "
@@ -39,7 +45,7 @@ HELP = {
     "tasks": "The assistant's own scheduled tasks, as Claude's are: anything the owner wants done again and again, or once at a later time. "
              "make (name: small letters, digits and dashes; title; prompt: what to do, whole, in the owner's words, since each run starts with "
              "nothing else; description: one line; when: a time of day \"09:00\", days and a time \"mon,wed 07:30\" or \"weekdays 07:30\", an "
-             "interval \"every 60 minutes\" (15 or more), or one time \"once 2026-12-10 15:00\"), list, change (name and only what changes: "
+             "interval \"every 60 minutes\" (1 or more), or one time \"once 2026-12-10 15:00\"), list, change (name and only what changes: "
              "title, prompt, description, when, on), delete (name), run_now (name), runs (name, n: its past runs, newest first). Making one "
              "needs no Allow; say what you made. Each run is a card's turn with every tool, and its result shows as a card.",
     "app": "The Claude app connector: leave the one-time mark (mark), or send (send).",
@@ -49,7 +55,6 @@ HELP = {
                 "waiting, allow (a step waits for the owner's Allow on a card), or answered with its words; it never shows in the chat. "
                 "Instead of a task it may give tool and input: one reading tool, called once with exactly that input, "
                 "and its answer's words are that tool's own result. check is the gate's own, asked before every call. "
-                "Never propose a new tool for an app listed here.",
 }
 # What each op takes, by the names assistant\tools.py reads (a change, a draft: the gate's). tests\test_tools.py holds the two together.
 _MSG, _EVENT = "mailbox message_id date", "items event event_id base calendar occurrence"
@@ -57,14 +62,16 @@ _DRAFT = ("kind mailbox to cc bcc subject body files answers answer event calend
 FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops in {
     "look": {"cards": "query", "past_card": "card_asked query", "rules": "sender domain category channel", "texts": "conversation", "text_file": "file", "text_link": "", "hide_list": "", "formats": ""},
     "mail": {"find": "words person sender recipient subject date_from date_to mailbox message_id thread channel page",
-             "search": "mailbox sender recipient subject date_from date_to message_id folder", "read": _MSG, "attachment": _MSG + " part name",
+             "search": "mailbox sender recipient subject date_from date_to message_id folder cap after_key", "read": _MSG, "attachment": _MSG + " part name",
              "accounts": "", "calendars": "", "events": "date_from date_to calendars", "contacts": "name",
              **dict.fromkeys(("mark_read", "mark_unread", "flag", "unflag", "take_back", "archive", "trash", "delete_forever"), "items"), "move": "items folder",
              "event_add": _EVENT + " ics", "event_change": _EVENT, "event_remove": _EVENT,
              **dict.fromkeys(("contact_add", "contact_change", "contact_remove"), "items contact"), "draft": _DRAFT},
     "act": {"write": "content", "close": "reason evidence", "sub_close": "sub_card reason evidence", "wait": "sub_card until whose", "draft": _DRAFT,
             "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text", "build_list": "plan",
-            "attach": "path name to_card"},
+            "attach": "path name to_card", "addon_change": "addon"},
+    "keep": {"put": "key value", "get": "key from"},
+    "run": {"now": "name", "state": "name"},
     "main": {"ask_card": "card_asked question", "reserved": "tool input why", "open_card": _MSG + " channel thread", "close_card": "card_asked"},
     "tasks": {"make": "name title prompt description when", "list": "", "change": "name title prompt description when on", "delete": "name",
               "run_now": "name", "runs": "name n"},
@@ -120,10 +127,11 @@ KIND = {  # a field's form; one not here is plain text
                  "description": "page: a piece of the page in its own frame; style: CSS for the page; brief: only to change one made before (anything else that changes how things are done is a rule); check: a sorting "
                                 "check that can only say make a card; tool: one your sessions can use; connector: another message channel"},
         "name": {**_STR, "description": "small letters, digits, dashes; never starting as- (kept for the official add-ons)"},
-        "connection": {**_STR, "description": "an add-on: the one Claude connector it uses, by its name in apptools list"},
+        "connection": {**_STR, "description": "an add-on: the Claude connectors it uses, by their names in apptools list, separated by commas"},
+        "acts": {**_LIST, "description": "kind page, a connector add-on: each connector tool (full name, mcp__<connection>__<tool>) its section offers the user directly (fill a field, upload a file, clear an item); the user's press on the button the assistant draws beside the section is the OK for that one act"},
         "pass": {**_LIST, "description": "with code: the door tools its program may use, like mail.find, mail.read, act.own_card, act.bring_in; leave out for none"},
         "brief": {**_STR, "enum": ["card", "card_edit", "card_check", "main", "sorting", "sent", "rule_check", "style"], "description": "kind brief, changing one made before: which brief"},
-        "every": {"description": "kind timed job: minutes (15 or more), or a time of day like \"07:30\""},
+        "every": {"description": "kind timed job: minutes (1 or more), or a time of day like \"07:30\""},
         "replaces": {**_STR, "description": "the name of the addition it changes, if it is there already"}}}}}},
 }
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # loopback goes direct, never via a proxy

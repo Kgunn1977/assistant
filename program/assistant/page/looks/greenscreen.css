@@ -15,20 +15,20 @@
 .crt-ghost>.desk::before, .crt-ghost>.desk::after{display:none}
 .crt-ghost>.desk{background:none!important;position:absolute;left:0;margin:0}
 /* from cards.css */
-div#deskcards[data-look="greenscreen"][data-theme]{--bg:#030a03;--surface:#051005;--sunk:#0a1d0a;--line:#1bff80;--line-soft:#0f6a35;--field-line:#1bff80;--fg:#1bff80;--fg-2:#16d96c;--fg-3:#12b85b;--accent:#1bff80;--accent-fg:#030a03;--accent-soft:#0c3a1c;--crit:#ffb000;--crit-soft:#3a2800;--warn:#ffe066;--warn-soft:#332b06;--ok:#9dffc4;--ok-soft:#0e3320;--glow:0 0 5px rgba(27,255,128,.55);--f-display:"Share Tech Mono",ui-monospace,Consolas,monospace;--f-body:"Share Tech Mono",ui-monospace,Consolas,monospace;--f-mono:"Share Tech Mono",ui-monospace,Consolas,monospace;--r:0px;--r-sm:0px;--r-btn:0px;--bw:1.5px;--shadow:none;--fs:.95rem;--lh:1.45;--card-pad:12px 14px 12px;--cards-gap:14px;--col-gap:28px;--grid-gap:26px;--panel-pad:12px 14px;--h-case:uppercase;--h-track:.1em;--h-size:1.05rem;--h-weight:400;--h1-size:1.3rem;--q-weight:400;--btn-weight:400;color-scheme:dark}
-div#deskcards[data-look="greenscreen"]{text-shadow:var(--glow);--look-field:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px),var(--bg)}
-div#deskcards[data-look="greenscreen"] :is(.st-n,.sec-h .n,details summary .cnt){border-radius:0;background:transparent;color:var(--fg);border:1px solid var(--line-soft)}
-div#deskcards[data-look="greenscreen"] #pinbar .mast h1{text-transform:uppercase;letter-spacing:.12em}
-div#deskcards[data-look="greenscreen"] .sec-h{border-bottom:1px solid var(--line-soft);padding-bottom:4px}
-div#deskcards[data-look="greenscreen"] :is(.talk,.strip,.card,.settings,details.fold,.tbl-wrap,.rail .panel,.draft,.set-home,.chg,.rd-all,.mail-msg,.mail-bulk,.cp-body,.cmd-box,.tx-link,.about-list li,.set-go){border:1.5px solid var(--line-soft);background:var(--surface)}
-div#deskcards[data-look="greenscreen"] .tag{border:1px solid currentColor;border-radius:0;background:transparent;font-weight:400}
-div#deskcards[data-look="greenscreen"] .btn{border:0;border-radius:0;background:transparent;color:var(--fg);padding-inline:6px}
-div#deskcards[data-look="greenscreen"] .btn::before{content:"[ "}
-div#deskcards[data-look="greenscreen"] .btn::after{content:" ]"}
-div#deskcards[data-look="greenscreen"] .btn:hover{background:var(--accent);color:var(--accent-fg);text-shadow:none;box-shadow:none}
-div#deskcards[data-look="greenscreen"] :is(.find input[type=search],.find select,.talk-form textarea,.ask-box textarea,.panel-box textarea,.panel-box select,.panel-box input:not([type=checkbox]):not([type=radio]):not([type=range]),.mail-bar select,.mail-bar input,.mail-msg textarea,.tx-comp textarea,.tx-comp input,.cp-pill textarea,.feed-sort select,.settings select,.settings textarea){border-radius:0;border:1.5px solid var(--field-line);background:var(--bg);color:var(--fg);caret-color:var(--fg)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"][data-theme]{--bg:#030a03;--surface:#051005;--sunk:#0a1d0a;--line:#1bff80;--line-soft:#0f6a35;--field-line:#1bff80;--fg:#1bff80;--fg-2:#16d96c;--fg-3:#12b85b;--accent:#1bff80;--accent-fg:#030a03;--accent-soft:#0c3a1c;--crit:#ffb000;--crit-soft:#3a2800;--warn:#ffe066;--warn-soft:#332b06;--ok:#9dffc4;--ok-soft:#0e3320;--glow:0 0 5px rgba(27,255,128,.55);--f-display:"Share Tech Mono",ui-monospace,Consolas,monospace;--f-body:"Share Tech Mono",ui-monospace,Consolas,monospace;--f-mono:"Share Tech Mono",ui-monospace,Consolas,monospace;--r:0px;--r-sm:0px;--r-btn:0px;--bw:1.5px;--shadow:none;--fs:.95rem;--lh:1.45;--card-pad:12px 14px 12px;--cards-gap:14px;--col-gap:28px;--grid-gap:26px;--panel-pad:12px 14px;--h-case:uppercase;--h-track:.1em;--h-size:1.05rem;--h-weight:400;--h1-size:1.3rem;--q-weight:400;--btn-weight:400;color-scheme:dark}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"]{text-shadow:var(--glow);--look-field:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px),var(--bg)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] :is(.st-n,.sec-h .n,details summary .cnt){border-radius:0;background:transparent;color:var(--fg);border:1px solid var(--line-soft)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] #pinbar .mast h1{text-transform:uppercase;letter-spacing:.12em}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .sec-h{border-bottom:1px solid var(--line-soft);padding-bottom:4px}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] :is(.talk,.strip,.card,.settings,details.fold,.tbl-wrap,.rail .panel,.draft,.set-home,.chg,.rd-all,.mail-msg,.mail-bulk,.cp-body,.cmd-box,.tx-link,.about-list li,.set-go){border:1.5px solid var(--line-soft);background:var(--surface)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .tag{border:1px solid currentColor;border-radius:0;background:transparent;font-weight:400}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .btn{border:0;border-radius:0;background:transparent;color:var(--fg);padding-inline:6px}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .btn::before{content:"[ "}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .btn::after{content:" ]"}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .btn:hover{background:var(--accent);color:var(--accent-fg);text-shadow:none;box-shadow:none}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] :is(.find input[type=search],.find select,.talk-form textarea,.ask-box textarea,.panel-box textarea,.panel-box select,.panel-box input:not([type=checkbox]):not([type=radio]):not([type=range]),.mail-bar select,.mail-bar input,.mail-msg textarea,.tx-comp textarea,.tx-comp input,.cp-pill textarea,.feed-sort select,.settings select,.settings textarea){border-radius:0;border:1.5px solid var(--field-line);background:var(--bg);color:var(--fg);caret-color:var(--fg)}
 @media (max-width:700px){
-div#deskcards[data-look="greenscreen"] #pinbar .mast h1{font-size:1rem;letter-spacing:.02em;overflow:visible;text-overflow:clip}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] #pinbar .mast h1{font-size:1rem;letter-spacing:.02em;overflow:visible;text-overflow:clip}
 }
 /* from looks.css */
 .desk[data-look="greenscreen"]{text-shadow:var(--glow);background-image:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px);background-attachment:fixed}
@@ -36,28 +36,28 @@ div#deskcards[data-look="greenscreen"] #pinbar .mast h1{font-size:1rem;letter-sp
 .desk[data-look="greenscreen"] nav[aria-label=Sections] .btn{border-color:transparent;border-bottom-color:transparent;border-radius:0;background:transparent;color:var(--fg3)}
 .desk[data-look="greenscreen"] nav[aria-label=Sections] .btn:hover{color:var(--fg);background:transparent;border-color:transparent}
 .desk[data-look="greenscreen"] nav[aria-label=Sections] .btn.on{border-color:var(--line);color:var(--fg);background:var(--bg)}
-div#deskcards[data-look="greenscreen"] .sec-h .n{border-radius:0;background:transparent;color:var(--fg);border-color:var(--line-soft)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .sec-h .n{border-radius:0;background:transparent;color:var(--fg);border-color:var(--line-soft)}
 .desk[data-look="greenscreen"] .sec-h{border-bottom-color:var(--soft)}
 .desk[data-look="greenscreen"] .cmd, .desk[data-look="greenscreen"] .glass:has(>.chatlog), .desk[data-look="greenscreen"] .mrow, .desk[data-look="greenscreen"] .panes>.main, .desk[data-look="greenscreen"] .set, .desk[data-look="greenscreen"] .sets section.glass, .desk[data-look="greenscreen"] .src li, .desk[data-look="greenscreen"] .workbar, .desk[data-look="greenscreen"] :is(.panes>.side,.glass.today), .desk[data-look="greenscreen"] details{border-color:var(--soft);background:var(--surface)}
-div#deskcards[data-look="greenscreen"] .bgl li, div#deskcards[data-look="greenscreen"] .dwin, div#deskcards[data-look="greenscreen"] .hcard, div#deskcards[data-look="greenscreen"] .mail-msg{border-color:var(--line-soft);background:var(--surface)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .bgl li, div:is(#deskcards,.cardplace)[data-look="greenscreen"] .dwin, div:is(#deskcards,.cardplace)[data-look="greenscreen"] .hcard, div:is(#deskcards,.cardplace)[data-look="greenscreen"] .mail-msg{border-color:var(--line-soft);background:var(--surface)}
 .desk[data-look="greenscreen"] .mrow.new{border-color:var(--crit);box-shadow:inset 4px 0 0 var(--crit)}
-div#deskcards[data-look="greenscreen"] .hcard:has(.tag.due:not([hidden])){border-color:var(--crit);box-shadow:inset 4px 0 0 var(--crit)}
-div#deskcards[data-look="greenscreen"] .scard[data-state=open]{background:transparent}
-div#deskcards[data-look="greenscreen"] .cbody{border-top-color:var(--line-soft)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .hcard:has(.tag.due:not([hidden])){border-color:var(--crit);box-shadow:inset 4px 0 0 var(--crit)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .scard[data-state=open]{background:transparent}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .cbody{border-top-color:var(--line-soft)}
 .desk[data-look="greenscreen"] .tag{border-color:currentColor;border-radius:0;background:transparent}
 .desk[data-look="greenscreen"] .btn, .desk[data-look="greenscreen"] .calf .tick{border-color:transparent;border-radius:0;background:transparent;color:var(--fg)}
-div#deskcards[data-look="greenscreen"] .cfil .btn, div#deskcards[data-look="greenscreen"] .csort label:has(>input){border-color:transparent;border-radius:0;background:transparent;color:var(--fg)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .cfil .btn, div:is(#deskcards,.cardplace)[data-look="greenscreen"] .csort label:has(>input){border-color:transparent;border-radius:0;background:transparent;color:var(--fg)}
 .desk[data-look="greenscreen"] .btn.main, .desk[data-look="greenscreen"] .btn:hover{background:var(--accent);color:var(--accent-fg);text-shadow:none;box-shadow:none}
-div#deskcards[data-look="greenscreen"] .btn.own, div#deskcards[data-look="greenscreen"] .cfil .btn[aria-pressed="true"], div#deskcards[data-look="greenscreen"] .csort label:has(>input:checked){background:var(--accent);color:var(--accent-fg);text-shadow:none;box-shadow:none}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .btn.own, div:is(#deskcards,.cardplace)[data-look="greenscreen"] .cfil .btn[aria-pressed="true"], div:is(#deskcards,.cardplace)[data-look="greenscreen"] .csort label:has(>input:checked){background:var(--accent);color:var(--accent-fg);text-shadow:none;box-shadow:none}
 .desk[data-look="greenscreen"] .btn.quiet{color:var(--fg3)}
-div#deskcards[data-look="greenscreen"] .btn.quiet{color:var(--fg-3)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .btn.quiet{color:var(--fg-3)}
 .desk[data-look="greenscreen"] .find input[type=search], .desk[data-look="greenscreen"] .find select, .desk[data-look="greenscreen"] .form input:not([type=checkbox]):not([type=radio]):not([type=range]), .desk[data-look="greenscreen"] .form select, .desk[data-look="greenscreen"] .form textarea, .desk[data-look="greenscreen"] .glass:has(>.chatlog) input, .desk[data-look="greenscreen"] .panes .bar input, .desk[data-look="greenscreen"] .panes>.main textarea, .desk[data-look="greenscreen"] .sec-b>form.row input, .desk[data-look="greenscreen"] .sec-b>form.row select, .desk[data-look="greenscreen"] .sets select, .desk[data-look="greenscreen"] .sets textarea{border-radius:0;border-color:var(--field-line);background:var(--bg);color:var(--fg);caret-color:var(--fg)}
-div#deskcards[data-look="greenscreen"] .csort select, div#deskcards[data-look="greenscreen"] .cwhat input:not([type=checkbox]):not([type=radio]):not([type=range]), div#deskcards[data-look="greenscreen"] .cwhat select, div#deskcards[data-look="greenscreen"] .cwhat textarea, div#deskcards[data-look="greenscreen"] .find input[type=search], div#deskcards[data-look="greenscreen"] .find select, div#deskcards[data-look="greenscreen"] .hform input, div#deskcards[data-look="greenscreen"] .mail-msg textarea{border-radius:0;border-color:var(--field-line);background:var(--bg);color:var(--fg);caret-color:var(--fg)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .csort select, div:is(#deskcards,.cardplace)[data-look="greenscreen"] .cwhat input:not([type=checkbox]):not([type=radio]):not([type=range]), div:is(#deskcards,.cardplace)[data-look="greenscreen"] .cwhat select, div:is(#deskcards,.cardplace)[data-look="greenscreen"] .cwhat textarea, div:is(#deskcards,.cardplace)[data-look="greenscreen"] .find input[type=search], div:is(#deskcards,.cardplace)[data-look="greenscreen"] .find select, div:is(#deskcards,.cardplace)[data-look="greenscreen"] .hform input, div:is(#deskcards,.cardplace)[data-look="greenscreen"] .mail-msg textarea{border-radius:0;border-color:var(--field-line);background:var(--bg);color:var(--fg);caret-color:var(--fg)}
 .desk[data-look="greenscreen"] .sunk{background:var(--sunk)}
-div#deskcards[data-look="greenscreen"] .cwhat{background:var(--sunk)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .cwhat{background:var(--sunk)}
 .desk[data-look="greenscreen"] .set, .desk[data-look="greenscreen"] .today li, .desk[data-look="greenscreen"] :is(.fact,.set){border-color:var(--soft)}
 .desk[data-look="greenscreen"] .lnk{color:var(--fg)}
-div#deskcards[data-look="greenscreen"] :is(.cown a,.bgl a){color:var(--fg)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] :is(.cown a,.bgl a){color:var(--fg)}
 .desk[data-look="greenscreen"] .panes>.side{border-right-color:var(--soft)}
 .desk[data-look="greenscreen"] .side .box.on{background:var(--accent-soft);border-left-color:var(--accent)}
 .desk[data-look="greenscreen"] .av{border-radius:0;background:var(--accent-soft)!important;color:var(--fg)}
@@ -67,7 +67,7 @@ div#deskcards[data-look="greenscreen"] :is(.cown a,.bgl a){color:var(--fg)}
 .desk[data-look="greenscreen"] .side .box{color:var(--fg)}
 .desk[data-look="greenscreen"] .side .box.on{background:var(--accent);color:var(--accent-fg);text-shadow:none}
 .desk[data-look="greenscreen"] .note{border-radius:0;background:var(--bg);color:var(--fg);border-color:var(--line)}
-div#deskcards[data-look="greenscreen"] .tag.need{color:var(--accent)}
+div:is(#deskcards,.cardplace)[data-look="greenscreen"] .tag.need{color:var(--accent)}
 html:has(.desk[data-look="greenscreen"]){--crt-b:clamp(10px,1.8vw,20px);--crt-c:calc(var(--crt-b)*.45);--crt-f:calc(var(--crt-b) - var(--crt-c));--crt-rx:clamp(26px,9vmin,90px);--crt-ry:clamp(24px,8vmin,80px);--crt-r:var(--crt-rx)/var(--crt-ry);--crt-ro:calc(var(--crt-rx) + var(--crt-c))/calc(var(--crt-ry) + var(--crt-c))}
 html:has(.desk[data-look="greenscreen"])::before, html:has(.desk[data-look="greenscreen"])::after{content:"";position:fixed;inset:var(--crt-f);z-index:2147483000;pointer-events:none;border-radius:var(--crt-ro)}
 html:has(.desk[data-look="greenscreen"])::before{box-shadow:0 0 0 1px #5d604f,calc(var(--crt-b)*-.6) calc(var(--crt-b)*.6) var(--crt-b) calc(var(--crt-b)*.4) rgba(230,235,205,.14),calc(var(--crt-b)*.6) calc(var(--crt-b)*-.6) var(--crt-b) calc(var(--crt-b)*.4) rgba(0,0,0,.4),0 0 0 100vmax #3a3d32}
@@ -81,7 +81,7 @@ body:has(>.desk[data-look="greenscreen"])::before{z-index:2147482999;inset:calc(
 body:has(>.desk[data-look="greenscreen"])::after{z-index:2147483002;inset:var(--crt-b);border-radius:var(--crt-r);box-shadow:calc(var(--rise) * -.45) calc(var(--rise) * .45) calc(var(--rise) * .5) 0 rgba(0,0,0,.5),inset calc(var(--roll) * .9) calc(var(--roll) * -.9) var(--roll) calc(var(--roll) * -.35) rgba(0,0,0,.55),inset calc(var(--roll) * .3) calc(var(--roll) * -.3) calc(var(--roll) * .4) calc(var(--roll) * -.1) rgba(0,0,0,.4)}
 .desk[data-look="greenscreen"] :is(.deskbar,.workbar,.ptitle,.rd-bar){top:var(--crt-b)}
 .desk[data-look="greenscreen"] .cardcols>.today{top:calc(150px + var(--crt-b))}
-.desk[data-look="greenscreen"] #deskcards .reader{padding:var(--crt-b)}
+.desk[data-look="greenscreen"] :is(#deskcards,.cardplace) .reader{padding:var(--crt-b)}
 html:has(.desk[data-look="greenscreen"]){scrollbar-color:#1bff80 #151715}
 /* from fonts.css */
 .desk[data-look="greenscreen"]{--f-display:"Share Tech Mono",ui-monospace,Consolas,monospace;--f-body:"Share Tech Mono",ui-monospace,Consolas,monospace;--f-mono:"Share Tech Mono",ui-monospace,Consolas,monospace;font-family:var(--f-body)}

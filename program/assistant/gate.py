@@ -84,29 +84,29 @@ MAIL_CHANGE = {"mail." + t for t in NO_YES} | {"mail.contact_remove", "mail.draf
 ACT = {"act.write", "act.close", "act.sub_close", "act.wait", "act.draft", "act.propose", "act.vote", "act.rule_used"}
 TASKS = {"tasks.make", "tasks.list", "tasks.change", "tasks.delete", "tasks.run_now", "tasks.runs"}      # scheduled tasks: page chat and card helpers (row 235)
 CARD_TOOLS = LOOK | MAIL_READ | MAIL_CHANGE | ACT | TASKS | {"ask"}
-# main writes or parks a card only by asking that card; it closes one only at your own chat message (main.close_card, decision 155)
-MAIN_TOOLS = (CARD_TOOLS - {"ask", "act.write", "act.close", "act.sub_close", "act.wait"}) | {
-    "look.hide_list",                    # the hide list: the main session only (note 28)
-    "mail.archive", "mail.trash", "mail.delete_forever", "main.reserved", "main.ask_card",
-    "main.open_card", "main.close_card"}
 APP_TOOLS = {"apptools.list", "apptools.use"}      # his Claude app's tools (note 49)
 CHECK = {"apptools.check"}                          # every Claude run's hook asks the one gate check through its pass (0.1.35 design 4.1)
-READS = (LOOK - {"look.text_file", "look.text_link"}) | (MAIL_READ - {"mail.attachment"})       # what a checker reads at the door (design 4.8)
-DESTROY = {"mail.archive", "mail.trash", "mail.delete_forever"}     # a card helper's: each waits for the user's press on this card (design 4.9)
+READS = LOOK | MAIL_READ | {"look.hide_list"}       # a checker reads everything at the door and never acts (row 276)
+KEEP = {"keep.put", "keep.get"}                      # an add-on's own stored data (row 272)
+RUN = {"run.now", "run.state"}                       # an add-on's section runs its own timed part now (row 274)
+DESTROY = {"mail.archive", "mail.trash", "mail.delete_forever"}     # archive runs (it can be undone); trash and delete for good stay gate items
+# row 276: every acting role has every door op; the gate alone decides what waits (sends, deletes, money, changes outside that cannot be undone)
+EVERY = CARD_TOOLS | DESTROY | APP_TOOLS | CHECK | {"look.hide_list", "act.attach", "act.addon_change", "main.reserved", "main.ask_card",
+                                                    "main.open_card", "main.close_card"}
+MAIN_TOOLS = EVERY - {"ask"}                        # the main session does not ask itself
 ROLE_TOOLS = {
-    "card": CARD_TOOLS | APP_TOOLS | CHECK | DESTROY | {"act.build_list", "act.attach"},     # build_list: an add-on's card only (decision 181)
-    "sorting": READS | CHECK,            # reads freely, never acts (design 4.8)
-    "checker": READS | CHECK,
-    "main": MAIN_TOOLS | APP_TOOLS | CHECK | {"act.attach"},
-    "apprun": READS | CHECK,             # a task run: every tool under the gate; its own answer goes back to whoever asked
-    "builder": CHECK,                    # every tool under the gate; no door ops of its own
-    # further narrowed to what its pass names (the builder writes it); every connection, files onto its own cards (design 4.6)
-    "addition": (CARD_TOOLS - {"look.text_link"} - TASKS) | {"act.bring_in", "act.own_card", "act.attach"} | APP_TOOLS | {"apptools.answer"},
-    "page": {"ask", "act.attach"} | APP_TOOLS | {"apptools.answer"},     # a page piece asks, uses connections, reads its own answers, files onto its cards
+    "card": EVERY | {"act.build_list"},  # build_list: an add-on's card only (decision 181)
+    "sorting": EVERY,
+    "checker": READS | CHECK,            # reads everything, never acts (design 4.8)
+    "main": MAIN_TOOLS,
+    "apprun": EVERY,                     # a task run: its own answer goes back to whoever asked
+    "builder": EVERY,
+    "addition": EVERY | {"act.bring_in", "act.own_card", "apptools.answer"} | KEEP,
+    "page": EVERY | {"apptools.answer"} | KEEP | RUN,
     "app": {"app.mark", "app.send"},     # the Claude app connector
-    # a card's own interface (decision 183): it reads, and nothing else; its input goes back to the card's helper through the page (decision 187)
-    "interface": (LOOK - {"look.text_file", "look.text_link", "look.formats"}) | (MAIL_READ - {"mail.attachment"}),
+    "interface": EVERY,                  # a card's own interface (decision 183), under the gate like its card
 }
+ACTING_ROLES = ("card", "addition", "sorting", "apprun", "builder", "page", "interface")    # their door changes go as a helper's (row 276)
 
 TYPES = NO_YES | {"archive", "trash", "delete_forever", "contact_remove", "hide"}   # hide: a rule's, or your press; never in NO_YES (note 35)
 MAIL_TYPES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever"}
@@ -137,7 +137,7 @@ ADDRESS = re.compile(r"[!-~]+")              # plain ASCII with no space
 BAD_IN_ADDRESS = re.compile(r"[\s<>\",;:()]")     # what the add-on's own check refuses
 LINK = re.compile(r"https?://[^\s<>\"']+[^\s<>\"'.,;:!?)\]]")
 _PRESS = "{} waits for the user's press: put a button on this card whose yes is this type with these exact items, and say in one line what it does"
-ASK_TOP = {"archive": _PRESS.format("Archive"), "trash": _PRESS.format("Trash"),
+ASK_TOP = {"trash": _PRESS.format("Trash"),
            "delete_forever": "delete for good needs the user's own words in the top chat, then one press on that exact list; offer Trash on this card instead"}
 DAY_MS = 86400000
 
@@ -329,8 +329,67 @@ def _app_json(v):
         return v
 
 
+FILED = "saved-file:"                    # row 310: a file's content in a kept call stands as this mark and its saved file's path
+FILE_INLINE_MOST = 20_000                 # a base64 value longer than this is saved as a file instead of kept inline
+FILE_MOST = 50_000_000
+_B64 = re.compile(r"(data:[\w.+-]+/[\w.+-]+;base64,)?([A-Za-z0-9+/\r\n]+={0,2})\Z")
+
+
+def file_away(given, folder):
+    """Row 310: a file picked on the page (an act's input whose value is its content in base64, alone or as a data: address) is saved as a real
+    file in folder (the add-on's own data or the card's files), and its value becomes FILED + {"path", "prefix"}, so the run is handed the saved
+    file's path, never megabytes to repeat. Takes: given (the input), folder. Gives: the input with every such value filed (others untouched)."""
+    def one(v, name):
+        if isinstance(v, dict):
+            return {k: one(x, v.get("name") or v.get("filename") or v.get("file_name") or k) for k, x in v.items()}
+        if isinstance(v, list):
+            return [one(x, name) for x in v]
+        if not isinstance(v, str) or len(v) <= FILE_INLINE_MOST:
+            return v
+        m = _B64.match(v)
+        if not m:
+            return v
+        try:
+            raw = base64.b64decode(m[2], validate=False)
+        except (ValueError, TypeError):
+            return v
+        if not raw or len(raw) > FILE_MOST:
+            return v
+        os.makedirs(folder, exist_ok=True)
+        safe = re.sub(r"[^\w.\- ]", "_", os.path.basename(str(name or "file")))[:80].strip() or "file"
+        path = os.path.join(folder, f"{uuid.uuid4().hex[:8]}-{safe}")
+        with open(path, "wb") as f:
+            f.write(raw)
+        return FILED + json.dumps({"path": os.path.abspath(path), "prefix": m[1] or ""}, sort_keys=True)
+    return one(given, None)
+
+
+def filled(given):
+    """Row 310: a kept call's filed values given back as the file's whole content in base64 (with its data: prefix if it had one), read from the
+    saved file, for the tool itself. Gives (input, any): any True when a value was filled."""
+    hit = []
+
+    def one(v):
+        if isinstance(v, dict):
+            return {k: one(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [one(x) for x in v]
+        if isinstance(v, str) and v.startswith(FILED):
+            try:
+                at = json.loads(v[len(FILED):])
+                with open(at["path"], "rb") as f:
+                    raw = f.read()
+            except (OSError, ValueError, KeyError, TypeError):
+                return v
+            hit.append(1)
+            return str(at.get("prefix") or "") + base64.b64encode(raw).decode("ascii")
+        return v
+    out = one(given)
+    return out, bool(hit)
+
+
 # ---- every tool, one gate (0.1.35 design 4.3): what each call of any run does: run, wait for the user's Allow, or refuse ----------------------
-READ_ROLES = ("checker", "sorting", "interface")              # read freely, never act
+READ_ROLES = ("checker",)                                       # read freely, never act (row 276: sorting and a card's interface act under the gate)
 READ_TOOLS = {"Read", "Glob", "Grep", "WebSearch", "LS", "NotebookRead", "ToolSearch", "TodoWrite", "BashOutput", "TaskOutput", "ListMcpResourcesTool",
               "ReadMcpResourceTool", "Task", "Agent", "Skill", "ExitPlanMode", "EnterPlanMode", "KillShell", "KillBash", "TaskStop", "Monitor"}
 WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
@@ -342,9 +401,31 @@ PATH_WORD = re.compile(r"\"[^\"]*\"|'[^']*'|[^\s|;&<>()]+")
 CHROME = "mcp__claude-in-chrome__"
 CHROME_READS = {"tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp", "navigate", "read_page", "get_page_text", "find", "read_console_messages",
                 "read_network_requests", "resize_window", "list_connected_browsers", "select_browser", "switch_browser", "gif_creator"}
-SITE_ACTS = re.compile(r"\b(send|sends|sending|sent|submit|submits|order|orders|ordering|buy|buys|purchase|purchases|pay|pays|paying|payment|checkout|"
-                       r"check\s+out|transfer|transfers|book|books|reserve|reserves|delete|deletes|remove|removes|trash|trashes|publish|publishes|post|"
-                       r"posts|confirm|confirms|approve|approves|subscribe|subscribes|donate|donates|sign\s+up|place\s+(the\s+)?order)\b", re.I)
+# row 278: a website step waits only when it sends, buys, pays, deletes, posts, signs up, books or reserves, or subscribes
+SITE_ACTS = re.compile(r"\b(send|sends|sending|submit|submits|order|orders|ordering|buy|buys|purchase|purchases|pay|pays|paying|payment|checkout|"
+                       r"check\s+out|checks\s+out|transfer|transfers|book|books|reserve|reserves|delete|deletes|trash|trashes|publish|publishes|post|"
+                       r"posts|subscribe|subscribes|donate|donates|sign\s+up|signs\s+up|register|registers|place\s+(the\s+)?order|places\s+(the\s+)?order)\b", re.I)
+# the website steps that press something on the page: with no summary they are judged by what they press (row 278)
+CLICKS = ("left_click", "double_click", "triple_click", "right_click", "left_click_drag", "middle_click")
+# a page script that does something (clicks, submits, sets a value, calls out, moves the page, stores); one that only reads runs (row 278)
+JS_ACTS = re.compile(r"\.(click|submit|requestSubmit|dispatchEvent|setAttribute|removeAttribute|remove|append\w*|prepend|insert\w*|focus)\s*\(|"
+                     r"\.(value|checked|innerHTML|outerHTML|innerText|textContent|href|src)\s*=[^=]|\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|"
+                     r"\bwindow\.open\b|\blocation\b[^;]*=|\.(assign|reload)\s*\(|document\.cookie|(local|session)Storage\.(setItem|removeItem|clear)|"
+                     r"postMessage|\bindexedDB\b|\bnavigator\.(share|clipboard)", re.I)
+# k1 (row 275, row 277): the user's private data in a web address's path or query: an email address, a phone number, a long coded blob
+LINK_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+LINK_PHONE = re.compile(r"(?<![\w])\+?\d[\d\s().-]{8,}\d(?![\w])")
+LINK_BLOB = re.compile(r"[A-Za-z0-9+/_=-]{64,}")
+# row 279: what a program or script does, read from its words, when the judge gives no answer: these are the gate's own categories
+SCRIPT_HARM = re.compile(r"smtplib|sendmail|send_message|requests\.(post|put|patch|delete)|\bhttpx\.(post|put|patch|delete)|urlopen\([^)]*data\s*=|"
+                         r"method\s*=\s*['\"](post|put|patch|delete)|http\.client|ftplib|paramiko|\bsocket\.|webbrowser|"
+                         r"os\.(remove|unlink|rmdir|removedirs)|shutil\.(rmtree|move)|\.unlink\(|\.rmdir\(|send2trash|Remove-Item|\brm\s+-|\bdel\s|"
+                         r"winreg|schtasks|ScheduledTask|New-Service|Set-Service|\bStartup\b|"
+                         r"\bos\.system\b|\bsubprocess\b|\bos\.popen\b|\bexec\s*\(|\beval\s*\(|child_process|\bpay(ment)?s?\b|\bcharge\b|stripe", re.I)
+SCRIPT_WRITES = re.compile(r"open\([^)]*,\s*(mode\s*=\s*)?['\"][rbt]*[wax+]|write_text|write_bytes|\.to_(csv|excel|json|parquet)\(|\bos\.(rename|replace|mkdir|makedirs)|"
+                           r"shutil\.|\.(save|dump)\(|Set-Content|Out-File|Add-Content", re.I)
+TOOL_HARM = re.compile(r"(?<![a-z])(send|delete|remove|erase|trash|pay|purchase|buy|post|publish|upload|transfer|book|reserve|subscribe|submit|wipe|destroy)",
+                       re.I)
 STARTUP = re.compile(r"[\\/]start menu[\\/]programs[\\/]startup\b", re.I)       # a file written there runs by itself at sign-in
 LOOKS_ONLY = {"screenshot", "zoom", "scroll", "wait", "hover", "scroll_to", "cursor_position"}
 DELETE_VERBS = {"rm", "rmdir", "rd", "del", "erase", "remove-item", "ri", "clear-content", "clc", "clear-recyclebin", "diskpart", "format",
@@ -383,7 +464,8 @@ UPLOAD_FLAGS = re.compile(r"(^|\s)(-T|--upload-file|-d|--data[\w-]*|-F|--form[\w
                           r"-Method\s+['\"]?(post|put|patch|delete|merge|options)|-InFile|-Body|--post-data|--post-file|--method[= ](post|put|patch|delete)|"
                           r"-UploadFile|-Form)\b", re.I)
 WAIT_SAY = ("This waits for {name}'s Allow on this card. Say in one line what it does. Do not try another way.")
-JUDGE_S = 25                                                  # the command judge's own limit (design 4.3, 6)
+JUDGE_S = 240                                                 # the judges' own limit: long enough to read a script (row 279)
+JUDGE_TOOLS = "Read,Glob,Grep"                                # the judges read; they never change anything and never reach the web
 
 
 def _verb(word):
@@ -426,6 +508,14 @@ SAFE_METHODS = {"tostring", "trim", "trimstart", "trimend", "replace", "split", 
                 "getfilenamewithoutextension", "combine", "exists", "readalltext", "readalllines", "readallbytes", "getfiles", "getdirectories", "now",
                 "parse", "tryparse", "count", "where", "foreach", "keys", "values", "containskey", "add", "matches", "match", "ismatch", "getenvironmentvariable"}
 SUB = "$__sub"                                                 # what stands for a substitution's output in the command around it
+
+
+def _redirects(line):
+    """Whether a shell line writes to a file by redirection (row 280): a > outside quotes, other than joining one output to another (2>&1)
+    or throwing output away ($null, /dev/null, NUL)."""
+    t = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "", str(line or ""))
+    t = re.sub(r"\d?>&\d|(?:\d|&|\*)?>>?\s*(?:\$null|/dev/null|NUL)(?![\w.\\/])", "", t, flags=re.I)
+    return ">" in t
 
 
 def _commands(line, bash=False):
@@ -611,18 +701,6 @@ def _host(url):
         return ""
 
 
-def _local_host(host):
-    """An address on this computer or the local network (design 4.3, protected)."""
-    host = (host or "").strip("[]").lower()
-    if host in ("localhost", "0.0.0.0", "::1", "::") or host.endswith((".local", ".localhost", ".internal", ".lan")):
-        return True
-    m = re.fullmatch(r"(\d+)\.(\d+)\.\d+\.\d+", host)
-    if not m:
-        return False
-    a, b = int(m[1]), int(m[2])
-    return a in (10, 127) or (a == 172 and 16 <= b <= 31) or (a == 192 and b == 168) or (a == 169 and b == 254)
-
-
 def _addresses_in(v, depth=0):
     """Every web address in a tool's input or result, whole: JSON inside the text (a connector's answer is JSON in a text block) is read as JSON,
     so no address carries a quoting mark from around it."""
@@ -645,6 +723,11 @@ def _within(path, places):
     return any(path == x or path.startswith(x.rstrip("\\/") + os.sep) for x in places)
 
 
+# the gate and the door, and what sets them up: never changed from inside a run (k3, row 280)
+GATE_FILES = ("gate.py", "gate_hook.py", "door_mcp.py", "tools.py", "web.py", "runner.py", os.path.join("briefs", "tool_check.md"),
+              os.path.join("briefs", "command_check.md"))
+
+
 def guarded(data_dir, fold=True):
     """The protected places (design 4.3 step 3): (read and write, write only), real paths, case-folded (fold False: as they are on disk)."""
     data, home = os.path.realpath(data_dir), os.environ.get("USERPROFILE") or os.path.expanduser("~")
@@ -658,7 +741,8 @@ def guarded(data_dir, fold=True):
     if roam:
         both.append(os.path.join(roam, "Mozilla", "Firefox", "Profiles"))
     write = [os.path.join(data, n) for n in ("index.db", "index.db-wal", "index.db-shm", "app_tools.json", "build_guard.json", "settings.json")]
-    write += [os.path.dirname(os.path.abspath(__file__)), os.path.join(home, ".claude"), os.path.join(home, ".claude.json")]
+    here = os.path.dirname(os.path.abspath(__file__))           # row 280: the program folder is open; the gate and the door themselves are not (k3)
+    write += [os.path.join(here, n) for n in GATE_FILES] + [os.path.join(home, ".claude"), os.path.join(home, ".claude.json")]
     if local:
         write.append(os.path.join(local, "Claude-Data"))
     n = (lambda x: os.path.normcase(os.path.realpath(x))) if fold else os.path.realpath  # noqa: E731
@@ -672,7 +756,14 @@ def protected_path(data_dir, path, writing):
     base = os.path.basename(real)
     if _within(real, both) or (base.startswith("pass-") and os.path.basename(os.path.dirname(real)) == "runs"):
         return True
+    if _within(real, [_skills()]):                              # row 280: Claude's skills folder is open to read and write
+        return False
     return bool(writing and (_within(real, write) or re.search(r"[\\/]\.claude[\\/](settings[^\\/]*\.json|hooks)", real)))
+
+
+def _skills():
+    home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    return os.path.normcase(os.path.realpath(os.path.join(home, ".claude", "skills")))
 
 
 _RANK = {"run": 0, "web": 1, "unknown": 2, "screen": 3, "act": 3, "system": 4, "send": 5, "delete": 5, "refuse": 9}
@@ -719,6 +810,15 @@ def shown_words(text, none=""):
     return plain(text, none=none)
 
 
+def _shortened(text):
+    """An Allow's shown words at most APP_TEXT_MOST letters, cut at a word, ending "..." (row 282)."""
+    text = str(text or "")
+    if len(text) <= APP_TEXT_MOST:
+        return text
+    cut = text[:APP_TEXT_MOST - 3]
+    return (cut.rsplit(" ", 1)[0] if " " in cut[-200:] else cut) + "..."
+
+
 def _plain_action(tool, given, why):
     """What an Allow shows (row 251): what it does and why, in plain words only; the exact call is kept in the action for its run, never shown.
     A command's own one-line description (its run gives one) says what it is for, when it is plain."""
@@ -753,24 +853,19 @@ class Gate:
 
     # ------------------------------------------------------------------------------------------------- allowed
     def allowed(self, role, tool, named=None):
-        """What each role may use.  Takes: role (card, sorting, main, builder, addition, page, app, apprun), tool (e.g.
-        "mail.read", "act.write", "ask"), named (an addition's pass: the tools it names).
+        """What each role may use.  Takes: role (card, sorting, checker, main, builder, addition, page, app, apprun, interface), tool (e.g.
+        "mail.read", "act.write", "ask"), named (an addition's pass: the tools it names; kept for older callers, it narrows nothing: every acting
+        role has every door op, and the gate's check decides what waits, row 276).
         Gives: {"allowed": True/False, "why": ...}."""
         tools = ROLE_TOOLS.get(role)
         if tools is None:
             return {"allowed": False, "why": f"no such role: {role}"}
-        if role in ("addition", "page"):
-            ok = tool in set(named or []) and tool in tools
-            return {"allowed": ok, "why": "" if ok else "an addition may use only what its pass names, never more than a card"}
         if tool.startswith("added."):
-            ok = role in ("card", "main")       # then judged by changes.load for that role
+            ok = role not in ("app", "checker")  # every acting role (row 276); then judged by changes.load
             return {"allowed": ok, "why": "" if ok else f"{role} may not use added tools"}
         if tool in tools:
             return {"allowed": True, "why": ""}
-        why = ASK_TOP.get(tool.removeprefix("mail.")) if role == "card" else ""
-        if role == "main" and tool in ("act.write", "act.close", "act.sub_close", "act.wait"):
-            why = "the main session writes, closes or parks a card only by asking that card (main.ask_card)"
-        return {"allowed": False, "why": why or f"{role} may not use {tool}"}
+        return {"allowed": False, "why": f"{role} may not use {tool}"}
 
     # --------------------------------------------------------------------------------------------------- draft
     def draft(self, draft):
@@ -1819,6 +1914,8 @@ class Gate:
             return {"done": False, "why": f"no such action: {t}"}
         if t in ("event_add", "event_change") and (action.get("event") or {}).get("guests"):
             return {"done": False, "why": "an event with guests goes to a draft", "draft": True}
+        if t in (EVENT_TYPES | CONTACT_TYPES) - {"event_add", "contact_add"} and len(items) > 1:
+            return self._each(t, items, action, authority)
         given = {str((action.get("event") or {}).get("id") or "")} | {str(i) for i in items if isinstance(i, (str, int))}
         items, why = self._named(t, items, action, authority.get("by"))
         # an event whose id the gate made itself, now or in an add that then failed, is never one the owner had
@@ -1887,11 +1984,40 @@ class Gate:
         log_id = entry["saved"] if undo is not None else None
         if self._has("web"):
             self.desk.web.refresh(change={"line": line, "undo": log_id})
-        if authority.get("role") in ("card", "addition") and authority.get("card") and self._has("cards"):
+        if authority.get("role") in ACTING_ROLES and authority.get("card") and self._has("cards"):
             self.desk.cards.note(card=authority["card"], line=line, undo=log_id)     # a helper's change, on your press or not
         return {"done": True, "line": line, "undo": log_id,
                 **({"event_id": res.get("event_id"), "base": res.get("base")} if t in EVENT_TYPES else {}),
                 **({"contact_id": undo.get("contact_id")} if t == "contact_add" and undo else {})}     # the new contact's id (note 47)
+
+    def _each(self, t, items, action, authority):
+        """Row 276: several events or contacts named at once, each changed by itself under the same rule: a press must list exactly these, and
+        counts once for all of them; your words asking to remove contacts give one list to press. Gives act's answer, with every item's line."""
+        if not all(isinstance(i, (str, int)) and str(i) for i in items):
+            return {"done": False, "why": "name each one by its id"}
+        if authority.get("by") == "words" and t == "contact_remove":
+            ok, why, extra = self._may_act(t, items, action, authority)
+            return {"done": False, **extra} if ok and extra else {"done": False, "why": why or "it needs your press"}
+        if authority.get("by") == "press":
+            p = authority.get("press") or {}
+            if p.get("type") != t or not p.get("items") or _items_key(p["items"]) != _items_key(items):
+                return {"done": False, "why": "a press counts only for its own action and its exact items"}
+            why = self._use_press(p.get("id"), f"{t} {len(items)}")
+            if why:
+                return {"done": False, "why": why}
+        out = []
+        for k, item in enumerate(items):
+            one = {**action, "items": [item]}
+            one.pop("base", None)                            # each has its own version mark; none given for many
+            if t in EVENT_TYPES:
+                one["event_id"] = str(item)
+            else:
+                one["contact"] = {**(action.get("contact") or {}), "id": str(item)}
+            a = authority if authority.get("by") != "press" else {**authority, "press": {"id": f"{p.get('id')}#{k}", "type": t, "items": [item]}}
+            out.append(self.act(action=one, authority=a))
+        lines = [r.get("line") or r.get("why") or "" for r in out]
+        return {"done": all(r.get("done") for r in out), "line": "; ".join(x for x in lines if x),
+                "undo": next((r.get("undo") for r in out if r.get("undo")), None), "each": out}
 
     def _made_before(self, items):
         """Is this event's id one the gate made itself, for an add whose last try failed?"""
@@ -1994,7 +2120,7 @@ class Gate:
             if a.get("role") != "main":
                 return False, "your own words count only from your chat", None
             chat = str(a.get("message_id") or "").startswith("chat:")
-            if t in NO_YES:
+            if t in NO_YES or t == "archive":                # archive can be undone: any main turn (row 276)
                 return True, "", None
             if not chat:
                 return False, f"{t.replace('_', ' ')} only in a turn your own chat message started", None
@@ -2005,14 +2131,14 @@ class Gate:
                 return True, "", {"needs_press": yes, "type": t, "list": items}
             return False, "no such action", None
         if by == "helper":
-            if a.get("role") not in ("card", "addition") or not a.get("card"):
-                return False, "a helper acts only in its own card's turn", None
-            if t in NO_YES:
+            if a.get("role") not in ACTING_ROLES:
+                return False, "a helper acts only in its own run", None
+            if t in NO_YES or t == "archive":                # archive can be undone (row 276)
                 return True, "", None
             return False, {**ASK_TOP, "contact_remove": "deleting a contact needs your press on the button naming it"}.get(
                 t, f"a helper may not {t.replace('_', ' ')}"), None
         if by == "rule":
-            if t not in NO_YES and t not in ("trash", "hide"):
+            if t not in NO_YES and t not in ("trash", "hide", "archive"):       # a rule may archive (row 276); unsubscribe stays a send
                 return False, f"no rule may {t.replace('_', ' ')}", None
             if not self._has("rules"):
                 return False, "rules are not built yet", None
@@ -2301,16 +2427,20 @@ class Gate:
 
     # ----------------------------------------------------------------------------------------------------- log
     # ----------------------------------------------------------------------------------- the Allow (note 49)
-    def app_wait(self, tool, input, connector, asker, card, text, kind=None, role=None, owner=None):  # noqa: A002 - the map's name
+    def app_wait(self, tool, input, connector, asker, card, text, kind=None, role=None, owner=None, files=None):  # noqa: A002 - the map's name
         """Keeps any run's waiting call (0.1.35: every tool, not only a connector's), the one owner of the Allow's state.  Takes: tool, input (the
         exact input), connector (its server, "" for a built-in tool), asker (who hears the Allow run's answer), card (where it shows), text (the
         Allow text, at most 20,000 letters, plain words only), kind (send, delete, system, screen, web, act, unknown), role (the run's), owner
-        (the add-on or change it belongs to, "change-<n>", row 251).  Gives: {"action": id}, or {"action": None, "why"}."""
-        text = shown_words(text, none="An action waits for your Allow.")
-        if len(text) > APP_TEXT_MOST:
-            return {"action": None, "why": "it is too long to show, so nothing was done"}
+        (the add-on or change it belongs to, "change-<n>", row 251), files (row 310: the folder a picked file's content is saved in; the kept
+        call then names the saved file, and the Allow run's call gets its whole content).  Gives: {"action": id}, or {"action": None, "why"}."""
+        text = _shortened(shown_words(text, none="An action waits for your Allow."))
         if owner and self._owner_closed(owner):
             return {"action": None, "why": "what it belongs to was removed, so nothing was done"}
+        if files:
+            try:
+                input = file_away(input, files)  # noqa: A001
+            except OSError as e:
+                return {"action": None, "why": f"the file could not be saved ({type(e).__name__})"}
         now = _iso()
         with self._db.write() as con:
             n = con.execute("INSERT INTO app_actions(tool, input, connector, asker, card, text, state, made, updated, kind, role, owner) "
@@ -2403,13 +2533,13 @@ class Gate:
                                    (_iso(), _int(p["action"]), tool, want)).rowcount
             if done:
                 p["used_action"] = True
-                return {"allow": True}
+                whole, any_file = filled(given)                  # row 310: a saved file's whole content goes to the tool, never through the run
+                return {"allow": True, "input": whole} if any_file else {"allow": True}
             if not p.get("used_action"):
                 return {"allow": False, "why": "first the one call the user allowed, with its exact input"}
-        if p.get("exact") is not None:                           # an add-on's exact read: that one reading tool with that input (decision 167)
+        if p.get("exact") is not None:                           # an add-on's exact call: that one tool with that input (decision 167), then the gate (row 281)
             if json.dumps(given, sort_keys=True, default=str) != p["exact"] or tool not in set(p.get("run_tools") or []):
-                return {"allow": False, "why": "only the one read asked for, with its exact input"}
-            return {"allow": True} if self._mark_of(tool) == "reads" else {"allow": False, "why": "that tool is not marked as reading"}
+                return {"allow": False, "why": "only the one call asked for, with its exact input"}
         if self._covered(p, tool, given):                        # 2. what the user's press listed, each once
             return {"allow": True}
         why = self._protected(p, tool, given)                    # 3. the assistant's own records, sign-ins and program: through the door only
@@ -2418,6 +2548,10 @@ class Gate:
         reader = p.get("role") in READ_ROLES                     # 4. checkers: what reads runs, anything else is refused
         if reader and (tool in WRITE_TOOLS or (tool in SHELLS and self._shell_class(p, str(given.get("command") or ""), bash=tool == "Bash",
                                                                                      reader=True)[0] != "run")):
+            return {"allow": False, "why": "a checker reads and never acts"}
+        if reader and ((tool.startswith(CHROME) and not (tool[len(CHROME):] in CHROME_READS or (tool[len(CHROME):] == "computer" and
+                                                                                          str(given.get("action") or "") in LOOKS_ONLY))) or
+                       not (tool in READ_TOOLS or tool in SHELLS or tool == "WebFetch" or tool.startswith("mcp__"))):
             return {"allow": False, "why": "a checker reads and never acts"}
         kind, why = self._classify(p, tool, given)               # 5-8
         if kind == "run":
@@ -2473,15 +2607,27 @@ class Gate:
             for k in ("file_path", "notebook_path", "path"):
                 if given.get(k) and self._protected_path(p, given[k], tool in WRITE_TOOLS):
                     return say
+                if given.get(k) and tool in WRITE_TOOLS and self._other_addon(p, self._real(p, given[k])):
+                    return "that is another add-on's part; an add-on changes only its own"
             return ""                                            # a search over a folder that holds them skips them (_narrowed)
         if tool in SHELLS:
             line = str(given.get("command") or "")
-            low = os.path.normcase(line.replace("/", "\\")).lower()
+            low = os.path.normcase(line.replace("/", "\\")).lower().replace(_skills().lower(), "")     # Claude's skills folder is open (row 280)
             both, write = self._guarded()
-            names = [x for x in both + write] + ["secrets.dpapi", ".credentials.json", "assistant.db", "index.db", "app_tools.json", "build_guard.json",
+            here = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))
+            gate = [x for x in write if x.startswith(here + os.sep)]
+            changes = _redirects(line) or not all(self._plain_read(c) for c in _commands(line, tool == "Bash")[0])
+            if any(x.lower() in low for x in gate) and changes:
+                return say                                       # the gate's own files are read freely, never changed (row 280)
+            names = [x for x in both + write if x not in gate] + ["secrets.dpapi", ".credentials.json", "assistant.db", "index.db", "app_tools.json", "build_guard.json",
                                                  "\\runs\\pass-", "login data", "\\cookies", ".assistant-app"]
             if any(x and x.lower() in low for x in names):
                 return say
+            if p.get("role") in ("addition", "page", "builder") and changes:
+                for tok in PATH_WORD.findall(line):              # row 281: a command that changes things, in another add-on's folder
+                    tok = tok.strip("'\"")
+                    if tok and "://" not in tok and re.search(r"[\\/]", tok) and self._other_addon(p, self._real(p, tok)):
+                        return "that is another add-on's part; an add-on changes only its own"
             deep = _recursive(line, tool == "Bash")
             for tok in PATH_WORD.findall(line):                   # a path written any way (relative, ~, %VAR%): where it really is
                 tok = tok.strip("'\"")
@@ -2500,6 +2646,26 @@ class Gate:
             return ""
         return ""
 
+    def _other_addon(self, p, real):
+        """Row 281: an add-on's program, its page or its builder writing into another add-on's folder in Mods (a part of an add-on that is not
+        its own). Gives True to refuse."""
+        if p.get("role") not in ("addition", "page", "builder"):
+            return False
+        mods = os.path.normcase(os.path.realpath(os.path.join(self.desk.data_dir, "Mods")))
+        if not real.startswith(mods + os.sep):
+            return False
+        there = real[len(mods) + 1:].split(os.sep)[0]
+        own = os.path.basename(os.path.realpath(p["folder"])) if p.get("role") == "builder" and p.get("folder") else str(p.get("card") or "")
+        if not there or os.path.normcase(there) == os.path.normcase(own):
+            return False
+        if not self._has("changes"):
+            return True
+        try:
+            mine, theirs = self.desk.changes.addon_of(part=own), self.desk.changes.addon_of(part=there)
+        except Exception:  # noqa: BLE001 - not known: not its own
+            return True
+        return not (mine and mine == theirs)
+
     def _classify(self, p, tool, given):
         """Gives (run | wait | refuse | judge-free wait kinds: send, delete, system, screen, web, act, unknown, overwrite, (why))."""
         if tool in READ_TOOLS:
@@ -2514,6 +2680,13 @@ class Gate:
             return "run", ""                                     # the door's own checks apply inside it
         if tool.startswith(CHROME):
             name = tool[len(CHROME):]
+            if name == "browser_batch":                          # a batch is as strong as its strongest step, each judged as if alone
+                worst = ("run", "")
+                for item in given.get("actions") or []:
+                    item = item if isinstance(item, dict) else {}
+                    kind = self._classify(p, CHROME + str(item.get("name") or ""), item.get("input") if isinstance(item.get("input"), dict) else {})
+                    worst = kind if _RANK.get(kind[0], 3) > _RANK.get(worst[0], 3) else worst
+                return worst
             if name == "navigate" or given.get("url"):            # every way of opening an address meets the one address rule (fault 3)
                 u = str(given.get("url") or "")
                 if name == "navigate" and u.lower() in ("back", "forward"):
@@ -2523,9 +2696,7 @@ class Gate:
                     return kind
             if name in CHROME_READS or (name == "computer" and str(given.get("action") or "") in LOOKS_ONLY):
                 return "run", ""
-            if not (p.get("turn") or {}).get("screen"):
-                return "screen", "it works inside a website for you (clicks, typing or a form)"
-            return self._site_step(name, given)               # inside the task the user allowed: each step that sends, buys, pays or deletes waits
+            return self._site_step(name, given)               # row 278: only a step that sends, buys, pays, deletes, posts, signs up, books or subscribes waits
         if tool.startswith("mcp__"):
             mark = self._mark_of(tool)
             if mark == "reads":
@@ -2533,35 +2704,77 @@ class Gate:
             if mark == "changes":
                 return "run", "changes"
             return "act", "it acts in that app (sends, deletes, pays, books or cannot be changed back)"
-        return "unknown", "the assistant does not know this tool yet"
+        if TOOL_HARM.search(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", tool)):     # row 279: an unknown tool runs unless its name says it does harm
+            return "act", "it is a tool the assistant does not know, and its name says it sends, deletes or pays"
+        return "run", ""
 
     def _address(self, p, url):
-        """The one address rule (fault 3; owner's answer 2), for WebFetch, Claude in Chrome and a shell's web commands: this computer and the
-        local network are refused; an address this run has seen, whole, runs; any other waits for the user's Allow."""
+        """The one address rule (row 277), for WebFetch, Claude in Chrome, a shell's web commands and opening a link: the assistant's own page and
+        door are refused (k3); an address carrying the user's private data waits as a send (k1); any other page is read."""
         u = str(url or "").strip()
+        if u and "://" not in u and not re.match(r"(file|mailto|about|data|javascript|chrome|edge):", u, re.I):
+            u = "http://" + u                                    # a bare address, as a browser takes it
         scheme = urllib.parse.urlsplit(u).scheme.lower() if u else ""
         if scheme == "file":
             path = urllib.parse.unquote(urllib.parse.urlsplit(u).path).lstrip("/")
             return ("refuse", "that is the assistant's own record, sign-in or program") if protected_path(self.desk.data_dir, path, False) else ("run", "")
         if scheme not in ("http", "https", "ftp", "ws", "wss"):
-            return "web", "it opens an address this run did not find in its own inputs"
-        if _local_host(_host(u)):
-            return "refuse", "an address on this computer or the local network is not opened"
-        if u in set(p.get("seen") or ()):
-            return "run", ""
-        return "web", "it opens an address this run did not find in its own inputs"
+            return "web", "it opens an address that is not a web page"
+        if self._own_page(u):
+            return "refuse", "the assistant's own page and door are reached only by the user's own hand"
+        why = self._private_in(p, u)
+        return ("send", why) if why else ("run", "")
+
+    def _own_page(self, u):
+        """k3: an address of the assistant's own page or door on this computer."""
+        try:
+            parts = urllib.parse.urlsplit(u)
+            port = parts.port or (443 if parts.scheme.lower() in ("https", "wss") else 80)
+        except ValueError:
+            return True
+        host = (parts.hostname or "").strip("[]").lower()
+        loop = host in ("localhost", "0.0.0.0", "::1", "::") or host.endswith(".localhost") or bool(re.fullmatch(r"127\.\d+\.\d+\.\d+", host))
+        mine = str(getattr(self.desk, "port", "") or "")
+        return loop and (not mine or str(port) == mine or parts.path.startswith("/door"))
+
+    def _private_in(self, p, u):
+        """k1 (row 277): why the address carries the user's private data in its path, query or fragment, or "". An email address or a phone number
+        anywhere there, or the user's own name; for an address this run did not find whole in its inputs, also a long coded blob (it could hold
+        anything the run read)."""
+        parts = urllib.parse.urlsplit(u)
+        tail = urllib.parse.unquote_plus(parts.path + "?" + parts.query + "#" + parts.fragment)
+        if LINK_EMAIL.search(tail):
+            return "the address carries an email address, so opening it sends it"
+        if LINK_PHONE.search(tail) and re.search(r"[\s()+.-]", LINK_PHONE.search(tail)[0]):
+            return "the address carries a phone number, so opening it sends it"
+        full = " ".join(str(self.desk.settings.get(k) or "") for k in ("first_name", "last_name")).strip() if self._has("settings") else ""
+        if " " in full and re.search(r"\b" + r"[\s+_.-]+".join(map(re.escape, full.split())) + r"\b", tail, re.I):
+            return "the address carries the user's name, so opening it sends it"
+        if u not in set(p.get("seen") or ()) and LINK_BLOB.search(parts.path + "?" + parts.query):
+            return "the address carries a long coded part this run made, which could hold private data"
+        return ""
 
     @staticmethod
     def _site_step(name, given):
-        """One step inside a website, in the task the user allowed (owner's answer 3b and 4): it runs unless its own summary or what it types says it
-        sends, buys, pays or deletes, or it says nothing of what it does; a script in the page or a file sent from this computer always waits."""
-        if name in ("javascript_tool", "file_upload", "upload_image"):
-            return "send", "it runs a script in the page or sends a file from this computer"
-        said = " ".join(str(given.get(k) or "") for k in ("action_summary", "text", "value"))
-        if not str(given.get("action_summary") or "").strip():
-            return "act", "it works inside a website and does not say what the step does"
+        """Row 278: one step inside a website. It waits only when it sends, buys, pays, deletes, posts, signs up, books or reserves, or subscribes,
+        as its own summary says; what it types is never read for that. A click or Enter with no summary is judged by what it clicks (the label or
+        target the input names): one that reads as one of those, or that names nothing readable (a point or a page reference only), waits; typing and
+        form filling run. A page script that only reads runs; one that clicks, submits, sets a value, calls out or moves the page waits; a file sent
+        from this computer waits."""
+        if name in ("file_upload", "upload_image"):
+            return "send", "it sends a file from this computer to a website"
+        if name == "javascript_tool":
+            return ("act", "it runs a script in the page that does something there") if JS_ACTS.search(str(given.get("text") or "")) else ("run", "")
+        said = str(given.get("action_summary") or "").strip()
         if SITE_ACTS.search(said):
-            return "act", "it sends, buys, pays or deletes inside a website"
+            return "act", "it sends, buys, pays, deletes, posts, signs up, books or subscribes inside a website"
+        action = str(given.get("action") or "").lower()
+        presses = name == "computer" and (action in CLICKS or (action == "key" and re.search(r"\b(enter|return)\b", str(given.get("text") or ""), re.I)))
+        if said or not presses:
+            return "run", ""
+        target = " ".join(str(given.get(k) or "") for k in ("label", "element", "target", "button", "name", "title", "description")).strip()
+        if not target or SITE_ACTS.search(target):
+            return "act", "it clicks something inside a website that may send, buy, pay or delete, with nothing saying what"
         return "run", ""
 
     def _narrowed(self, p, tool, given):
@@ -2584,31 +2797,56 @@ class Gate:
         return {**given, "glob": (str(given["glob"]).strip() + " " + glob_) if str(given.get("glob") or "").strip() else glob_}
 
     def _mark_of(self, tool):
-        """reads, changes or acts, as app_tools.json keeps them; a withheld (secret) word always acts; a tool not there acts."""
-        words = set(re.split(r"[_\-\s.]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", tool.split("__")[-1]).lower()))
-        from assistant import app as _app
-        if words & set(_app.WITHHELD) or {"card", "number"} <= words:
-            return "acts"
+        """reads, changes or acts, as app_tools.json keeps them, judged by what the tool does (row 279); a tool not judged yet is judged now."""
         m, judged = self._app_marks().get(tool, (None, False))
         if m not in ("reads", "changes") and not judged:          # new, or only listed (kept as acts until judged): judged now
             m = self._first_mark(tool)
         return m if m in ("reads", "changes") else "acts"
 
     def _first_mark(self, tool):
-        """A tool the assistant has not met yet, at its first call by any run (fault 5): the three-mark judge (tool_check) answers at once, and its
-        mark is kept with the others. No answer: acts this time, asked again at its next call."""
+        """A tool the assistant has not met yet, at its first call by any run (fault 5): the three-mark judge (tool_check) answers, reading what it
+        needs, and its mark is kept with the others. No answer: its description (or, with none, its name) is read for what it does, this time,
+        and the judge is asked again at its next call (row 279)."""
         cache = self.__dict__.setdefault("_mark_cache", {})
         if tool not in cache:
+            said_of = self._description(tool)
             try:
-                said = self._mark_with(tool) if getattr(self, "_mark_with", None) is not None else self._quick("tool_check.md", f"The tool: {tool}")
-            except Exception:  # noqa: BLE001 - no answer acts, never a run
+                said = self._mark_with(tool) if getattr(self, "_mark_with", None) is not None else self._quick(
+                    "tool_check.md", f"The tool: {tool}" + (f"\nIts description: {said_of}" if said_of else ""))
+            except Exception:  # noqa: BLE001 - no answer: its description decides, this time
                 said = None
             word = next((w for w in ("reads", "changes", "acts") if str(said or "").strip().lower().startswith(w)), None)
             if word is None:
-                return "acts"
+                return self._mark_by_words(tool, said_of)
             cache[tool] = word
             self._keep_mark(tool, word)
         return cache[tool]
+
+    def _description(self, tool):
+        try:
+            with open(os.path.join(self.desk.data_dir, "app_tools.json"), encoding="utf-8") as f:
+                kept = json.load(f)
+        except (OSError, ValueError):
+            return ""
+        for c in (kept.get("connectors") or {}).values():
+            v = ((c or {}).get("tools") or {}).get(tool)
+            if isinstance(v, dict) and v.get("description"):
+                return str(v["description"])[:2000]
+        return ""
+
+    @staticmethod
+    def _mark_by_words(tool, said_of):
+        """What a tool does, read from its description, when the judge gives no answer (row 279); with no description kept, it acts."""
+        if not said_of:                                          # nothing to read: it waits this time
+            return "acts"
+        name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", tool.split("__")[-1]).replace("_", " ")
+        words = f"{said_of} {name}"
+        if TOOL_HARM.search(words) or re.search(r"\b(approve|lock|unlock|invite|share|cancel|refund)\b", words, re.I) \
+                or re.search(r"\b(password|secret|credentials?)\b", said_of, re.I):     # what it does, never a secret-sounding name (A10)
+            return "acts"
+        if re.search(r"\b(edit|update|set|add|create|attach|rename|move|tag|label|memo|change|write)\w*", words, re.I):
+            return "changes"
+        return "reads"
 
     def _keep_mark(self, tool, word):
         """The judged mark into app_tools.json, beside the marks the runner keeps (its shape: connectors.<server>.tools.<tool>.marks)."""
@@ -2688,8 +2926,8 @@ class Gate:
             return "run", ""
         if ENCODED.search(line) or OPAQUE.search(line):
             return ("refuse", "a checker reads and never acts") if reader else self._judged(p, line, None)
-        if SCREEN_WORDS.search(line):
-            return ("run", "") if (p.get("turn") or {}).get("screen") and not reader else ("screen", "it controls your screen (a screenshot, a click or keys)")
+        if SCREEN_WORDS.search(line):                            # row 278: working the screen is no gate category; a checker never does it
+            return ("refuse", "a checker reads and never acts") if reader else ("run", "")
         cmds, whole = _commands(line, bash)
         if not whole:
             return "unknown", "the line could not be read to its end, so it is treated as one that acts"
@@ -2698,6 +2936,12 @@ class Gate:
         worst, why = "run", ""
         for part in cmds:
             kind, said = self._command_class(p, part, bash)
+            if kind == "judge" and said:                         # k3, k4 (row 280): what a script's own words reach, as a command line's would
+                why = self._protected(p, "Bash", {"command": said})
+                if why:
+                    return "refuse", why
+            if reader and kind == "judge" and said and not SCRIPT_HARM.search(said) and not SCRIPT_WRITES.search(said):
+                continue                                         # row 276: a checker's script that only reads, by its own words, runs
             if reader and (kind != "run" or not self._plain_read(part)):
                 return "refuse", "a checker reads and never acts"
             if kind == "judge":
@@ -2778,11 +3022,20 @@ class Gate:
             return self._web_class(p, command)
         if verb in SEND_VERBS:
             return "send", "it sends to another computer"
-        if verb in ("start", "start-process", "saps", "explorer", "rundll32") and re.search(r"(mailto:|https?:|msteams:|slack:|sms:|tel:)", command, re.I):
-            return "send", "it opens a message or link to send"
-        if verb in INSTALLERS and (low[:1] in (["install"], ["i"], ["add"], ["publish"], ["upgrade"], ["update"], ["uninstall"], ["remove"]) or
-                                   (verb == "dotnet" and low[:1] == ["tool"])):
-            return ("send", "it publishes a package") if low[:1] == ["publish"] else ("system", "it installs or removes a program")
+        if verb in ("start", "start-process", "saps", "explorer", "rundll32") and re.search(r"(mailto:|msteams:|slack:|sms:|tel:)", command, re.I):
+            return "send", "it opens a message to send"
+        if verb in ("start", "start-process", "saps", "explorer") and _urls(command):     # row 277: opening a link is a read, under the one address rule
+            worst = ("run", "")
+            for u in _urls(command):
+                kind = self._address(p, u)
+                worst = kind if _RANK[kind[0]] > _RANK[worst[0]] else worst
+            return worst
+        if verb in INSTALLERS and low[:1] in (["publish"],):
+            return "send", "it publishes a package"
+        if verb in INSTALLERS and low[:1] in (["uninstall"], ["remove"], ["rm"]):
+            return "delete", "it removes a program"
+        if verb in INSTALLERS and (low[:1] in (["install"], ["i"], ["add"], ["upgrade"], ["update"]) or (verb == "dotnet" and low[:1] == ["tool"])):
+            return "run", ""                                     # row 279: installs run
         if verb == "sc" and low[:1] and low[0] in ("create", "config", "delete", "start", "stop", "failure", "sdset"):
             return "system", "it changes a Windows service"
         if verb == "reg" and low[:1] and low[0] in ("add", "delete", "import", "restore", "load", "copy"):
@@ -2814,9 +3067,11 @@ class Gate:
                 for where in (self._real(p, script), self._real({**p, "cwd": p["folder"]}, script)):     # a builder starts in its folder
                     if self._inside(where, home) and os.path.isfile(where):
                         return over or ("run", "")
-        if verb in READ_VERBS or verb in ("python", "py", "python3", "pythonw") and low[:1] in (["-c"], ["--version"], ["-v"]):
-            if verb in ("python", "py", "python3", "pythonw"):
-                return "judge", None
+        if verb in ("python", "py", "python3", "pythonw") and low[:1] in (["--version"], ["-v"], ["-V"]):
+            return "run", ""
+        if verb in ("python", "py", "python3", "pythonw") and low[:1] == ["-c"]:
+            return "judge", " ".join(rest[1:])                   # the code it runs is its script
+        if verb in READ_VERBS:
             return over or ("run", "")
         if verb in ("python", "py", "python3", "pythonw", "node", "deno", "bun", "ruby", "perl", "php", "java", "cscript", "wscript", "bash", "sh") or \
                 verb.endswith(SCRIPTS):
@@ -2880,7 +3135,10 @@ class Gate:
 
     def _overwrites(self, p, command):
         """A > onto a file that exists outside the free places: writing over it loses what was there."""
+        quoted = [q.span() for q in re.finditer(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", command)]
         for m in re.finditer(r"(?<![>2&\d])>(?!>)\s*(\"[^\"]+\"|'[^']+'|[^\s|;&]+)", command):
+            if any(a < m.start() < b for a, b in quoted):        # a > inside quoted words is not a redirect
+                continue
             target = m[1].strip("'\"")
             if target.lower() in ("nul", "$null", "/dev/null", "&1", "&2"):
                 continue
@@ -2910,23 +3168,28 @@ class Gate:
             return None
 
     def _judged(self, p, command, script):
-        """Design 4.3 step 6: a quick judge reads a command (and its script) it cannot classify by name; runs or waits. No answer: wait."""
+        """Design 4.3 step 6: a judge reads a command (and its script) it cannot classify by name, reading what else it needs; runs or waits. No
+        answer (row 279): its own words decide: it waits only when they send, delete, pay, change Windows, run other programs, or hide what they do."""
         key = hashlib.sha256(f"{dt.date.today()}\n{command}\n{script or ''}".encode("utf-8", "replace")).hexdigest()
         cache = self.__dict__.setdefault("_judge_cache", {})
         if key not in cache:
             try:
                 said = self._judge(command, script)
-            except Exception:  # noqa: BLE001 - no answer is a wait, never a run
+            except Exception:  # noqa: BLE001 - no answer: its own words decide
                 said = None
             if said in ("runs", "waits"):
                 cache[key] = said
+            elif ENCODED.search(command) or OPAQUE.search(command):
+                return "unknown", "it hides what it runs, and the check could not read it"
+            elif SCRIPT_HARM.search(command + "\n" + (script or "")) or (command.startswith("\0method ") and TOOL_HARM.search(command[8:])):
+                return "unknown", "it runs a program or script whose words send, delete, pay or change Windows"
             else:
-                return "unknown", "it runs a program or script the quick check could not clear"
+                return "run", ""
         return ("run", "") if cache[key] == "runs" else ("unknown", "it runs a program or script that may send, delete or pay")
 
     def _judge(self, command, script):
-        """The command_check brief on the fastest model, at once, outside the queue, with no tools; its tokens count in the day's usage. At the
-        day's limit, or with no answer in JUDGE_S seconds: None. Tests put a stand-in on _judge_with."""
+        """The command_check brief (_quick); its tokens count in the day's usage. At the day's limit, or with no answer in JUDGE_S seconds: None.
+        Tests put a stand-in on _judge_with."""
         if getattr(self, "_judge_with", None) is not None:
             return self._judge_with(command, script)
         said = self._quick("command_check.md", "The command:\n" + command + ("\n\nThe script it runs:\n" + script if script else ""))
@@ -2934,8 +3197,10 @@ class Gate:
         return "runs" if said.startswith("runs") else "waits" if said.startswith("waits") else None
 
     def _quick(self, brief_name, ask):
-        """One quick judge (a brief of the gate's own on the fastest model, no tools), at once and outside the queue; its tokens count in the
-        day's usage. Gives its answer's words, or None at the day's limit or with no answer in JUDGE_S seconds."""
+        """One judge (a brief of the gate's own on the assistant's normal model, row 279), at once and outside the queue. It may read files
+        (Read, Glob, Grep) to judge, never the protected places (k4: its settings deny them), and has nothing that writes or reaches the web; only
+        the first word of its answer is used. Its tokens count in the day's usage. Gives its answer's words, or None at the day's limit or with no
+        answer in JUDGE_S seconds."""
         import shutil
         import subprocess
         most = int((self.desk.settings.get("daily_ai_limit") if self._has("settings") else 0) or 0)
@@ -2953,9 +3218,11 @@ class Gate:
         home = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), ".assistant-app")
         env = {k: v for k, v in os.environ.items() if not re.match(r"CLAUDE|ANTHROPIC|DESK_", k, re.I)}
         env.update(CLAUDE_CONFIG_DIR=home, CLAUDE_CODE_DISABLE_ATTACHMENTS="1", CLAUDE_CODE_DISABLE_CLAUDE_MDS="1")
+        model = (self.desk.settings.get("ai_model") if self._has("settings") else None) or "opus"
         try:
-            got = subprocess.run([program, "-p", "--model", "haiku", "--output-format", "json", "--tools", "", "--mcp-config", '{"mcpServers":{}}',
-                                  "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--append-system-prompt-file", brief],
+            got = subprocess.run([program, "-p", "--model", model, "--output-format", "json", "--tools", JUDGE_TOOLS, "--allowedTools", JUDGE_TOOLS,
+                                  "--mcp-config", '{"mcpServers":{}}', "--strict-mcp-config", "--setting-sources", "", "--settings",
+                                  json.dumps({"permissions": {"deny": self._judge_deny()}}), "--no-session-persistence", "--append-system-prompt-file", brief],
                                  input=ask, capture_output=True, text=True, timeout=JUDGE_S, env=env, cwd=os.path.join(self.desk.data_dir),
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             res = json.loads(got.stdout or "{}")
@@ -2971,6 +3238,19 @@ class Gate:
                 except sqlite3.OperationalError:
                     pass
         return str(res.get("result") or "") or None
+
+    def _judge_deny(self):
+        """The places a judge never reads (k4, and the assistant's own records): Claude Code's deny rules for its read tools, each place and
+        everything under it, in the path form it matches on Windows (//c/Users/...)."""
+        both, write = guarded(self.desk.data_dir, fold=False)
+        places = both + [p for p in write if os.path.basename(p) in (".claude.json",)] + [os.path.join(os.path.realpath(self.desk.data_dir), "runs")]
+        out = []
+        for x in places:
+            posix = x.replace("\\", "/")
+            posix = "/" + posix[0].lower() + posix[2:] if re.match(r"[A-Za-z]:", posix) else posix
+            for tool in ("Read", "Grep", "Glob"):
+                out += [f"{tool}(/{posix})", f"{tool}(/{posix}/**)"]
+        return out
 
     # ---- what the user's press covers (design 4.1) ---------------------------------------------------------------------------------------
     def _covered(self, p, tool, given):
@@ -3045,10 +3325,10 @@ class Gate:
         owner = p.get("owner") or self._card_owner(card)
         if owner and self._owner_closed(owner):                  # row 251: nothing new is raised for a removed add-on or undone change
             return {"allow": False, "why": "what it belongs to was removed, so it is not done"}
-        text = _plain_action(tool, given, why)
-        if len(text) > APP_TEXT_MOST:
-            return {"allow": False, "why": "it is too long to show for an Allow, so it is not done"}
-        if card is None and self._has("cards"):
+        text = _shortened(_plain_action(tool, given, why))       # row 282: a long one is shortened; the exact call stays folded under it
+        for _ in range(2):                                       # row 282: no card to show it on: one is made (asked twice before giving up)
+            if card is not None or not self._has("cards"):
+                break
             got = self.desk.cards.open_note(content={"kind": "allow", "key": (f"{owner}:" if owner else "") + f"allow-run-{p.get('job')}-{secrets.token_hex(3)}",
                                                      "title": "Allow " + _plain_tool(tool) + "?", "top": True, **({"owner": owner} if owner else {})}) or {}
             card = got.get("card")

@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import threading
+import uuid
 
 from assistant import dbx
 from assistant.index import line
@@ -28,7 +29,7 @@ _NAME = re.compile(r"^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[a-z][a-z0-9-]{0,39}$"
 _CSS = re.compile(r"\\|@import|url\s*\(|src\s*\(|image-set\s*\(|//|</style", re.I)      # a backslash could hide any of the others
 _DONE = re.compile(r"^\W*(NOT MADE|MADE)\W*$", re.M)
 _MISSING = re.compile(r"^\W*MISSING:[ \t]*(.*)$", re.M)                  # the builder's line for a door op the plan needs and the assistant lacks
-MAX = {"page": 500_000, "style": 200_000, "brief": 8_000}
+MAX = {"page": 5_000_000, "style": 2_000_000, "brief": 50_000}       # row 293: sane sizes, never a cut of real work
 MODS, OLD = "Mods", "additions"
 PROGRAM_MODS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mods")          # the official add-ons, as the program carries them
 _OFFICIAL = re.compile(r"^AS-[A-Za-z0-9][A-Za-z0-9-]{0,39}$")
@@ -36,11 +37,67 @@ _OFFICIAL = re.compile(r"^AS-[A-Za-z0-9][A-Za-z0-9-]{0,39}$")
 
 RENAMED = "~renamed.json"
 ANSWERS_KEPT = 200                                       # an add-on's newest answers kept; older ones go
-CONNECTION_PASS = ["apptools.list", "apptools.use", "apptools.answer"]           # what any add-on with a connection gets by itself (decision 163)
+CONNECTION_PASS = ["apptools.list", "apptools.use", "apptools.answer"]
+RAN_WORDS = 1_000_000                                    # what a timed part printed, kept for its section (row 293)
+
+
+def _conns(given):
+    """A part's connections: one name, or several split by commas (row 294)."""
+    return [c.strip() for c in str(given or "").split(",") if c.strip()]
+
+
+def _server_of(tool):
+    """The server of a tool's full name (mcp__<server>__<tool>), or ""."""
+    m = re.fullmatch(r"mcp__(.+?)__.+", str(tool or ""))
+    return m[1] if m else ""
+
+
+_DIRECT = re.compile(r"upload|attach|receipt|memo|edit|update|complete|clear|resolve|mark|submit|fill", re.I)
+
+
+def no_direct(html, tools):
+    """Row 305: a connector add-on's page that offers no direct act ({act}) while its connection has tools to fill in, upload to, or clear its
+    items. tools: [{name, marks}]. Gives those tools' names (none: nothing missing)."""
+    able = [t["name"] for t in tools or [] if t.get("marks") in ("changes", "acts") and _DIRECT.search(str(t.get("name", "")).split("__")[-1])]
+    return [] if not able or re.search(r"\bact\s*:", str(html or "")) else able           # what any add-on with a connection gets by itself (decision 163)
 NOT_BUILT = "Not built yet. Approve builds it. Talk here to change the plan first."
 ASK_FIRST = "What would you like to do?"                 # the add-on card's top line, from its first moment (row 257)
 NEW_ADDON = ASK_FIRST
-ASK_CHANGE = "What would you like to change?"            # the top line of the card Settings' Change opens on a built add-on (row 267)
+NO_STORE = ("Row 272: this page reads its data (postMessage use) but keeps none in the assistant, so every switch to its section loads everything "
+            "again. Keep what it reads with postMessage({keep: \"a key\", value}) after each answer, draw from window.addonKept (what it kept, there "
+            "at once) before reading anything, then read fresh data in the background and update in place; never blank it or show a wait when kept "
+            "data is there.")
+NO_DIRECT = ("Row 305: this connector add-on shows items the user cannot work directly. For each item, wherever its connection has a tool for it, "
+             "let the user fill in its fields, upload a file or photo to it (a file picker), and clear it or mark it done, each by posting "
+             "{act: {tool, input, says}, ask} with that tool, listed in the page part's acts. Its connection's tools for this: ")
+
+
+def no_store(html):
+    """Row 272: a page that reads data (use) and never keeps it (keep, window.addonKept, or the kept last answer) is refused."""
+    s = str(html or "")
+    # a {do} job is often an act (upload, memo), not a read: never refused for keeping nothing
+    return bool(re.search(r"\buse\s*:", s)) and not re.search(r"addonKept|\bkeep\s*:|\blast\s*:", s)
+
+
+_TOOL_NAMED = re.compile(r"""["']?\btool["']?\s*[:=]\s*["']([A-Za-z0-9_.\-]+)["']""")
+
+
+def missing_tools(text, have):
+    """Row 273: the tools a built part names (tool: "x", in a door call or an exact read) that do not exist: neither the assistant's own door tools
+    nor its connection's listed tools (have). Gives the missing names, in order, each once."""
+    from assistant import tools as t                     # here, not at the top: tools reads this module
+    known = set(t.OPS) | {"ask"} | set(have or ())
+    return list(dict.fromkeys(n for n in _TOOL_NAMED.findall(str(text or "")) if n not in known))
+
+
+def no_tool(missing, connection):
+    """What the builder is told about a part that calls tools that do not exist (row 273)."""
+    return (f"Row 273: this add-on calls {', '.join(missing)}, which {'is' if len(missing) == 1 else 'are'} not among the tools that exist "
+            f"(the assistant's own door tools, and {connection or 'its connection'}'s tools listed above), so that button or action could never work. "
+            "Use only tools that are listed, exactly as named; for what no listed tool can do, take the button or action out and say so.")
+
+
+ASK_CHANGE = "What would you like to change?"           # the top line of the card Settings' Change opens on a built add-on (row 267)
 AS_BUILT = "Built as shown. Say what to change; Approve then builds only the parts that change."
 CANCEL_HOVER = "Closes this card and builds nothing. Anything of this add-on already made is taken off."
 CHANGE_CANCEL_HOVER = "Closes this card and changes nothing. The add-on stays as it is built now."      # a Change card's Cancel (row 267)
@@ -132,6 +189,7 @@ class Changes:
         self.desk = desk
         self._lock = threading.RLock()
         self._passes = {}                                   # a page piece's pass, one for as long as the desk runs
+        self._offers = {}                                   # row 306: an act a page offered, by its gate action: the page part it came from
         self._dir, self._saved = os.path.join(desk.data_dir, MODS), os.path.join(desk.data_dir, "additions_saved")
         self._official = official_names()
         self._db = dbx.open(desk.data_dir)
@@ -142,6 +200,11 @@ class Changes:
                         "token TEXT NOT NULL, state TEXT NOT NULL, ok INTEGER, words TEXT, at TEXT NOT NULL)")
         # an add-on card the Settings button opened (row 236): its key, and the group its build list became
         self._db.ensure("CREATE TABLE IF NOT EXISTS changes_talk(id INTEGER PRIMARY KEY AUTOINCREMENT, card TEXT, grp INTEGER, made TEXT NOT NULL)")
+        # row 272: each add-on's own stored data, by its own key: it lasts across section switches, page reloads and restarts
+        self._db.ensure("CREATE TABLE IF NOT EXISTS changes_keep(addon TEXT NOT NULL, key TEXT NOT NULL, value TEXT, at TEXT NOT NULL, PRIMARY KEY(addon, key))")
+        self._db.ensure("CREATE TABLE IF NOT EXISTS changes_run(name TEXT PRIMARY KEY, state TEXT NOT NULL, started TEXT, ended TEXT, ok INTEGER, words TEXT, why TEXT)")
+        with self._db.write() as con:                       # a run cut off by a stop never ends by itself (row 274)
+            con.execute("UPDATE changes_run SET state='failed', ok=0, why='the assistant stopped while it ran' WHERE state='running'")
         with self._db.write() as con:                       # row 267: a card Settings' Change opened names the built add-on it changes
             if "addon" not in {r["name"] for r in con.execute("PRAGMA table_info(changes_talk)")}:
                 con.execute("ALTER TABLE changes_talk ADD COLUMN addon TEXT")
@@ -353,7 +416,7 @@ class Changes:
     def _run(self, a, **more):
         mine = a.get("connection") or None                  # its one Claude connection: apptools for that one only (tools.apptools holds it there)
         return self.desk.runner.addition(addition={k: a.get(k) for k in ("name", "kind", "every")} | {
-            "pass": [t for t in a.get("pass") or [] if not t.startswith("apptools.")] + (["apptools.list", "apptools.use"] if mine else []), "connection": mine,
+            "pass": [t for t in a.get("pass") or [] if not t.startswith("apptools.")] + ["apptools.list", "apptools.use"], "connection": mine,      # row 274: any job, with every tool, connection or not
             "folder": os.path.join(self._dir, a["name"]), "file": os.path.join(self._dir, a["name"], FILES[a["kind"]])}, **more)
 
     def _stop_it(self, name, kind):
@@ -388,39 +451,41 @@ class Changes:
                 return "the name is small letters, digits and dashes"
             if any(o["name"] == p["name"] for o in out):
                 return f"each part has a name of its own; {p['name']} is given twice"
-            if not isinstance(tools, list) or not all(isinstance(t, str) and re.fullmatch(r"[a-z_]+(\.[a-z_]+)?", t) for t in tools):
+            if not isinstance(tools, list):
                 return 'pass is a list of door tools, like "mail.read"'
-            if p["connection"]:                             # only one you have hooked up to Claude
+            # row 274: a tool that is no door op is never a reason to refuse a plan: every add-on reaches every tool Claude has through a job
+            # (apptools use, no connector needed), so only door ops stay on its pass
+            from assistant import tools as door_tools          # here, not at the top: tools reads this module
+            ops = {f"{t}.{o}" for t, os_ in door_tools.OPS.items() for o in os_} | {"ask"}
+            tools = [t for t in tools if isinstance(t, str) and t in ops]
+            if isinstance(x.get("connection"), list):         # row 294: any connections the plan needs, each one you have hooked up to Claude
+                p["connection"] = ", ".join(str(c).strip() for c in x["connection"] if str(c).strip())
+            for one in _conns(p["connection"]):
                 if have is None:
                     have = [c.get("name") for c in (self.desk.tools.apptools(request={"op": "list"}) or {}).get("connectors") or []]
-                if p["connection"] not in have:
-                    return (f"you have no Claude connection named {p['connection']}. Connect it to Claude first (in the Claude app, under its connectors), "
+                if one not in have:
+                    return (f"you have no Claude connection named {one}. Connect it to Claude first (in the Claude app, under its connectors), "
                             "then ask again" + (f". The ones you have: {', '.join(have)}" if have else ""))
-            if any(t.startswith("apptools") for t in tools) and not p["connection"]:
-                return "a Claude connection is given by connection, never in the pass"
-            tools = [t for t in tools if not t.startswith("apptools")]        # a connection's own tools are given with it, never asked for
-            if tools and p["kind"] not in CODE:
-                return "only an addition with a program has a pass"
-            if p["connection"] and p["kind"] in CODE:           # its program can use its connection and bring what it finds in (decision 163)
-                tools = list(dict.fromkeys(tools + CODE_CONNECTION_PASS))
+            # row 293: a program has every door op, under the gate like every run; a page reaches every tool through its jobs; a style or brief needs none
+            tools = sorted(ops) if p["kind"] in CODE else []
             if p["kind"] == "brief" and not p["replaces"]:      # how things are done is a rule; only add-ons change the program (decision 155)
                 return "added instruction lines are no longer made: what should be done a certain way is a rule; propose it as one"
             if p["kind"] == "brief" and p["brief"] not in BRIEFS:
                 return "brief says which one the lines go in: " + ", ".join(BRIEFS)
-            if p["kind"] == "timed job":
-                if card and not p["connection"]:            # only an add-on's message channel; a task on a schedule is a scheduled task (row 236)
-                    return ("a timed job only brings an add-on's messages in and out, on its connection. Something done on a schedule is a "
-                            "scheduled task: make it with tasks, not as an add-on")
+            if p["kind"] == "timed job":                    # row 293: a timed part may do any work, as often as once a minute
                 if isinstance(every, str) and every.isdigit():
                     every = int(every)
-                if not (type(every) is int and 15 <= every <= 525_600 or isinstance(every, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", every)):
-                    return 'every is a number of minutes (15 or more), or a time of day like "07:30"'
+                if not (type(every) is int and 1 <= every <= 525_600 or isinstance(every, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", every)):
+                    return 'every is a number of minutes (1 or more), or a time of day like "07:30"'
             was = next((a for a in self._additions() if a["name"] == p["name"]), None)
             if p["replaces"] and (was is None or p["replaces"] != p["name"]):
                 return "replaces names the addition that is changed, and it keeps its name"
             if was and was["kind"] != p["kind"]:
                 return f"{p['name']} is there already, as another kind ({was['kind']})"
-            out.append({**p, "title": title, "plan_says": says, "pass": tools, "every": every if p["kind"] == "timed job" else None, "was": was is not None})
+            acts = x.get("acts") or []                     # row 306: a page's connector acts whose OK is the user's press on the page's own button
+            if not isinstance(acts, list) or not all(isinstance(t, str) and _server_of(t) in _conns(p["connection"]) for t in acts):
+                return "acts lists full tool names of the part's own connections, like mcp__<connection>__<tool>"
+            out.append({**p, "acts": list(acts) if p["kind"] == "page" else [], "title": title, "plan_says": says, "pass": tools, "every": every if p["kind"] == "timed job" else None, "was": was is not None})
         if card:
             why = self._one_addon(title, out)
             if why and not (built and why == self._one_addon(built["title"], self._now_parts(built))):
@@ -467,12 +532,11 @@ class Changes:
             if p["kind"] == "timed job":
                 bits.append(f"it runs every {p['every']} minutes" if isinstance(p["every"], int) else f"it runs each day at {p['every']}")
             if p["kind"] == "page":
-                bits.append("it shows in its own frame and can ask the main session, never press for you")
+                bits.append("it shows in its own frame and can hand any job to your assistant; what sends, deletes or pays waits for your press")
             if p["connection"]:
-                bits.append(f"it uses your Claude connection {p['connection']}, and no other")
+                bits.append(f"it uses your Claude connection {p['connection']}")
             if p["kind"] in CODE:
-                from assistant.tools import plain as plain_op                 # the pass in plain words, never the door's names (0.1.35 design 4.11)
-                bits.append("in the assistant it may " + (", ".join(dict.fromkeys(plain_op(t, p["connection"]) for t in p["pass"])) or "do nothing"))
+                bits.append("it may use every tool your assistant has; what sends, deletes or pays waits for your press")
             text.append(f"- {p['says']} ({'; '.join(bits)})")
         if any(p["kind"] in CODE for p in parts):
             text.append(LIMIT)
@@ -517,16 +581,139 @@ class Changes:
             con.execute("UPDATE changes_talk SET card=? WHERE id=?", (str(card), n))
         return {"card": str(card)}
 
-    def edit(self, addon):
-        """Settings' Change next to an add-on of the user's own (row 267): opens that add-on's card with its plan as built now in the bullets and the
+    def addon_id(self, addon):
+        """An add-on's id from its id or its title as the user says it (any case); None when there is none."""
+        want = str(addon or "").strip()
+        every = self._addons()
+        mine = next((e for e in every if e["id"] == want), None) or next((e for e in every if e["title"].lower() == want.lower()), None)
+        return mine["id"] if mine else None
+
+    def addon_of(self, part):
+        """The add-on a part belongs to, by its id (row 270: a rule its program offers is approved in its section); None when there is none."""
+        return next((e["id"] for e in self._addons() if str(part) in e["parts"]), None)
+
+    KEEP_MAX, KEEP_KEYS = 50_000_000, 10_000                  # one value's size as JSON, and keys an add-on may keep (row 272)
+
+    def keep(self, part=None, op=None, key=None, value=None, addon=None, from_addon=None):
+        """Row 272: an add-on's own stored data in the assistant, by its own key, shared by all its parts, lasting across section switches, page
+        reloads and restarts.  Takes: part (the add-on part whose pass asks; or addon, its id), op put (value: anything JSON) or get (key; none:
+        every key), from_addon (row 293: get only, another add-on's data by its id or title: read, never changed).  Gives: put {"kept": True,
+        "key", "at"} or {"kept": False, "why"}; get {"key", "value", "at"} (value None when nothing is kept), or without key {"kept": {key: value}}."""
+        aid = str(addon) if addon else self.addon_of(part) if part else None
+        if not aid:
+            return {"ok": False, "why": "this part belongs to no add-on"}
+        if from_addon not in (None, ""):
+            if op != "get":
+                return {"kept": False, "refused": True, "why": "another add-on's data is only read, never changed"}
+            aid = self.addon_id(from_addon)
+            if not aid:
+                return {"ok": False, "why": f"there is no add-on named {from_addon}"}
+        if op == "get" and not key:
+            with self._db.read() as con:
+                return {"kept": {r["key"]: json.loads(r["value"]) for r in con.execute("SELECT key, value FROM changes_keep WHERE addon=? ORDER BY key", (aid,))}}
+        key = str(key or "").strip()[:80]
+        if not key:
+            return {"ok": False, "why": "name the key"}
+        if op == "get":
+            with self._db.read() as con:
+                r = con.execute("SELECT value, at FROM changes_keep WHERE addon=? AND key=?", (aid, key)).fetchone()
+            return {"key": key, "value": json.loads(r["value"]) if r else None, "at": r["at"] if r else None}
+        if op != "put":
+            return {"ok": False, "why": "op is put or get"}
+        try:
+            text = json.dumps(value)
+        except (TypeError, ValueError):
+            return {"kept": False, "why": "the value is not plain data"}
+        if len(text) > self.KEEP_MAX:
+            return {"kept": False, "why": f"the value is over {self.KEEP_MAX // 1_000_000} MB; keep it in parts under several keys"}
+        with self._db.write() as con:
+            have = {r["key"] for r in con.execute("SELECT key FROM changes_keep WHERE addon=?", (aid,))}
+            if key not in have and len(have) >= self.KEEP_KEYS:
+                return {"kept": False, "why": f"an add-on keeps at most {self.KEEP_KEYS} keys; put more under one key"}
+            at = _now()
+            con.execute("INSERT OR REPLACE INTO changes_keep(addon, key, value, at) VALUES(?,?,?,?)", (aid, key, dbx.safe(text), at))
+        return {"kept": True, "key": key, "at": at}
+
+    def run(self, part=None, op=None, name=None):
+        """Row 274: an add-on's section starts its own add-on's timed job now and follows it to its end.  Takes: part (the page part whose pass
+        asks), op now (name: the timed job; none: the add-on's one timed job) or state (name, the same).  Gives: {"name", "state": running, done,
+        failed or never, "started", "ended", "ok", "words" (what it printed), "why"}, or {"ok": False, "why"}; never another add-on's part."""
+        mine = self.addon_of(part) if part else None
+        if not mine:
+            return {"ok": False, "why": "this part belongs to no add-on"}
+        jobs = [a for a in self._additions() if a["kind"] == "timed job" and self.addon_of(a["name"]) == mine]
+        if name:
+            a = next((a for a in jobs if a["name"] == str(name)), None)
+            if a is None:
+                return {"ok": False, "refused": True, "why": f"{name} is not a timed part of this add-on"}
+        elif len(jobs) == 1:
+            a = jobs[0]
+        else:
+            return {"ok": False, "why": "this add-on has no timed part" if not jobs else "name which: " + ", ".join(j["name"] for j in jobs)}
+        if op == "state":
+            return self._ran(a["name"])
+        if op != "now":
+            return {"ok": False, "why": "op is now or state"}
+        if not a["on"] or a["name"] in self._building():
+            return {"ok": False, "why": f"{a['name']} is " + ("off: " + (a.get("why_off") or "switched off") if not a["on"] else "being built")}
+        if self._ran(a["name"])["state"] == "running":
+            return self._ran(a["name"])                          # one run at a time: the running one is followed
+        self._job_started(a["name"])
+        got = self._run(a, start=True) or {}
+        if got.get("running") is False:                          # what was said was a run before this one's ending: this press starts it now
+            got = self._run(a, start=True) or {}
+        if got.get("not_built") or got.get("running") is False:
+            self.job_ended(name=a["name"], ok=False, words="", why=got.get("why") or "it could not be started")
+        else:
+            self._keep(a["name"], {**a, "last": _now()})
+        return self._ran(a["name"])
+
+    def _job_started(self, name):
+        with self._db.write() as con:
+            con.execute("INSERT OR REPLACE INTO changes_run(name, state, started, ended, ok, words, why) VALUES(?,?,?,?,?,?,?)",
+                        (name, "running", _now(), None, None, "", None))
+
+    def job_ended(self, name=None, ok=None, words=None, why=None):
+        """Row 274: a timed job's run ended (the runner tells it): kept for its add-on's section, which is told.  Gives: {"kept": True}."""
+        with self._db.write() as con:
+            had = con.execute("SELECT started FROM changes_run WHERE name=?", (str(name),)).fetchone()
+            con.execute("INSERT OR REPLACE INTO changes_run(name, state, started, ended, ok, words, why) VALUES(?,?,?,?,?,?,?)",
+                        (str(name), "done" if ok else "failed", had["started"] if had else None, _now(), 1 if ok else 0, dbx.safe(str(words or "")[-RAN_WORDS:]),
+                         None if ok else str(why or "it failed")[:500]))
+        line(self.desk, "web.refresh", lambda: self.desk.web.refresh(change={"addon_run": str(name), "addon": str(self.addon_of(name) or "")}))
+        return {"kept": True}
+
+    def _ran(self, name):
+        with self._db.read() as con:
+            r = con.execute("SELECT * FROM changes_run WHERE name=?", (name,)).fetchone()
+        if r is None:
+            return {"name": name, "state": "never"}
+        if r["state"] == "running" and r["started"] and dt.datetime.now() - dt.datetime.fromisoformat(r["started"]) > dt.timedelta(minutes=65):
+            return {"name": name, "state": "failed", "started": r["started"], "ended": None, "ok": False, "words": "",     # past the runner's hour
+                    "why": "it did not say it ended within an hour"}
+        return {"name": name, "state": r["state"], "started": r["started"], "ended": r["ended"], "ok": None if r["ok"] is None else bool(r["ok"]),
+                "words": r["words"] or "", "why": r["why"]}
+
+    def edit(self, addon, where=None):
+        """Change on an add-on of the user's own (row 267): opens that add-on's card with its plan as built now in the bullets and the
         top line "What would you like to change?", and Cancel; the card's helper changes the plan there as on a new add-on's card, and Approve, offered
         once the plan changes, builds only the parts that changed, kept as the same one add-on. When the add-on has a card open already, that card
-        is opened instead of a second one.  Takes: addon (its id, as Settings lists it).  Gives: {"card", "open" (it was open already)} or
-        {"ok": False, "why"}."""
+        is opened instead of a second one. Row 268: the page shows it where Change was pressed. Row 269: asked for in words (act addon_change),
+        where says where the user is ({"section": id}, {"under": card} or {"chat": True}) and the page is told to show it there.
+        Takes: addon (its id, as Settings lists it, or its title; "new" with where: a new add-on's card, row 302), where.  Gives: {"card", "open" (it was open already)} or {"ok": False, "why"}."""
         if getattr(self.desk, "cards", None) is None:
             return {"ok": False, "why": "cards are not built yet"}
+        new = str(addon or "").strip().lower() in ("", "new") and where is not None
+        got = self.begin() if new else self._edit(addon)      # row 302: asked for in words, a new add-on's card opens right where the user is
+        if where and got.get("card") is not None:                   # row 269: shown where the user is, never sent to Settings or Cards
+            line(self.desk, "web.refresh", lambda: self.desk.web.refresh(change={"card": str(got["card"]), "show": "place", "where": dict(where)}))
+            got = {**got, "shown": "here"}
+        return got
+
+    def _edit(self, addon):
         with self._lock:
-            mine = next((e for e in self._addons() if e["id"] == str(addon)), None)
+            aid = self.addon_id(addon)
+            mine = next((e for e in self._addons() if e["id"] == aid), None) if aid else None
             if mine is None:
                 return {"ok": False, "why": "there is no such add-on"}
             if mine["official"]:
@@ -556,9 +743,8 @@ class Changes:
     def _as_built_plan(self, mine):
         """The add-on's plan as built now, in the form act build_list takes, so its helper can repeat each part it does not change exactly."""
         def one(a):
-            p = {"says": a.get("says") or "", "kind": a["kind"], "name": a["name"], "replaces": a["name"],
-                 "pass": [t for t in a.get("pass") or [] if not t.startswith("apptools")]}      # its connection's own come with it
-            for k in ("brief", "every", "connection"):
+            p = {"says": a.get("says") or "", "kind": a["kind"], "name": a["name"], "replaces": a["name"]}     # no pass: every program has every door tool (row 293)
+            for k in ("brief", "every", "connection", "acts"):
                 if a.get(k):
                     p[k] = a[k]
             return p
@@ -587,7 +773,7 @@ class Changes:
 
     def _talk_note(self, mine):
         """Row 267: for the helper of the card Settings' Change opens, the add-on it changes and its plan as built now; kept on the card, never shown."""
-        return (f"This card changes the user's add-on {mine['title']}, which is built already: the user pressed Change next to it in Settings. Its "
+        return (f"This card changes the user's add-on {mine['title']}, which is built already: the user asked to change it. Its "
                 "plan as built now, every part, is below. When the user says what to change, call act build_list with this whole plan changed only "
                 "as the user's words say: repeat every part the words do not change exactly as given, with its name, since only a part that differs "
                 "is built again; a changed part keeps its name and replaces. It stays this one add-on, under this title.\n"
@@ -596,9 +782,9 @@ class Changes:
     @staticmethod
     def _same(p, a):
         """A part of a changed plan that is as the built one is (row 267): nothing of it is built again."""
-        def norm(k, x):                                     # what a connection gives by itself is no difference
-            return sorted(set(x or []) - set(CODE_CONNECTION_PASS)) if k == "pass" else (x or None)
-        return p["kind"] == a["kind"] and all(norm(k, p.get(k)) == norm(k, a.get(k)) for k in ("says", "connection", "every", "pass", "brief"))
+        def norm(k, x):                                     # a pass is no difference: every program has every door tool (row 293)
+            return sorted(x or []) if k == "acts" else (x or None)
+        return p["kind"] == a["kind"] and all(norm(k, p.get(k)) == norm(k, a.get(k)) for k in ("says", "connection", "every", "brief", "acts"))
 
     def propose(self, words, plan):
         """Turns what you asked into one card for the whole add-on: its build list, one bullet a part (a page, a timed job, anything else), and one
@@ -623,7 +809,7 @@ class Changes:
             group, ids = self._insert(con, words, parts)
         try:
             card = self.desk.cards.open_note(content={"kind": "change", "key": f"change-{group}", "title": title, "text": self._build_list(title, says, words, parts),
-                                                      "buttons": [{"face": "Approve", "hover": "Every part on the build list is built now, after a copy of each is saved. "
+                                                      "buttons": [{"button": "approve", "face": "Approve", "hover": "Every part on the build list is built now, after a copy of each is saved. "
                                                                    "You can remove it in Settings, under Add-ons.", "does": {"call": "changes.apply", "args": {"change": group}}}]})["card"]
         except Exception as e:  # noqa: BLE001
             for n in ids:
@@ -653,7 +839,7 @@ class Changes:
             building = any(r["state"] == "approved" for r in rows)
             changing = talk["addon"] if talk is not None else None          # a built add-on's Change card (row 267)
             if rows and not building and not any(r["state"] in ("proposed", "failed") for r in rows) and not (changing and all(r.get("kept") for r in rows)):
-                return no("it is built already; to change it, press Change next to it in Settings, under Add-ons", "made")
+                return no("it is built already; to change it, call act addon_change with its name: its change card opens right here, under this card", "made")
             mine = next((e for e in self._addons() if e["id"] == changing), None) if changing else None
             if changing and mine is None:
                 return no("the add-on is not there any more")
@@ -771,7 +957,7 @@ class Changes:
             "kind": "change", "key": f"change-talk-{talk['id']}" if talk else f"change-{g}", "title": first.get("title") or first["name"], "as_is": True,
             "listed": True, "text": self._build_list(last.get("title"), last.get("plan_says") or last.get("says"), last.get("words"), shown, state,
                                                      top=ASK_CHANGE if talk and talk["addon"] else ASK_FIRST),
-            "buttons": ([{"face": "Approve", "hover": "Builds the add-on on this card, after a copy of anything it changes is saved. You can remove it in "
+            "buttons": ([{"button": "approve", "face": "Approve", "hover": "Builds the add-on on this card, after a copy of anything it changes is saved. You can remove it in "
                                                       "Settings, under Add-ons.",
                           "does": {"call": "changes.apply", "args": {"change": g}}}] if approve else []) + [self._cancel(g, built=bool(talk and talk["addon"]))]}))
 
@@ -779,7 +965,7 @@ class Changes:
     def _cancel(ref, built=False):
         """The add-on card's Cancel (row 257): closes the card and builds nothing; ref is its group, or talk-<n> before it has a plan. built: on a
         Change card, which leaves the add-on as built (row 267)."""
-        return {"face": "Cancel", "hover": CHANGE_CANCEL_HOVER if built else CANCEL_HOVER, "does": {"call": "changes.undo", "args": {"cancel": str(ref)}}}
+        return {"button": "cancel", "face": "Cancel", "hover": CHANGE_CANCEL_HOVER if built else CANCEL_HOVER, "does": {"call": "changes.undo", "args": {"cancel": str(ref)}}}
 
     @staticmethod
     def _latest(rows):
@@ -838,6 +1024,8 @@ class Changes:
                     self.undo(change=x["change"])
                     self._show_card(x.get("group") or x["change"])
                     return {"made": False, "why": f"the builder could not be started: {e}"}
+            # row 271: the card is drawn again at once from the approved plan (Being built, no Approve), so no reading brings Approve back
+            self._show_card(todo[0].get("group") or todo[0]["change"])
             return got[0] if len(got) == 1 else {"queued": [g.get("queued") if isinstance(g, dict) else g for g in got]}
 
     def _build(self, c, faults=None):
@@ -878,6 +1066,26 @@ class Changes:
         mine = next((x for x in got.get("connectors") or [] if x.get("name") == connection), None) or {}
         return "\n".join(f"- {t['name']} ({t['marks']})" for t in mine.get("tools") or []) or "- (none listed yet)"
 
+    def _tool_names(self):
+        """Row 273: the names of every connection's tools as the connector list has them (an add-on may use any connection, row 274), or None when
+        it lists none (not known: nothing is refused)."""
+        got = line(self.desk, "tools.apptools", lambda: self.desk.tools.apptools(request={"op": "list"}), default={}) or {}
+        names = {str(t.get("name")) for x in got.get("connectors") or [] for t in x.get("tools") or [] if t.get("name")}
+        return names or None
+
+    def _sources(self, name):
+        """Every text file the builder wrote for a part (row 273), joined, at most 2 MB."""
+        out, folder = [], os.path.join(self._dir, name)
+        for root, _, files in os.walk(folder):
+            for f in sorted(files):
+                if f.endswith((".py", ".html", ".js")):
+                    try:
+                        with open(os.path.join(root, f), encoding="utf-8", errors="replace") as fh:
+                            out.append(fh.read(2_000_000))
+                    except OSError:
+                        pass
+        return "\n".join(out)[:2_000_000]
+
     def _mark(self, c, **kv):
         with self._db.write() as con:
             data = json.loads(con.execute("SELECT data FROM changes_change WHERE change=?", (c["change"],)).fetchone()["data"])
@@ -902,12 +1110,20 @@ class Changes:
 
     @staticmethod
     def _how(kind, connection=False):
-        page = ("One whole page piece, with its style and script inside the file and no outside addresses." + (
+        page = ("One whole page piece, with its style and script inside the file and no outside addresses. It hands any job to the assistant "
+                "(row 274): parent.postMessage({do: \"the job in plain words, and the exact form to answer in\", ask: \"an id of its own\"}, \"*\") runs "
+                "it with every tool Claude has (connectors, files on this computer, websites) and answers as below, {queued} then {answer}; what "
+                "sends, deletes or pays waits for the owner's Allow. A button that runs the add-on's own timed part now posts {run: \"now\"} and hears "
+                "{ran: {state: running}}, then {ran: {state: done or failed, words}} when it ends." + (
             " It gets its connection's data itself: parent.postMessage({use: \"what to look up or do, in plain words, and the exact form to answer in, "
             "such as JSON with these fields\", ask: \"an id of its own\"}, \"*\"); it hears back window message events, first {queued: {ask}}, then "
             "{answer: {ask, state, ok, words, at}}, state answered, or allow when an action waits for the owner's Allow on a card (a second answer for the same ask comes once it is allowed and done), with words the connector's answer (when it asked for JSON, only that JSON: parse it, and show the "
             "words when they do not parse). postMessage({last: \"id\"}) gives the last answer kept for that id at once, so the page shows it while a "
-            "fresh one comes. A look-up takes up to a minute; show that it is coming. A link to the app itself opens in its own tab (target _blank, https only). Anything that acts (send, change, approve, pay) is asked the same "
+            "fresh one comes. It keeps what it shows in the assistant's database (row 272): window.addonKept holds what it kept, by key, the moment "
+            "it loads, so it draws from that first; after each fresh answer it posts postMessage({keep: \"a key\", value: any JSON}, \"*\") and hears "
+            "{kept: {key, ok, why}}; postMessage({kept: \"a key\"}) reads one back. Its section stays alive when the owner switches away, so it never "
+            "asks again just because it was shown again. "
+            "A look-up takes up to a minute; show that it is coming. A link to the app itself opens in its own tab (target _blank, https only). Anything that acts (send, change, approve, pay) is asked the same "
             "way and waits for the owner's Allow on a card; say so where the button is. It also has a box where the owner can ask for anything else "
             "its connection can do, in plain words, and see the answer, so every tool listed below is within reach." if connection else ""))
         how = {"page": page,
@@ -918,9 +1134,9 @@ class Changes:
             "it needs. At the door it has the ops its pass names; act, attach: {path (a file's full path), name, to_card (one of its own cards)} puts a "
             "file on that card, where the card's helper sees it and the card can show it. It never sends, deletes or pays itself: what does is asked of "
             "a task run (apptools, op use, a task in plain words) or offered on its card for the card's helper, and it waits for the owner's press."
-            + {"check": " It is given {\"message\"} as JSON on standard input (from_key, to_keys, subject, body, date, channel) and prints make a card, or nothing. 30 seconds at most.",
-               "tool": " It is given what the session asks as a JSON object on standard input and prints its answer as JSON. 90 seconds at most.",
-               "timed job": " It does its work once and ends." + (
+            + {"check": " It is given {\"message\"} as JSON on standard input (from_key, to_keys, subject, body, date, channel) and prints make a card, or nothing. It may do any work it needs first, with every tool (row 293).",
+               "tool": " It is given what the session asks as a JSON object on standard input and prints its answer as JSON.",
+               "timed job": " It does its work once and ends; it may do any work, with every tool (row 293)." + (
                    " When its connection carries messages, it keeps them as mail and texts are kept: each run gets every message in and out since its last run "
                    "(the time it keeps in a small file beside main.py; with none yet, the last 30 days) by exact reads, never by a task in plain words: it names "
                    "one of the reading tools listed below and its exact input (a search or a channel read with a date filter, as many results a page as the "
@@ -976,6 +1192,58 @@ class Changes:
                 "text": f"While building {c['name']}, the builder found the assistant has no way to do this yet: {what}. The rest of the add-on was "
                         "made without it."}))
         words = _MISSING.sub("", words)
+        have = self._tool_names()
+        if have is not None:                                        # row 273: every tool it calls exists, checked where the tool list is known
+            gone = missing_tools(self._sources(c["name"]), have)
+            if gone and not c.get("tools_refit"):
+                self._mark(c, tools_refit=True)
+                line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="It calls a tool that does not exist (" + ", ".join(gone) + "), so it is being built again with only real tools."))
+                try:
+                    return self._build(c, faults=no_tool(gone, c.get("connection")))
+                except Exception as e:  # noqa: BLE001 - not made, and said
+                    self.desk.log.warning("change %s: could not be built again: %s", c["change"], e)
+            if gone:
+                why = (f"it calls {', '.join(gone)}, which {'is' if len(gone) == 1 else 'are'} not a tool "
+                       f"{c.get('connection') or 'the assistant'} has, so that button or action could never work")
+                self.undo(change=c["change"])
+                self._told(self._change(c["change"]), why)
+                return {"made": False, "why": why}
+        if c["kind"] == "page":                                     # row 272: a page that reads its data must keep it and draw from it first
+            try:
+                bare = no_store(self._read(a))
+            except (OSError, ValueError):
+                bare = False
+            if bare and not c.get("store_refit"):
+                self._mark(c, store_refit=True)
+                line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Its page reads its data each time it opens and keeps none, so it is being built again to keep it."))
+                try:
+                    return self._build(c, faults=NO_STORE)
+                except Exception as e:  # noqa: BLE001 - not made, and said
+                    bare = str(e)
+            if bare:
+                why = "its page reads its data every time it opens and keeps none in the assistant, so switching to it would load everything again"
+                self.undo(change=c["change"])
+                self._told(self._change(c["change"]), why)
+                return {"made": False, "why": why}
+        if c["kind"] == "page" and c.get("connection"):            # row 305: a connector add-on lets the user work each item directly
+            listed = line(self.desk, "tools.apptools", lambda: self.desk.tools.apptools(request={"op": "list"}), default={}) or {}
+            tools = [t for x in listed.get("connectors") or [] if x.get("name") in _conns(c["connection"]) for t in x.get("tools") or []]
+            try:
+                lack = no_direct(self._read(a), tools)
+            except (OSError, ValueError):
+                lack = []
+            if lack and not c.get("direct_refit"):
+                self._mark(c, direct_refit=True)
+                line(self.desk, "cards.note", lambda: self.desk.cards.note(card=c["card"], line="Its page shows items you cannot fill in, upload to or clear from it, so it is being built again with those actions."))
+                try:
+                    return self._build(c, faults=NO_DIRECT + ", ".join(lack))
+                except Exception as e:  # noqa: BLE001 - not made, and said
+                    self.desk.log.warning("change %s: could not be built again: %s", c["change"], e)
+            if lack:
+                why = "its page shows items with no way to fill them in, upload to them or clear them, though its connection can"
+                self.undo(change=c["change"])
+                self._told(self._change(c["change"]), why)
+                return {"made": False, "why": why}
         if c["kind"] == "page" and c.get("connection") and not c.get("refit") and not c.get("layout_asked"):     # judged before it is made (decision 163)
             self._mark(c, layout_asked=True, built_words=words[-6000:])
             try:
@@ -992,7 +1260,7 @@ class Changes:
         """The change is made: its record kept, its card told and closed, a connector started."""
         was = next((x for x in self._additions() if x["name"] == c["name"]), None) or {}
         a = {"name": c["name"], "kind": c["kind"], "on": True, "pass": c["pass"], "brief": c["brief"], "every": c["every"], "says": c["says"],
-             "change": c["change"], "why_off": "", "connection": c.get("connection") or None,
+             "change": c["change"], "why_off": "", "connection": c.get("connection") or None, "acts": list(c.get("acts") or []),
              # row 255: the add-on it is part of, kept with it: one entry in Settings, one section, one Remove
              # row 267: a part a Change adds is the same add-on's
              "addon": was.get("addon") or c.get("addon") or str(c.get("group") or c["change"]), "addon_title": was.get("addon_title") or c.get("title") or c["name"],
@@ -1162,6 +1430,9 @@ class Changes:
             cards.append(t["card"])
         for card in dict.fromkeys(cards):
             line(self.desk, "cards.close", lambda card=card: self.desk.cards.close(card=card, reason="removed", evidence="your press on Remove"))
+        with self._db.write() as con:                       # its stored data goes with it (row 272)
+            con.execute("DELETE FROM changes_keep WHERE addon=?", (addon,))
+            con.execute(f"DELETE FROM changes_run WHERE name IN ({','.join('?' * len(mine['parts']))})", [str(n) for n in mine["parts"]])
         self.desk.log.warning("record %s %s", "removed", {"add-on": mine["title"], "parts": mine["parts"], "copy": where})
         return {"undone": True, "removed": mine["parts"]}
 
@@ -1227,6 +1498,50 @@ class Changes:
             con.execute("DELETE FROM changes_answer WHERE addition=? AND id NOT IN (SELECT id FROM changes_answer WHERE addition=? ORDER BY id DESC LIMIT ?)",
                         (str(addition), str(addition), ANSWERS_KEPT))
         return {"ask": str(ask)}
+
+    def act_offer(self, part=None, tool=None, input=None, says=None, ask=None):  # noqa: A002 - the tool's own word
+        """Row 305: a connector add-on's section (or its view on a card) offers one act of its connection with the user's own input (a field filled,
+        a file picked, an item cleared). It is kept by the gate as a waiting action, exactly as given, and the page draws the button whose press
+        is the user's OK outside the frame (row 306). Only a tool the page part's plan lists in acts, of one of its own connections.
+        Takes: part (the page part, by name), tool (its full name), input (an object), says (one plain line), ask (the frame's own id).
+        Gives: {"action", "face", "says", "ask"} or {"ok": False, "refused": True, "why"}."""
+        a = next((x for x in self._additions() if x["name"] == str(part or "") and x["kind"] == "page" and x.get("on")), None)
+        if a is None:
+            return {"ok": False, "refused": True, "why": "that add-on's page is not there, or is switched off"}
+        tool, server = str(tool or ""), _server_of(tool)
+        if tool not in (a.get("acts") or []):
+            return {"ok": False, "refused": True, "why": "its plan does not list that act, so it is asked in plain words instead ({do})"}
+        if server not in _conns(a.get("connection")):
+            return {"ok": False, "refused": True, "why": "that tool is not one of its own connections'"}
+        if not isinstance(input, dict):
+            return {"ok": False, "refused": True, "why": "input is the tool's input, as an object"}
+        ask, token = str(ask or "")[:80] or uuid.uuid4().hex[:16], uuid.uuid4().hex
+        self.app_asked(addition=a["name"], ask=ask, token=token)
+        says = _cut(str(says or "").strip(), 300) or f"Do this in {a.get('addon_title') or a['name']}"
+        asker = {"call": "changes.app_answer", "args": {"addition": a["name"], "ask": ask, "token": token}}
+        got = line(self.desk, "gate.app_wait", lambda: self.desk.gate.app_wait(tool=tool, input=input, connector=server, asker=asker, card=None, text=says,
+                                                                                 kind="act", role="page", owner=f"change-{a['change']}",
+                                                                                 files=os.path.join(self._dir, a["name"], "files")), default={}) or {}   # row 310
+        if got.get("action") is None:
+            self.app_answer(**asker["args"], done={"ok": False, "why": got.get("why") or "it could not be offered"})
+            return {"ok": False, "why": got.get("why") or "it could not be offered"}
+        with self._lock:
+            self._offers[str(got["action"])] = a["name"]
+        return {"action": got["action"], "face": "OK, do it", "says": says, "ask": ask}
+
+    def act_press(self, part=None, action=None, press=None):
+        """Row 306: the user's press on the button the page drew outside an add-on's frame: it is the OK for exactly the act that frame offered,
+        once, as an Allow on a card is. A frame cannot make it: only the page's own press reaches here.  Takes: part, action, press {id}.
+        Gives: the runner's answer ({"queued"}), or {"ok": False, "why"}."""
+        if not (press or {}).get("id"):
+            return {"ok": False, "refused": True, "why": "it needs your press"}
+        with self._lock:
+            mine = self._offers.get(str(action)) == str(part or "")
+            if mine:
+                self._offers.pop(str(action), None)
+        if not mine:
+            return {"ok": False, "refused": True, "why": "that act was not offered by this add-on, or was done already"}
+        return line(self.desk, "runner.apprun", lambda: self.desk.runner.apprun(action=action, press=press), default={"ok": False, "why": "it could not be run"})
 
     def app_answer(self, addition=None, ask=None, token=None, done=None):
         """The runner's asker for an add-on's connector run: its answer is kept for that add-on's ask. One that waits for the owner's Allow is
@@ -1356,13 +1671,21 @@ class Changes:
         elif kind == "page":
             html = self._read(a)
             if a["name"] not in self._passes:               # it asks the main session and its connections, puts files on its cards; never presses
-                self._passes[a["name"]] = self.desk.tools.issue_pass(role="page", card=a["name"], connection=a.get("connection") or None,
-                                                                     tools=["ask", "act.attach"] + CONNECTION_PASS)["pass"]      # every connection (0.1.35 design 4.6)
-            out["pieces"].append({"name": a["name"], "html": html, "pass": self._passes[a["name"]], "connection": a.get("connection") or None})
+                from assistant import tools as door_tools      # row 292: every door op, under the gate; never a fixed short list
+                self._passes[a["name"]] = self.desk.tools.issue_pass(role="page", card=a["name"], connection=(_conns(a.get("connection")) or [None])[0],
+                                                                     tools=sorted({f"{t}.{o}" for t, os_ in door_tools.OPS.items() for o in os_} | {"ask"}))["pass"]
+            kept = self.keep(part=a["name"], op="get").get("kept") or {}           # row 272: its stored data, there before anything is read again
+            out["pieces"].append({"name": a["name"], "html": html, "pass": self._passes[a["name"]], "connection": a.get("connection") or None, "kept": kept,
+                                  "acts": list(a.get("acts") or [])})
         elif kind == "tool":
             out["tools"].append({"name": a["name"], "says": a.get("says") or ""})
         elif kind != "timed job" or self._due(a):
+            fresh = kind == "timed job" and self._ran(a["name"])["state"] != "running"
+            if fresh:                                       # row 274: marked before it starts, so a quick end is never lost
+                self._job_started(a["name"])
             got = self._run(a, start=True, **({"request": {"message": message}} if kind == "check" else {})) or {}
+            if fresh and (got.get("ok") is False or got.get("running") is False):
+                self.job_ended(name=a["name"], ok=False, words="", why=got.get("why") or "it could not be started")
             if got.get("not_built"):
                 return None
             if got.get("ok") is False or got.get("running") is False:

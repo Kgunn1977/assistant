@@ -1,278 +1,281 @@
 /* The card page. The approved card's own styles (New desk cards.html, 12/2), every one of the 17 looks and 3 themes, copied
-   over rule by rule and fenced inside #deskcards so nothing here touches mail, texts or the rest of the desk. The styles the card
+   over rule by rule and fenced inside :is(#deskcards,.cardplace) so nothing here touches mail, texts or the rest of the desk. The styles the card
    page adds to the approved ones are at the end, under "Added". */
-#deskcards{color-scheme:normal}
-#deskcards :where(*){all:revert}
-#deskcards :where(*)::before, #deskcards :where(*)::after{all:revert}
-#deskcards ::placeholder{color:revert;opacity:revert}
-div#deskcards{margin:0}
-#deskcards [hidden]{display:none!important}
-#deskcards img{max-width:100%}
-#deskcards.deskroot{--bg:#f3f5f7; --surface:#ffffff; --sunk:#eaeef2; --line:#d5dbe2; --line-soft:#e4e8ed; --fg:#16202b; --fg-2:#4a5866; --fg-3:#6f7c89; --accent:#1f5f8b; --accent-fg:#ffffff; --accent-soft:#e3eef6; --crit:#b3261e; --crit-soft:#fbe9e7; --warn:#8a5a00; --warn-soft:#fbf1dc; --ok:#1e6b3a; --ok-soft:#e3f2e8; --f-display:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif; --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;}
+:is(#deskcards,.cardplace){color-scheme:normal}
+:is(#deskcards,.cardplace) :where(*){all:revert}
+:is(#deskcards,.cardplace) :where(*)::before, :is(#deskcards,.cardplace) :where(*)::after{all:revert}
+:is(#deskcards,.cardplace) ::placeholder{color:revert;opacity:revert}
+div:is(#deskcards,.cardplace){margin:0}
+:is(#deskcards,.cardplace) [hidden]{display:none!important}
+:is(#deskcards,.cardplace) img{max-width:100%}
+:is(#deskcards,.cardplace).deskroot{--bg:#f3f5f7; --surface:#ffffff; --sunk:#eaeef2; --line:#d5dbe2; --line-soft:#e4e8ed; --fg:#16202b; --fg-2:#4a5866; --fg-3:#6f7c89; --accent:#1f5f8b; --accent-fg:#ffffff; --accent-soft:#e3eef6; --crit:#b3261e; --crit-soft:#fbe9e7; --warn:#8a5a00; --warn-soft:#fbf1dc; --ok:#1e6b3a; --ok-soft:#e3f2e8; --f-display:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif; --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;}
 @media (prefers-color-scheme: dark){
-#deskcards.deskroot:not([data-theme="light"]){--bg:#0f151b; --surface:#161e26; --sunk:#1c2630; --line:#2b3743; --line-soft:#222d38; --fg:#e4eaf0; --fg-2:#a9b6c3; --fg-3:#83919f; --accent:#6fb2e0; --accent-fg:#0b1a26; --accent-soft:#1a3347; --crit:#f2867d; --crit-soft:#3a1d1b; --warn:#e7b65a; --warn-soft:#352a14; --ok:#7fcf98; --ok-soft:#163023; color-scheme:dark}
+:is(#deskcards,.cardplace).deskroot:not([data-theme="light"]){--bg:#0f151b; --surface:#161e26; --sunk:#1c2630; --line:#2b3743; --line-soft:#222d38; --fg:#e4eaf0; --fg-2:#a9b6c3; --fg-3:#83919f; --accent:#6fb2e0; --accent-fg:#0b1a26; --accent-soft:#1a3347; --crit:#f2867d; --crit-soft:#3a1d1b; --warn:#e7b65a; --warn-soft:#352a14; --ok:#7fcf98; --ok-soft:#163023; color-scheme:dark}
 }
-#deskcards.deskroot[data-theme="dark"]{--bg:#0f151b; --surface:#161e26; --sunk:#1c2630; --line:#2b3743; --line-soft:#222d38; --fg:#e4eaf0; --fg-2:#a9b6c3; --fg-3:#83919f; --accent:#6fb2e0; --accent-fg:#0b1a26; --accent-soft:#1a3347; --crit:#f2867d; --crit-soft:#3a1d1b; --warn:#e7b65a; --warn-soft:#352a14; --ok:#7fcf98; --ok-soft:#163023; color-scheme:dark}
-#deskcards *{box-sizing:border-box}
-div#deskcards[data-size="small"]{font-size:93.75%}
-div#deskcards[data-size="large"]{font-size:115%}
-div#deskcards{--look-field:var(--bg);color:var(--fg);font:.9375rem/1.5 var(--f-body);-webkit-font-smoothing:antialiased}
-#deskcards .wrap{max-width:1180px;margin:0 auto;padding-block:20px 28px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-#deskcards h1, #deskcards h2{font-family:var(--f-display);margin:0;text-wrap:balance}
-#deskcards button, #deskcards input, #deskcards select, #deskcards textarea{font:inherit;color:inherit}
-#deskcards :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#deskcards .mast{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-#deskcards .mast h1{font-size:1.5rem;font-weight:700;letter-spacing:.01em}
-#deskcards .mast .who{color:var(--fg-3);font-size:.85rem}
-#deskcards .mast-r{display:flex;align-items:center;gap:12px}
-#deskcards #pinbar{padding:6px 0 10px}
-#deskcards #pinbar:not(:has(h1)){display:none}
-#deskcards #pinbar .mast{padding-top:2px}
-#deskcards .sec-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin-bottom:10px}
-#deskcards .sec-h .n, #deskcards .sec-h .note{white-space:nowrap}
-#deskcards .sec-h h2{font-size:1.15rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
-#deskcards .sec-h .n{font-family:var(--f-mono);font-size:.85rem;color:var(--fg-3)}
-#deskcards .sec-h .note{margin-left:auto;font-size:.8rem;color:var(--fg-3);text-align:right}
-#deskcards .tag{font-size:.72rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border-radius:3px}
-#deskcards .q{font-size:1.02rem;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
-#deskcards .q .tag{margin-left:8px;vertical-align:middle;white-space:nowrap}
-#deskcards .btn{border:1px solid var(--line);background:var(--surface);color:var(--fg);padding:6px 14px;border-radius:4px;cursor:pointer;font-size:.88rem;font-weight:500}
-#deskcards .btn:hover{background:var(--sunk)}
-#deskcards .btn:disabled{opacity:.45;cursor:default}
-#deskcards .src-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.86rem;background:var(--sunk);border-radius:4px;padding:10px;max-height:340px;overflow:auto;margin:0;font-family:var(--f-body)}
-#deskcards .kv{font-size:.84rem;color:var(--fg-2);overflow-wrap:anywhere}
-#deskcards .kv b{color:var(--fg);font-weight:500}
-#deskcards .st{display:inline-flex;align-items:center;gap:6px;font-weight:500}
-#deskcards .sec-h[data-fold]{cursor:pointer;-webkit-tap-highlight-color:transparent;border-radius:4px}
-#deskcards .sec-h[data-fold]:focus-visible{outline:2px solid var(--fg-3);outline-offset:3px}
-div#deskcards section > .sec-h[data-fold]{border-bottom:0;padding-bottom:0}
-#deskcards section{position:relative}
-#deskcards .feed > section{margin:0}
-#deskcards .feed > section > .sec-h{display:none}
+:is(#deskcards,.cardplace).deskroot[data-theme="dark"]{--bg:#0f151b; --surface:#161e26; --sunk:#1c2630; --line:#2b3743; --line-soft:#222d38; --fg:#e4eaf0; --fg-2:#a9b6c3; --fg-3:#83919f; --accent:#6fb2e0; --accent-fg:#0b1a26; --accent-soft:#1a3347; --crit:#f2867d; --crit-soft:#3a1d1b; --warn:#e7b65a; --warn-soft:#352a14; --ok:#7fcf98; --ok-soft:#163023; color-scheme:dark}
+:is(#deskcards,.cardplace) *{box-sizing:border-box}
+div:is(#deskcards,.cardplace)[data-size="small"]{font-size:93.75%}
+div:is(#deskcards,.cardplace)[data-size="large"]{font-size:115%}
+div:is(#deskcards,.cardplace){--look-field:var(--bg);color:var(--fg);font:.9375rem/1.5 var(--f-body);-webkit-font-smoothing:antialiased}
+:is(#deskcards,.cardplace) .wrap{max-width:1180px;margin:0 auto;padding-block:20px 28px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+:is(#deskcards,.cardplace) h1, :is(#deskcards,.cardplace) h2{font-family:var(--f-display);margin:0;text-wrap:balance}
+:is(#deskcards,.cardplace) button, :is(#deskcards,.cardplace) input, :is(#deskcards,.cardplace) select, :is(#deskcards,.cardplace) textarea{font:inherit;color:inherit}
+:is(#deskcards,.cardplace) :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:is(#deskcards,.cardplace) .mast{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+:is(#deskcards,.cardplace) .mast h1{font-size:1.5rem;font-weight:700;letter-spacing:.01em}
+:is(#deskcards,.cardplace) .mast .who{color:var(--fg-3);font-size:.85rem}
+:is(#deskcards,.cardplace) .mast-r{display:flex;align-items:center;gap:12px}
+:is(#deskcards,.cardplace) #pinbar{padding:6px 0 10px}
+:is(#deskcards,.cardplace) #pinbar:not(:has(h1)){display:none}
+:is(#deskcards,.cardplace) #pinbar .mast{padding-top:2px}
+:is(#deskcards,.cardplace) .sec-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin-bottom:10px}
+:is(#deskcards,.cardplace) .sec-h .n, :is(#deskcards,.cardplace) .sec-h .note{white-space:nowrap}
+:is(#deskcards,.cardplace) .sec-h h2{font-size:1.15rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+:is(#deskcards,.cardplace) .sec-h .n{font-family:var(--f-mono);font-size:.85rem;color:var(--fg-3)}
+:is(#deskcards,.cardplace) .sec-h .note{margin-left:auto;font-size:.8rem;color:var(--fg-3);text-align:right}
+:is(#deskcards,.cardplace) .tag{font-size:.72rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border-radius:3px}
+:is(#deskcards,.cardplace) .q{font-size:1.02rem;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) .q .tag{margin-left:8px;vertical-align:middle;white-space:nowrap}
+:is(#deskcards,.cardplace) .btn{border:1px solid var(--line);background:var(--surface);color:var(--fg);padding:6px 14px;border-radius:4px;cursor:pointer;font-size:.88rem;font-weight:500}
+:is(#deskcards,.cardplace) .btn:hover{background:var(--sunk)}
+:is(#deskcards,.cardplace) .btn:disabled{opacity:.45;cursor:default}
+:is(#deskcards,.cardplace) .src-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.86rem;background:var(--sunk);border-radius:4px;padding:10px;max-height:340px;overflow:auto;margin:0;font-family:var(--f-body)}
+:is(#deskcards,.cardplace) .kv{font-size:.84rem;color:var(--fg-2);overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) .kv b{color:var(--fg);font-weight:500}
+:is(#deskcards,.cardplace) .st{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+:is(#deskcards,.cardplace) .sec-h[data-fold]{cursor:pointer;-webkit-tap-highlight-color:transparent;border-radius:4px}
+:is(#deskcards,.cardplace) .sec-h[data-fold]:focus-visible{outline:2px solid var(--fg-3);outline-offset:3px}
+div:is(#deskcards,.cardplace) section > .sec-h[data-fold]{border-bottom:0;padding-bottom:0}
+:is(#deskcards,.cardplace) section{position:relative}
+:is(#deskcards,.cardplace) .feed > section{margin:0}
+:is(#deskcards,.cardplace) .feed > section > .sec-h{display:none}
 /* note 30: the Mail tab's email body inside a card's email view (page.css .mailframe, .mailbody) */
-#deskcards .mail-msg .mailframe{width:100%;border:0;border-radius:16px;background:#fff;min-height:200px;display:block;box-sizing:border-box}
-#deskcards .mail-msg .mailbody{background:#fff;color:#1b1b22;border-radius:16px;padding:22px 24px;white-space:pre-wrap;overflow-wrap:anywhere}
-#deskcards .mail-msg{display:grid;gap:8px;border:1px solid var(--line-soft);border-radius:6px;padding:12px;margin:0 0 10px;background:var(--surface);min-width:0}
-#deskcards .mail-msg textarea{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
-div#deskcards[data-look]{--r:6px;--r-sm:4px;--r-btn:4px;--bw:1px;--shadow:none;--fs:.9375rem;--lh:1.5;--card-pad:14px 16px 12px;--cards-gap:10px;--col-gap:30px;--grid-gap:28px;--panel-pad:14px 16px;--h-case:uppercase;--h-track:.06em;--h-size:1.15rem;--h-weight:600;--h1-size:1.5rem;--q-weight:600;--btn-weight:500}
-div#deskcards[data-look]{font:var(--fs)/var(--lh) var(--f-body)}
-div#deskcards[data-look] .btn{border-radius:var(--r-btn);border-width:var(--bw);font-weight:var(--btn-weight)}
-div#deskcards[data-look] :is(.panel-box,.src-text,.chan,.scan,.lines-wrap,.part,.back,.came){border-radius:var(--r-sm)}
-div#deskcards[data-look] :is(.sec-h h2,.set-top h2,.ready .rd-h h2){text-transform:var(--h-case);letter-spacing:var(--h-track);font-size:var(--h-size);font-weight:var(--h-weight)}
-div#deskcards[data-look] .mast h1{font-size:var(--h1-size)}
-div#deskcards[data-look] .q{font-weight:var(--q-weight)}
-div#deskcards[data-look]{--look-bg:var(--bg);--look-panel:var(--surface);--look-ink:var(--fg);--look-muted:var(--fg-2);--look-rule:var(--line);--look-text:var(--f-body);--look-mono:var(--f-mono)}
+:is(#deskcards,.cardplace) .mail-msg .mailframe{width:100%;border:0;border-radius:16px;background:#fff;min-height:200px;display:block;box-sizing:border-box}
+:is(#deskcards,.cardplace) .mail-msg .mailbody{background:#fff;color:#1b1b22;border-radius:16px;padding:22px 24px;white-space:pre-wrap;overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) .mail-msg{display:grid;gap:8px;border:1px solid var(--line-soft);border-radius:6px;padding:12px;margin:0 0 10px;background:var(--surface);min-width:0}
+:is(#deskcards,.cardplace) .mail-msg textarea{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
+div:is(#deskcards,.cardplace)[data-look]{--r:6px;--r-sm:4px;--r-btn:4px;--bw:1px;--shadow:none;--fs:.9375rem;--lh:1.5;--card-pad:14px 16px 12px;--cards-gap:10px;--col-gap:30px;--grid-gap:28px;--panel-pad:14px 16px;--h-case:uppercase;--h-track:.06em;--h-size:1.15rem;--h-weight:600;--h1-size:1.5rem;--q-weight:600;--btn-weight:500}
+div:is(#deskcards,.cardplace)[data-look]{font:var(--fs)/var(--lh) var(--f-body)}
+div:is(#deskcards,.cardplace)[data-look] .btn{border-radius:var(--r-btn);border-width:var(--bw);font-weight:var(--btn-weight)}
+div:is(#deskcards,.cardplace)[data-look] :is(.panel-box,.src-text,.chan,.scan,.lines-wrap,.part,.back,.came){border-radius:var(--r-sm)}
+div:is(#deskcards,.cardplace)[data-look] :is(.sec-h h2,.set-top h2,.ready .rd-h h2){text-transform:var(--h-case);letter-spacing:var(--h-track);font-size:var(--h-size);font-weight:var(--h-weight)}
+div:is(#deskcards,.cardplace)[data-look] .mast h1{font-size:var(--h1-size)}
+div:is(#deskcards,.cardplace)[data-look] .q{font-weight:var(--q-weight)}
+div:is(#deskcards,.cardplace)[data-look]{--look-bg:var(--bg);--look-panel:var(--surface);--look-ink:var(--fg);--look-muted:var(--fg-2);--look-rule:var(--line);--look-text:var(--f-body);--look-mono:var(--f-mono)}
 @media (prefers-reduced-motion:reduce){
-#deskcards *{transition:none!important}
+:is(#deskcards,.cardplace) *{transition:none!important}
 }
-#deskcards.deskroot{--stick-h:0px;--field-line:color-mix(in srgb,var(--fg-3) 78%,var(--bg))}
-#deskcards #pinbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 0 8px}
-#deskcards #pinbar .mast{display:contents}
-div#deskcards #pinbar .mast h1{order:0;flex:0 1 auto;margin:0;font-size:1.3rem;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#deskcards #pinbar .mast-r{order:2;margin-left:auto;gap:10px}
-#deskcards #pinbar .mast .who{font-size:.8rem}
-#deskcards #pinbar{box-shadow:-16px 0 0 var(--bg),16px 0 0 var(--bg)}
+:is(#deskcards,.cardplace).deskroot{--stick-h:0px;--field-line:color-mix(in srgb,var(--fg-3) 78%,var(--bg))}
+:is(#deskcards,.cardplace) #pinbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 0 8px}
+:is(#deskcards,.cardplace) #pinbar .mast{display:contents}
+div:is(#deskcards,.cardplace) #pinbar .mast h1{order:0;flex:0 1 auto;margin:0;font-size:1.3rem;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+:is(#deskcards,.cardplace) #pinbar .mast-r{order:2;margin-left:auto;gap:10px}
+:is(#deskcards,.cardplace) #pinbar .mast .who{font-size:.8rem}
+:is(#deskcards,.cardplace) #pinbar{box-shadow:-16px 0 0 var(--bg),16px 0 0 var(--bg)}
 @media (max-width:700px){
-#deskcards #pinbar{gap:6px 10px;padding:8px 0 6px}
-div#deskcards #pinbar .mast h1{flex:1 1 0;font-size:1.2rem}
-#deskcards #pinbar .mast-r{order:1;gap:8px}
-#deskcards #pinbar .mast .who{font-size:.72rem}
+:is(#deskcards,.cardplace) #pinbar{gap:6px 10px;padding:8px 0 6px}
+div:is(#deskcards,.cardplace) #pinbar .mast h1{flex:1 1 0;font-size:1.2rem}
+:is(#deskcards,.cardplace) #pinbar .mast-r{order:1;gap:8px}
+:is(#deskcards,.cardplace) #pinbar .mast .who{font-size:.72rem}
 }
-#deskcards .sec-h .n{font-family:var(--f-body);font-variant-numeric:tabular-nums;font-size:.76rem;font-weight:600;color:var(--fg-2);background:var(--sunk);border-radius:999px;padding:2px 9px;align-self:center;letter-spacing:0}
-#deskcards .sec-h .n:empty{display:none}
-#deskcards .hcard{border-radius:var(--r,20px);background:var(--surface);border:1px solid var(--line);padding:13px 16px;display:grid;gap:8px;margin-bottom:12px}
-#deskcards .hcard .top{display:flex;gap:6px;align-items:center}
-#deskcards .tag{font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;background:var(--sunk);color:var(--fg-2);border:1px solid var(--line-soft)}
-#deskcards .hlog{max-height:36vh;overflow:auto;display:grid;gap:6px}
-#deskcards .hlog:empty{display:none}
-#deskcards .hlog .m{white-space:pre-wrap;border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--surface);font-size:.92rem}
-#deskcards .hlog .m.you{background:var(--sunk);color:var(--fg-3)}
-#deskcards .hlog .pv{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px;font-family:ui-monospace,Consolas,monospace;font-size:.85rem}
+:is(#deskcards,.cardplace) .sec-h .n{font-family:var(--f-body);font-variant-numeric:tabular-nums;font-size:.76rem;font-weight:600;color:var(--fg-2);background:var(--sunk);border-radius:999px;padding:2px 9px;align-self:center;letter-spacing:0}
+:is(#deskcards,.cardplace) .sec-h .n:empty{display:none}
+:is(#deskcards,.cardplace) .hcard{border-radius:var(--r,20px);background:var(--surface);border:1px solid var(--line);padding:13px 16px;display:grid;gap:8px;margin-bottom:12px}
+:is(#deskcards,.cardplace) .hcard .top{display:flex;gap:6px;align-items:center}
+:is(#deskcards,.cardplace) .tag{font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;background:var(--sunk);color:var(--fg-2);border:1px solid var(--line-soft)}
+:is(#deskcards,.cardplace) .hlog{max-height:36vh;overflow:auto;display:grid;gap:6px}
+:is(#deskcards,.cardplace) .hlog:empty{display:none}
+:is(#deskcards,.cardplace) .hlog .m{white-space:pre-wrap;border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--surface);font-size:.92rem}
+:is(#deskcards,.cardplace) .hlog .m.you{background:var(--sunk);color:var(--fg-3)}
+:is(#deskcards,.cardplace) .hlog .pv{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px;font-family:ui-monospace,Consolas,monospace;font-size:.85rem}
 /* notes 32, 38: each waiting draft is its own email window under the chat window, holding only the email */
-#deskcards .dwin{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
-#deskcards .dwin:empty{display:none}
-#deskcards .dwin .pv{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--surface);font-size:.92rem}
-#deskcards .dwin .pv .pvt{font-family:ui-monospace,Consolas,monospace;font-size:.85rem;max-height:45vh;overflow:auto}
+:is(#deskcards,.cardplace) .dwin{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+:is(#deskcards,.cardplace) .dwin:empty{display:none}
+:is(#deskcards,.cardplace) .dwin .pv{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--surface);font-size:.92rem}
+:is(#deskcards,.cardplace) .dwin .pv .pvt{font-family:ui-monospace,Consolas,monospace;font-size:.85rem;max-height:45vh;overflow:auto}
 /* note 32: a long draft scrolls in its window, so Send, Edit and Drop stay just below it */
-#deskcards .hform{display:flex;gap:8px}
-#deskcards .hform input{flex:1;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;font:inherit}
-#deskcards .hcard .ctitle{font-size:16px;font-weight:700}
-#deskcards .hcard .sec{padding:10px 14px;border-radius:14px;border-top:1px solid var(--line-soft);font-size:15px;line-height:1.45;color:var(--fg-2)}
-#deskcards .ecard{grid-template-columns:minmax(0,1fr)}
-#deskcards .ecard .chead{cursor:pointer;min-width:0}
-#deskcards .ecard .top .who{margin-left:auto;font-size:13px;color:var(--fg-3)}
-#deskcards .ecard .ctitle{font-size:15px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#deskcards .ecard.big{background:var(--surface);border-radius:28px}
-#deskcards .ecard.big .ctitle{font-size:22px;white-space:normal;font-weight:700}
-#deskcards .ecard .cbody{display:grid;gap:10px;margin-top:8px}
-#deskcards .ecard .cbody[hidden], #deskcards .ecard [hidden]{display:none}
-#deskcards .tag.need{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
-#deskcards .tag.ask{background:rgba(245,180,70,.2);color:#c98a1b}
-#deskcards .tag.fyi{background:rgba(110,227,165,.18);color:#2f9d6a}
-#deskcards .bgl{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
-#deskcards .copts{display:flex;flex-wrap:wrap;gap:8px}
-#deskcards .ecard .opt, #deskcards .ecard .bgt{font-size:14px;font-weight:600;padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--sunk);color:var(--fg)}
-#deskcards .ccnc ul{margin:4px 0 0;padding-left:18px}
-#deskcards .cwl{margin:4px 0 0;padding-left:18px;display:grid;gap:4px;overflow-wrap:anywhere}
-div#deskcards .ecard button.opt.std, div#deskcards .ecard button.fanb{background:var(--accent-soft);border:1px solid var(--accent);color:var(--fg)}
-div#deskcards .ecard button.opt.own{background:var(--warn-soft);border:1px solid var(--warn);color:var(--fg)}
-#deskcards .copts{align-items:flex-end}
-#deskcards .fanw{display:inline-flex;position:relative}
-#deskcards .fanw.open{padding-top:60px}
-#deskcards .fan{position:absolute;top:0;left:0;display:flex;gap:8px;width:max-content;z-index:2}
-#deskcards .fanb{font-size:13px;font-weight:600;line-height:1.2;padding:6px 11px;border-radius:999px;white-space:nowrap;cursor:pointer;animation:fanup .18s ease-out}
-#deskcards .fanb:first-child{--dx:35%}
-#deskcards .fanb:last-child{--dx:-35%}
+:is(#deskcards,.cardplace) .hform{display:flex;gap:8px}
+:is(#deskcards,.cardplace) .hform input{flex:1;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;font:inherit}
+:is(#deskcards,.cardplace) .hcard .ctitle{font-size:16px;font-weight:700}
+:is(#deskcards,.cardplace) .hcard .sec{padding:10px 14px;border-radius:14px;border-top:1px solid var(--line-soft);font-size:15px;line-height:1.45;color:var(--fg-2)}
+:is(#deskcards,.cardplace) .ecard{grid-template-columns:minmax(0,1fr)}
+:is(#deskcards,.cardplace) .ecard .chead{cursor:pointer;min-width:0}
+:is(#deskcards,.cardplace) .ecard .top .who{margin-left:auto;font-size:13px;color:var(--fg-3)}
+:is(#deskcards,.cardplace) .ecard .ctitle{font-size:15px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#deskcards,.cardplace) .ecard.big{background:var(--surface);border-radius:28px}
+:is(#deskcards,.cardplace) .ecard.big .ctitle{font-size:22px;white-space:normal;font-weight:700}
+:is(#deskcards,.cardplace) .ecard .cbody{display:grid;gap:10px;margin-top:8px}
+:is(#deskcards,.cardplace) .ecard .cbody[hidden], :is(#deskcards,.cardplace) .ecard [hidden]{display:none}
+:is(#deskcards,.cardplace) .tag.need{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+:is(#deskcards,.cardplace) .tag.ask{background:rgba(245,180,70,.2);color:#c98a1b}
+:is(#deskcards,.cardplace) .tag.fyi{background:rgba(110,227,165,.18);color:#2f9d6a}
+:is(#deskcards,.cardplace) .bgl{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
+:is(#deskcards,.cardplace) .copts{display:flex;flex-wrap:wrap;gap:8px}
+:is(#deskcards,.cardplace) .ecard .opt, :is(#deskcards,.cardplace) .ecard .bgt{font-size:14px;font-weight:600;padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--sunk);color:var(--fg)}
+:is(#deskcards,.cardplace) .ccnc ul{margin:4px 0 0;padding-left:18px}
+:is(#deskcards,.cardplace) .cwl{margin:4px 0 0;padding-left:18px;display:grid;gap:4px;overflow-wrap:anywhere}
+div:is(#deskcards,.cardplace) .ecard button.opt.std, div:is(#deskcards,.cardplace) .ecard button.fanb{background:var(--accent-soft);border:1px solid var(--accent);color:var(--fg)}
+div:is(#deskcards,.cardplace) .ecard button.opt.own{background:var(--warn-soft);border:1px solid var(--warn);color:var(--fg)}
+:is(#deskcards,.cardplace) .copts{align-items:flex-end}
+:is(#deskcards,.cardplace) .fanw{display:inline-flex;position:relative}
+:is(#deskcards,.cardplace) .fanw.open{padding-top:60px}
+:is(#deskcards,.cardplace) .fan{position:absolute;top:0;left:0;display:flex;gap:8px;width:max-content;z-index:2}
+:is(#deskcards,.cardplace) .fanb{font-size:13px;font-weight:600;line-height:1.2;padding:6px 11px;border-radius:999px;white-space:nowrap;cursor:pointer;animation:fanup .18s ease-out}
+:is(#deskcards,.cardplace) .fanb:first-child{--dx:35%}
+:is(#deskcards,.cardplace) .fanb:last-child{--dx:-35%}
 @keyframes fanup{from{opacity:0;transform:translate(var(--dx),28px) scale(.6)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){
-#deskcards .fanb{animation:none}
+:is(#deskcards,.cardplace) .fanb{animation:none}
 }
-#deskcards .fanl{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-#deskcards .fanl line{stroke:var(--accent);stroke-width:1.5}
-#deskcards .cnote{margin-top:4px;font-size:.82rem;color:var(--fg-3)}
-#deskcards :is(.hlog,.dwin) .pv .savebtn{font-size:14px;font-weight:600;padding:6px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--fg);cursor:pointer}
-#deskcards :is(.hlog,.dwin) .pv .savebtn[disabled]{opacity:.55;cursor:default}
-#deskcards .bgl a.bgk, #deskcards .cown a.bgk{color:var(--accent);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-#deskcards .cown{margin-top:8px;font-size:.9rem}
-#deskcards .hlog .exnote{font-size:.8rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--warn)}
-#deskcards .hlog .stl{margin-top:8px;font-size:.88rem;color:var(--fg-2)}
-#deskcards :is(.hlog,.dwin) .pv .pvh{font-family:var(--f-body);font-weight:600;display:block;margin-bottom:6px}
-#deskcards :is(.hlog,.dwin) .pv .pvt{white-space:pre-wrap;overflow-wrap:anywhere}
-#deskcards :is(.hlog,.dwin) .pv .sendrow{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-family:var(--f-body)}
-#deskcards :is(.hlog,.dwin) .pv .sendbtn{font-size:14px;font-weight:600;padding:6px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer}
-#deskcards :is(.hlog,.dwin) .pv .sendbtn[disabled]{opacity:.55;cursor:default}
-#deskcards :is(.hlog,.dwin) .pv .nl{font-size:.85rem;color:var(--warn)}
-#deskcards .reader{position:fixed;inset:0;z-index:100;background:var(--bg);overflow:auto;-webkit-overflow-scrolling:touch}
-#deskcards .reader[hidden]{display:none}
-#deskcards .rd-in{max-width:860px;margin:0 auto;padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
-#deskcards .rd-bar{position:sticky;top:0;background:var(--bg);display:flex;gap:12px;align-items:center;padding:6px 0 10px;border-bottom:1px solid var(--line);margin-bottom:12px;z-index:1}
-#deskcards .rd-bar .btn{font-size:14px;font-weight:600;padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--sunk);color:var(--fg);cursor:pointer}
-#deskcards .rd-h{font-size:.85rem;color:var(--fg-3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#deskcards .rd-many{font-size:.88rem;color:var(--fg-2);margin-bottom:10px}
-#deskcards .mail-msg{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px;display:grid;gap:4px}
-#deskcards .mail-msg .kv{font-size:.92rem;overflow-wrap:anywhere;color:var(--fg-2)}
-#deskcards .mail-msg .kv b{color:var(--fg);font-weight:600}
-#deskcards .mail-msg .ms{font-size:1.15rem;font-weight:700;color:var(--fg);margin:2px 0 4px;overflow-wrap:anywhere}
-#deskcards .mail-msg .src-text{max-height:none!important;overflow:visible!important;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--f-body);font-size:.95rem;line-height:1.5;margin:10px 0 0;padding-top:10px;border-top:1px solid var(--line-soft);color:var(--fg)}
-#deskcards .mail-msg .rd-none{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:.9rem}
-#deskcards .subs{display:grid;gap:8px}
-#deskcards .scard{border:1px solid var(--accent);border-radius:16px;padding:10px 14px;display:grid;gap:8px;background:var(--sunk)}
-#deskcards .scard[data-state=waiting]{border-style:dashed;border-color:var(--line)}
-#deskcards .scard[data-state=closed]{border-color:transparent;background:transparent;padding:4px 14px}
-#deskcards .shead{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-#deskcards .shead[role=button]{cursor:pointer}
-#deskcards .sst{margin-left:auto;font-size:13px;color:var(--fg-2)}
-#deskcards .scard[data-state=closed] .shead, #deskcards .scard[data-state=closed] .sst{color:var(--fg-3)}
-#deskcards .scard[data-state=closed] b{font-weight:500}
-#deskcards .sic::before{content:"\25CB"}
-#deskcards .scard[data-state=waiting] .sic::before{content:"\25F7"}
-#deskcards .scard[data-state=closed] .sic::before{content:"\2713"}
-#deskcards .sbody{display:grid;gap:8px}
-#deskcards .ecard .sbody[hidden]{display:none}
-#deskcards .stx{color:var(--fg-2)}
-#deskcards .sopts{display:flex;flex-wrap:wrap;gap:8px}
-#deskcards .slog{display:grid;gap:6px}
-#deskcards .slog:empty{display:none}
-#deskcards .slog .m{border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--surface);font-size:.92rem}
-#deskcards .slog .pvh{font-weight:600;display:block;margin-bottom:6px}
-#deskcards .slog .pvt{white-space:pre-wrap}
-#deskcards .slog .sendrow{margin-top:8px}
-#deskcards .slog .sendbtn, #deskcards .slog .savebtn{font-size:14px;font-weight:600;padding:6px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer}
-#deskcards .sform{display:flex;gap:8px}
-#deskcards .sform input{flex:1;min-width:0;padding:7px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;font:inherit}
-#deskcards .cform{display:grid;gap:6px}
-#deskcards .cform label{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;align-items:center;font-size:.9rem}
-#deskcards .cform input, #deskcards .cform select{padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--sunk);color:var(--fg);font:inherit;min-width:0}
-#deskcards .cform select option{color:#111}
-#deskcards .cform .savebtn{justify-self:start}
+:is(#deskcards,.cardplace) .fanl{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+:is(#deskcards,.cardplace) .fanl line{stroke:var(--accent);stroke-width:1.5}
+:is(#deskcards,.cardplace) .cnote{margin-top:4px;font-size:.82rem;color:var(--fg-3)}
+:is(#deskcards,.cardplace) :is(.hlog,.dwin) .pv .savebtn{font-size:14px;font-weight:600;padding:6px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--fg);cursor:pointer}
+:is(#deskcards,.cardplace) :is(.hlog,.dwin) .pv .savebtn[disabled]{opacity:.55;cursor:default}
+:is(#deskcards,.cardplace) .bgl a.bgk, :is(#deskcards,.cardplace) .cown a.bgk{color:var(--accent);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+:is(#deskcards,.cardplace) .cown{margin-top:8px;font-size:.9rem}
+:is(#deskcards,.cardplace) .hlog .exnote{font-size:.8rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--warn)}
+:is(#deskcards,.cardplace) .hlog .stl{margin-top:8px;font-size:.88rem;color:var(--fg-2)}
+:is(#deskcards,.cardplace) :is(.hlog,.dwin) .pv .pvh{font-family:var(--f-body);font-weight:600;display:block;margin-bottom:6px}
+:is(#deskcards,.cardplace) :is(.hlog,.dwin) .pv .pvt{white-space:pre-wrap;overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) :is(.hlog,.dwin) .pv .sendrow{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-family:var(--f-body)}
+:is(#deskcards,.cardplace) :is(.hlog,.dwin) .pv .sendbtn{font-size:14px;font-weight:600;padding:6px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer}
+:is(#deskcards,.cardplace) :is(.hlog,.dwin) .pv .sendbtn[disabled]{opacity:.55;cursor:default}
+:is(#deskcards,.cardplace) :is(.hlog,.dwin) .pv .nl{font-size:.85rem;color:var(--warn)}
+:is(#deskcards,.cardplace) .reader{position:fixed;inset:0;z-index:100;background:var(--bg);overflow:auto;-webkit-overflow-scrolling:touch}
+:is(#deskcards,.cardplace) .reader[hidden]{display:none}
+:is(#deskcards,.cardplace) .rd-in{max-width:860px;margin:0 auto;padding:14px max(16px,env(safe-area-inset-left,0px)) 40px}
+:is(#deskcards,.cardplace) .rd-bar{position:sticky;top:0;background:var(--bg);display:flex;gap:12px;align-items:center;padding:6px 0 10px;border-bottom:1px solid var(--line);margin-bottom:12px;z-index:1}
+:is(#deskcards,.cardplace) .rd-bar .btn{font-size:14px;font-weight:600;padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--sunk);color:var(--fg);cursor:pointer}
+:is(#deskcards,.cardplace) .rd-h{font-size:.85rem;color:var(--fg-3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(#deskcards,.cardplace) .rd-many{font-size:.88rem;color:var(--fg-2);margin-bottom:10px}
+:is(#deskcards,.cardplace) .mail-msg{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px;display:grid;gap:4px}
+:is(#deskcards,.cardplace) .mail-msg .kv{font-size:.92rem;overflow-wrap:anywhere;color:var(--fg-2)}
+:is(#deskcards,.cardplace) .mail-msg .kv b{color:var(--fg);font-weight:600}
+:is(#deskcards,.cardplace) .mail-msg .ms{font-size:1.15rem;font-weight:700;color:var(--fg);margin:2px 0 4px;overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) .mail-msg .src-text{max-height:none!important;overflow:visible!important;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--f-body);font-size:.95rem;line-height:1.5;margin:10px 0 0;padding-top:10px;border-top:1px solid var(--line-soft);color:var(--fg)}
+:is(#deskcards,.cardplace) .mail-msg .rd-none{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:.9rem}
+:is(#deskcards,.cardplace) .subs{display:grid;gap:8px}
+:is(#deskcards,.cardplace) .scard{border:1px solid var(--accent);border-radius:16px;padding:10px 14px;display:grid;gap:8px;background:var(--sunk)}
+:is(#deskcards,.cardplace) .scard[data-state=waiting]{border-style:dashed;border-color:var(--line)}
+:is(#deskcards,.cardplace) .scard[data-state=closed]{border-color:transparent;background:transparent;padding:4px 14px}
+:is(#deskcards,.cardplace) .shead{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+:is(#deskcards,.cardplace) .shead[role=button]{cursor:pointer}
+:is(#deskcards,.cardplace) .sst{margin-left:auto;font-size:13px;color:var(--fg-2)}
+:is(#deskcards,.cardplace) .scard[data-state=closed] .shead, :is(#deskcards,.cardplace) .scard[data-state=closed] .sst{color:var(--fg-3)}
+:is(#deskcards,.cardplace) .scard[data-state=closed] b{font-weight:500}
+:is(#deskcards,.cardplace) .sic::before{content:"\25CB"}
+:is(#deskcards,.cardplace) .scard[data-state=waiting] .sic::before{content:"\25F7"}
+:is(#deskcards,.cardplace) .scard[data-state=closed] .sic::before{content:"\2713"}
+:is(#deskcards,.cardplace) .sbody{display:grid;gap:8px}
+:is(#deskcards,.cardplace) .ecard .sbody[hidden]{display:none}
+:is(#deskcards,.cardplace) .stx{color:var(--fg-2)}
+:is(#deskcards,.cardplace) .sopts{display:flex;flex-wrap:wrap;gap:8px}
+:is(#deskcards,.cardplace) .slog{display:grid;gap:6px}
+:is(#deskcards,.cardplace) .slog:empty{display:none}
+:is(#deskcards,.cardplace) .slog .m{border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--surface);font-size:.92rem}
+:is(#deskcards,.cardplace) .slog .pvh{font-weight:600;display:block;margin-bottom:6px}
+:is(#deskcards,.cardplace) .slog .pvt{white-space:pre-wrap}
+:is(#deskcards,.cardplace) .slog .sendrow{margin-top:8px}
+:is(#deskcards,.cardplace) .slog .sendbtn, :is(#deskcards,.cardplace) .slog .savebtn{font-size:14px;font-weight:600;padding:6px 16px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer}
+:is(#deskcards,.cardplace) .sform{display:flex;gap:8px}
+:is(#deskcards,.cardplace) .sform input{flex:1;min-width:0;padding:7px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:inherit;font:inherit}
+:is(#deskcards,.cardplace) .cform{display:grid;gap:6px}
+:is(#deskcards,.cardplace) .cform label{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;align-items:center;font-size:.9rem}
+:is(#deskcards,.cardplace) .cform input, :is(#deskcards,.cardplace) .cform select{padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--sunk);color:var(--fg);font:inherit;min-width:0}
+:is(#deskcards,.cardplace) .cform select option{color:#111}
+:is(#deskcards,.cardplace) .cform .savebtn{justify-self:start}
 /* ---------- Added: only what the approved page has no place for ---------- */
-#deskcards{padding:0 16px 28px;min-width:0}
-#deskcards .wrap{padding:0;max-width:1148px}
-#deskcards{overflow-anchor:none}
+:is(#deskcards,.cardplace){padding:0 16px 28px;min-width:0}
+:is(#deskcards,.cardplace) .wrap{padding:0;max-width:1148px}
+:is(#deskcards,.cardplace){overflow-anchor:none}
 @media (max-width:600px){
-div#deskcards{margin-inline:-12px;padding-inline:16px}
+div:is(#deskcards,.cardplace){margin-inline:-12px;padding-inline:16px}
 }
 /* above 600 the desk's own side space is taken back, so a card is as wide as on the approved page */
 @media (min-width:601px){
-div#deskcards{margin-inline:-24px}
+div:is(#deskcards,.cardplace){margin-inline:-24px}
 }
-#deskcards .ecard.big .ctitle{overflow-wrap:anywhere}
-#deskcards :is(.copts,.sopts) .opt{max-width:100%;overflow-wrap:anywhere}
-#deskcards .tag.long{min-width:0;overflow-wrap:anywhere}
-#deskcards .sst{min-width:0;max-width:100%;overflow-wrap:anywhere}
-#deskcards [aria-disabled=true]{cursor:default}
-#deskcards .cform .bad:empty{display:none}
+:is(#deskcards,.cardplace) .ecard.big .ctitle{overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) :is(.copts,.sopts) .opt{max-width:100%;overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) .tag.long{min-width:0;overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) .sst{min-width:0;max-width:100%;overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) [aria-disabled=true]{cursor:default}
+:is(#deskcards,.cardplace) .cform .bad:empty{display:none}
 /* the subject's words: their quote marks and full stop stay with the box */
-#deskcards .m .subjw{display:inline-block;max-width:100%;white-space:nowrap}
-#deskcards .hlog .m .subjw input.fld{font-weight:700;padding:0 6px;max-width:calc(100% - 24px);field-sizing:content}
-#deskcards .btn{cursor:pointer}
+:is(#deskcards,.cardplace) .m .subjw{display:inline-block;max-width:100%;white-space:nowrap}
+:is(#deskcards,.cardplace) .hlog .m .subjw input.fld{font-weight:700;padding:0 6px;max-width:calc(100% - 24px);field-sizing:content}
+:is(#deskcards,.cardplace) .btn{cursor:pointer}
 /* the list's own controls, from the accepted main screen */
-#deskcards .cfil{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
-#deskcards .cfil .btn{font-size:14px;font-weight:600;padding:8px 16px;min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--sunk);color:var(--fg)}
-#deskcards .cfil .btn[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--accent-soft)}
-#deskcards .csort{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:14px;font-size:13px;color:var(--fg-2)}
-#deskcards .csort label{display:inline-flex;align-items:center;gap:10px;min-height:40px}
-#deskcards .csort select{min-height:40px;border-radius:14px;background:var(--surface);color:var(--fg);border:1px solid var(--field-line);padding:6px 12px;font-size:14px}
-#deskcards .mast-r select option, #deskcards .csort select option{color:#111;background:#fff}
-#deskcards .csort input{width:22px;height:22px;margin:0;accent-color:var(--accent)}
-#deskcards .ckind{font-size:13px;font-weight:600;color:var(--fg-2);margin:16px 0 8px}
-#deskcards .cline{font-size:.9rem;color:var(--fg-2);margin:0 0 12px}
-#deskcards .cline:empty{display:none}
+:is(#deskcards,.cardplace) .cfil{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+:is(#deskcards,.cardplace) .cfil .btn{font-size:14px;font-weight:600;padding:8px 16px;min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--sunk);color:var(--fg)}
+:is(#deskcards,.cardplace) .cfil .btn[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--accent-soft)}
+:is(#deskcards,.cardplace) .csort{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:14px;font-size:13px;color:var(--fg-2)}
+:is(#deskcards,.cardplace) .csort label{display:inline-flex;align-items:center;gap:10px;min-height:40px}
+:is(#deskcards,.cardplace) .csort select{min-height:40px;border-radius:14px;background:var(--surface);color:var(--fg);border:1px solid var(--field-line);padding:6px 12px;font-size:14px}
+:is(#deskcards,.cardplace) .mast-r select option, :is(#deskcards,.cardplace) .csort select option{color:#111;background:#fff}
+:is(#deskcards,.cardplace) .csort input{width:22px;height:22px;margin:0;accent-color:var(--accent)}
+:is(#deskcards,.cardplace) .ckind{font-size:13px;font-weight:600;color:var(--fg-2);margin:16px 0 8px}
+:is(#deskcards,.cardplace) .cline{font-size:.9rem;color:var(--fg-2);margin:0 0 12px}
+:is(#deskcards,.cardplace) .cline:empty{display:none}
 /* states with no look on the approved page, in its own shapes */
-#deskcards .tag.due{background:var(--warn-soft);color:var(--warn);border-color:var(--warn);white-space:nowrap}
-#deskcards .top .who{min-width:0;overflow-wrap:anywhere}
-#deskcards .cfail{display:grid;gap:8px;justify-items:start;padding:10px 14px;border-radius:14px;background:var(--warn-soft);color:var(--fg);overflow-wrap:anywhere}
-#deskcards .cfail .mail-msg{width:100%;margin:0}
-#deskcards .cwork{font-size:.88rem;color:var(--fg-3)}
-#deskcards .m{overflow-wrap:anywhere;min-width:0}
-#deskcards .bad{color:var(--warn)}
-#deskcards .slog .m{white-space:pre-wrap}
-#deskcards .m .cform, #deskcards .m .sendrow{white-space:normal}
-#deskcards .sendrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font-family:var(--f-body);white-space:normal}
-#deskcards .sendrow :is(.sendbtn,.savebtn,.altbtn){font-size:14px;font-weight:600;padding:6px 16px;border-radius:999px;border:1px solid var(--accent);cursor:pointer}
-#deskcards .sendrow .altbtn{background:var(--accent-soft);color:var(--fg)}
-#deskcards .sendrow .nl{font-size:.85rem;color:var(--fg-2)}
-#deskcards .sendrow [disabled]{opacity:.55;cursor:default}
-#deskcards .m :is(.fld,.sendrow input[type=date]){padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--sunk);color:var(--fg);font:inherit;font-family:var(--f-body);min-width:0;max-width:100%}
-#deskcards .dedit{display:grid;gap:6px;font-family:var(--f-body)}
-#deskcards .dedit label{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;align-items:center;font-size:.9rem}
-#deskcards .dedit textarea{min-height:150px;resize:vertical;width:100%}
-#deskcards .cform input[type=checkbox]{justify-self:start;width:20px;height:20px;accent-color:var(--accent)}
-#deskcards .scard, #deskcards .scard>*, #deskcards .sbody>*{min-width:0}
-#deskcards :is(.cbody,.scard,.sbody,.slog){grid-template-columns:minmax(0,1fr)}
-#deskcards .hlog{grid-template-columns:minmax(0,1fr)}
-#deskcards :is(.stx,.ctim,.ccnc,.bgl,.cnote,.shead b){overflow-wrap:anywhere}
-#deskcards #reader .rd-file{max-width:100%;width:100%;border:0;border-radius:14px;background:#fff}
-#deskcards #reader img.rd-file{width:auto}
-#deskcards #reader iframe.rd-file{height:80vh}
+:is(#deskcards,.cardplace) .tag.due{background:var(--warn-soft);color:var(--warn);border-color:var(--warn);white-space:nowrap}
+:is(#deskcards,.cardplace) .top .who{min-width:0;overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) .cfail{display:grid;gap:8px;justify-items:start;padding:10px 14px;border-radius:14px;background:var(--warn-soft);color:var(--fg);overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) .cfail .mail-msg{width:100%;margin:0}
+:is(#deskcards,.cardplace) .cwork{font-size:.88rem;color:var(--fg-3)}
+:is(#deskcards,.cardplace) .m{overflow-wrap:anywhere;min-width:0}
+:is(#deskcards,.cardplace) .bad{color:var(--warn)}
+:is(#deskcards,.cardplace) .slog .m{white-space:pre-wrap}
+:is(#deskcards,.cardplace) .m .cform, :is(#deskcards,.cardplace) .m .sendrow{white-space:normal}
+:is(#deskcards,.cardplace) .sendrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font-family:var(--f-body);white-space:normal}
+:is(#deskcards,.cardplace) .sendrow :is(.sendbtn,.savebtn,.altbtn){font-size:14px;font-weight:600;padding:6px 16px;border-radius:999px;border:1px solid var(--accent);cursor:pointer}
+:is(#deskcards,.cardplace) .sendrow .altbtn{background:var(--accent-soft);color:var(--fg)}
+:is(#deskcards,.cardplace) .sendrow .nl{font-size:.85rem;color:var(--fg-2)}
+:is(#deskcards,.cardplace) .sendrow [disabled]{opacity:.55;cursor:default}
+:is(#deskcards,.cardplace) .m :is(.fld,.sendrow input[type=date]){padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--sunk);color:var(--fg);font:inherit;font-family:var(--f-body);min-width:0;max-width:100%}
+:is(#deskcards,.cardplace) .dedit{display:grid;gap:6px;font-family:var(--f-body)}
+:is(#deskcards,.cardplace) .dedit label{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;align-items:center;font-size:.9rem}
+:is(#deskcards,.cardplace) .dedit textarea{min-height:150px;resize:vertical;width:100%}
+:is(#deskcards,.cardplace) .cform input[type=checkbox]{justify-self:start;width:20px;height:20px;accent-color:var(--accent)}
+:is(#deskcards,.cardplace) .scard, :is(#deskcards,.cardplace) .scard>*, :is(#deskcards,.cardplace) .sbody>*{min-width:0}
+:is(#deskcards,.cardplace) :is(.cbody,.scard,.sbody,.slog){grid-template-columns:minmax(0,1fr)}
+:is(#deskcards,.cardplace) .hlog{grid-template-columns:minmax(0,1fr)}
+:is(#deskcards,.cardplace) :is(.stx,.ctim,.ccnc,.bgl,.cnote,.shead b){overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) #reader .rd-file{max-width:100%;width:100%;border:0;border-radius:14px;background:#fff}
+:is(#deskcards,.cardplace) #reader img.rd-file{width:auto}
+:is(#deskcards,.cardplace) #reader iframe.rd-file{height:80vh}
 /* the desk's own cards: senders with ticks, lines with their buttons */
-#deskcards .cextra{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
-#deskcards .cextra .m{border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--surface)}
-#deskcards .ticks{display:grid;gap:4px}
-#deskcards .ticks label{display:flex;gap:10px;align-items:center;min-height:36px;overflow-wrap:anywhere}
-#deskcards .ticks input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
-#deskcards .cform textarea{width:100%;background:var(--sunk);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+:is(#deskcards,.cardplace) .cextra{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+:is(#deskcards,.cardplace) .cextra .m{border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--surface)}
+:is(#deskcards,.cardplace) .ticks{display:grid;gap:4px}
+:is(#deskcards,.cardplace) .ticks label{display:flex;gap:10px;align-items:center;min-height:36px;overflow-wrap:anywhere}
+:is(#deskcards,.cardplace) .ticks input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+:is(#deskcards,.cardplace) .cform textarea{width:100%;background:var(--sunk);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
 /* a rule the card proposed (note 31): the Rule book's own card, its styles from assistant.css in the card's look */
-#deskcards .rasks{display:flex;flex-direction:column;gap:12px;margin-top:12px}
-#deskcards .rask .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-#deskcards .rask .col{display:flex;flex-direction:column;gap:12px;min-width:0}
-#deskcards .rask .glass{background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:16px 20px;color:var(--fg)}
-#deskcards .rask .glass.open{border-radius:28px;padding:24px 28px;display:flex;flex-direction:column;gap:16px}
-#deskcards .rask .sunk{background:var(--sunk);border:1px solid var(--line-soft);border-radius:16px;padding:14px 16px}
-#deskcards .rask .small{font-size:13px;line-height:1.4;color:var(--fg-2)}
-#deskcards .rask .lab{font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--fg-2)}
-#deskcards .rask .fact{display:flex;flex-wrap:wrap;gap:4px 12px;padding:12px 0;border-top:1px solid var(--line-soft);align-items:baseline}
-#deskcards .rask .fact>.lab{flex:0 0 130px}
-#deskcards .rask .fact>:last-child{flex:1 1 260px;min-width:0;margin:0}
-#deskcards .rask .words{white-space:pre-line;background:var(--sunk);border:1px solid var(--line-soft);border-radius:14px;padding:12px 14px;color:var(--fg)}
-#deskcards .rask .btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
-#deskcards .rask h2{margin:0;font-size:1.1rem}
+:is(#deskcards,.cardplace) .rasks{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+:is(#deskcards,.cardplace) .rask .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+:is(#deskcards,.cardplace) .rask .col{display:flex;flex-direction:column;gap:12px;min-width:0}
+:is(#deskcards,.cardplace) .rask .glass{background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:16px 20px;color:var(--fg)}
+:is(#deskcards,.cardplace) .rask .glass.open{border-radius:28px;padding:24px 28px;display:flex;flex-direction:column;gap:16px}
+:is(#deskcards,.cardplace) .rask .sunk{background:var(--sunk);border:1px solid var(--line-soft);border-radius:16px;padding:14px 16px}
+:is(#deskcards,.cardplace) .rask .small{font-size:13px;line-height:1.4;color:var(--fg-2)}
+:is(#deskcards,.cardplace) .rask .lab{font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--fg-2)}
+:is(#deskcards,.cardplace) .rask .fact{display:flex;flex-wrap:wrap;gap:4px 12px;padding:12px 0;border-top:1px solid var(--line-soft);align-items:baseline}
+:is(#deskcards,.cardplace) .rask .fact>.lab{flex:0 0 130px}
+:is(#deskcards,.cardplace) .rask .fact>:last-child{flex:1 1 260px;min-width:0;margin:0}
+:is(#deskcards,.cardplace) .rask .words{white-space:pre-line;background:var(--sunk);border:1px solid var(--line-soft);border-radius:14px;padding:12px 14px;color:var(--fg)}
+:is(#deskcards,.cardplace) .rask .btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+:is(#deskcards,.cardplace) .rask h2{margin:0;font-size:1.1rem}
 /* decision 114: the Areas button and its tick list, over the cards, never wrapping */
-div#deskcards .careas{position:relative;margin:8px 0}
-div#deskcards .careas .apop{position:absolute;z-index:30;top:100%;left:0;margin-top:4px;min-width:220px;max-height:60vh;overflow:auto;padding:8px 12px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-sm,8px);box-shadow:0 6px 24px rgba(0,0,0,.35)}
-div#deskcards .careas .aline{display:flex;gap:8px;align-items:center;padding:4px 0;white-space:nowrap;cursor:pointer}
+div:is(#deskcards,.cardplace) .careas{position:relative;margin:8px 0}
+div:is(#deskcards,.cardplace) .careas .apop{position:absolute;z-index:30;top:100%;left:0;margin-top:4px;min-width:220px;max-height:60vh;overflow:auto;padding:8px 12px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-sm,8px);box-shadow:0 6px 24px rgba(0,0,0,.35)}
+div:is(#deskcards,.cardplace) .careas .aline{display:flex;gap:8px;align-items:center;padding:4px 0;white-space:nowrap;cursor:pointer}
 /* decision 183: what a smart card shows under What this is: its placed views, its own interface's frame (sized by the page, never by the interface)
    and the Rules applied link */
-#deskcards :is(.cviews,.cface,.crap){margin-top:12px;gap:12px}
-#deskcards .cview{min-width:0;overflow:auto;max-height:70vh}
-#deskcards .cface .cfacef{display:block;width:100%;border:0;background:transparent;color-scheme:normal}
+:is(#deskcards,.cardplace) :is(.cviews,.cface,.crap){margin-top:12px;gap:12px}
+:is(#deskcards,.cardplace) .cview{min-width:0;overflow:auto;max-height:70vh}
+:is(#deskcards,.cardplace) .cface .cfacef{display:block;width:100%;border:0;background:transparent;color-scheme:normal}
+
+/* row 268: a card shown where the user asked for it carries the cards' look on its own small frame (.cardplace), with none of the Cards view's own spacing */
+.cardplace{margin:0!important;padding:0!important;background:none!important;min-width:0}

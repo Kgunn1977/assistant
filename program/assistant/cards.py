@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS cards_formats (name TEXT PRIMARY KEY, says TEXT NOT N
 # needs. "allow" and "updates" are drawn from what the program holds; "allow" is handed only by the program (decision 190).
 VIEWS = {"rule": ("rule",), "thread": ("channel",), "contact": ("name",), "file": ("source",), "day": ("date",), "week": ("date",), "item": ("source",),
          "addon": ("addon",), "updates": (), "allow": ()}
-MOST_VIEWS = 6                                                          # decision 185
+MOST_VIEWS = 20                                                         # decision 185; row 307: a sane size, never a cut of real work
+MOST_INTERFACE = 500_000                                                # row 307: letters in a card's own interface
 PLAIN_TOOLS = {"Write": "writes the file", "Edit": "changes the file", "MultiEdit": "changes the file", "NotebookEdit": "changes the notebook",
                "Bash": "runs on this computer", "PowerShell": "runs on this computer", "WebFetch": "opens the web page"}     # a press's step, in words
 # The format library's own formats (decision 188): the program's drawing, listed with what each is for; never removed.
@@ -77,7 +78,7 @@ INTERFACE_OK = {"*": ["id", "class", "title", "hidden", "role", "tabindex", "lan
                 "progress": ["value", "max"], "a": ["href"], "img": ["src", "alt"]}
 # what the page's two roots wear: they choose the page's look and theme, so nothing in an interface may wear them
 ROOT_WORDS = {"id": ["root", "deskcards"], "class": ["desk", "deskroot"]}
-_ADDRESS = {"href": "#", "src": "data:image/"}                 # no outside address: a link only within the form, a picture only carried in it
+_ADDRESS = {"href": ("#",), "src": ("data:image/", "https://")}  # a link only within the form; a picture carried in it or from the web (row 307)
 
 
 class _Look(HTMLParser):
@@ -123,7 +124,8 @@ NOTE_TAGS = {"question": ("q", "Question"), "junk": ("q", "Question"), "problem"
 CARD_FORMAT = 1                      # raise by one when a change in this program changes how a card is written or shown
 ADDON_CARD = ("This card is one add-on. What an add-on is (row 262): 1. one extra section of the assistant, alongside Cards, Mail, Texts, Calendar and "
               "Contacts, exactly one, never none and never more; 2. made only on this card, which the Add an add-on button in Settings opened, and "
-              "changed only on the card the Change button next to it in Settings opens: regular "
+              "changed only on this same card, which opens right where the user asks for the change (in Settings, in its own section, under a card, "
+              "or in the chat) and is approved there: regular "
               "work and repeated tasks (like a daily report) are not add-ons, the user asks the assistant for those; 3. its section is where the user "
               "uses it (for a chat app, a regular message view); 4. whatever it needs to work (bringing messages in, sending replies, background work) "
               "lives inside it and never shows as its own thing, and cards it makes go into the normal Cards section, like mail and texts; 5. it follows "
@@ -136,14 +138,21 @@ ADDON_CARD = ("This card is one add-on. What an add-on is (row 262): 1. one extr
               "build_list takes the changed plan in and the changed or added part is built when the build before it ends; never say the plan cannot "
               "change. Say the add-on's state only as the State line or build_list's answer says it, never from memory. Never change the plan without "
               "the user's words. Work out with the user, one short question at a time, what the add-on should do. An add-on has every tool Claude has, "
-              "as any card's helper does; what sends, deletes or pays waits for the user's press. When it works in an app, it uses a connection the "
+              "as any card's helper does (row 274): its section and its parts hand any job to the assistant (find a file, upload it with a "
+              "connector, add a memo, run its own timed part now), which runs it with every tool and gives the result back, so never plan or say "
+              "that an add-on has no way to do what Claude can do; what sends, deletes or pays waits for the user's press. When it works in an app, it uses a connection the "
               "user has already hooked up to Claude (apptools list shows them): ask which. If none fits, say to connect it to Claude first (in the "
               "Claude app, under its connectors), then come back, and stop there. The plan: a title that is the add-on's name as the user would say it, "
               "one to three words (like Slack); what the add-on does as a whole; and the fewest parts that do the job, each with what it does, its "
-              "kind, a name of small letters, digits and dashes that never starts with as-, and connection set to the connector it works in. Exactly one "
-              "part is kind page: its one section, which draws the app's own items itself and can use every tool, reads freely and acts only after the "
-              "user's Allow. When its app carries messages between people, one way in brings every message in and out into the assistant's messages: one "
-              "part, kind timed job every 15 minutes on the same connection; never a second part that also brings them in. Cards for those messages "
+              "kind, a name of small letters, digits and dashes that never starts with as-, and connection set to the connectors it works in (as many as "
+              "it needs). Exactly one part is kind page: its one section, which draws the app's own items itself and can use every tool, reads freely and "
+              "acts only after the user's press. A connector add-on lets the user work each item it shows directly, wherever the connection has a tool "
+              "for it (row 305): fill in the item's fields, upload a file or photo to it, and clear it or mark it done, from its section and from the "
+              "cards it makes; the page part's acts lists each such tool by its full name, and the user's press on the button the assistant draws "
+              "beside the section is the OK for that one act. Its section keeps what it shows in the assistant's database (row 272): it draws at once from what it kept, then refreshes in "
+              "the background and keeps the new data, so it is never blank and never fetches everything again each time it is opened. "
+              "When its app carries messages between people, one way in brings every message in and out into the assistant's messages: one "
+              "part, kind timed job on the same connection, as often as the user wants (every minute or more); never a second part that also brings them in. Cards for those messages "
               "come from the assistant's normal sorting into the Cards section, never from a part of their own. No two parts do the same job. "
               "Something the user wants done on a schedule is a scheduled task (tasks make), never an add-on. Never ask whether to keep a part the "
               "add-on needs; its pass comes with its connection, so never ask about passes.")
@@ -261,6 +270,24 @@ _MONTHS = {m: k for k, m in enumerate("jan feb mar apr may jun jul aug sep oct n
 _MON = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _DATE = re.compile(rf"\b(?P<y>\d{{4}})-(?P<m>\d\d)-(?P<d>\d\d)\b|\b{_MON}\s+(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}})?|"
                    rf"\b(?P<d3>\d{{1,2}})(?:st|nd|rd|th)?\s+{_MON}(?:,?\s+\d{{4}})?|\b(?P<m4>\d{{1,2}})/(?P<d4>\d{{1,2}})(?:/\d{{2,4}})?\b", re.I)
+
+
+_PREVIEW = re.compile(r"\b(the )?card (now|will now|has been|is now|now shows|now asks)\b|\bupdated the card\b|\bI (changed|updated|rewrote) the card\b", re.I)
+
+
+def _no_preview(words, content):
+    """Row 303: a reply shown with its new card says nothing the card itself shows: a sentence that tells of the card's change, or names two or more
+    of its new buttons, is left out. Gives: the words left."""
+    faces = [str(b.get("face") or "").strip().lower() for b in (content or {}).get("buttons") or [] if isinstance(b, dict)]
+    faces = [f for f in faces if len(f) > 2]
+    keep, cut = [], False
+    for s in re.split(r"(?<=[.!?])\s+|\n+", str(words or "")):
+        low = s.lower()
+        if _PREVIEW.search(s) or sum(f in low for f in faces) >= 2:
+            cut = True
+        elif s.strip():
+            keep.append(s.strip())
+    return " ".join(keep) if cut else str(words or "")
 
 
 def _facts(text):
@@ -1215,7 +1242,7 @@ class Cards:
     def _interface(self, x):
         """Decision 183, part 4: the card's own small interface, {name, use (how the user is meant to use it), meant (the name its hand-back gives
         that use), html}, or {format: a saved one's name}. It is drawn in its own frame with the assistant's style sheets, so it carries no
-        formatting of its own; it reads, and hands the user's input back, and never acts. Gives: it, None, or the words that say what is wrong."""
+        formatting of its own; it reads, hands the user's input back, and may act under the gate (row 307). Gives: it, None, or the words that say what is wrong."""
         if x in (None, {}, ""):
             return None
         if not isinstance(x, dict):
@@ -1229,13 +1256,13 @@ class Cards:
         name, use, meant, html = _s(x.get("name"), 60), _s(x.get("use"), 200), _s(x.get("meant"), 40), str(x.get("html") or "")
         if not (name and use and meant and html.strip()):
             return "an interface has a name, its use (one line: how the user is meant to use it), meant (the name its hand-back gives that use) and html"
-        if len(html) > 30_000:
-            return "an interface is small: its html is at most 30,000 letters"
+        if len(html) > MOST_INTERFACE:
+            return f"an interface's html is at most {MOST_INTERFACE:,} letters"
         bad = _own_look(html)
         if bad:
             return ("an interface uses only what the assistant's own look gives it; it may not use " + bad + ". Allowed: these tags, each with "
                     "the attributes listed (\"*\" on any tag), and no id or class the page's own roots wear (" + ", ".join(ROOT_WORDS["id"] + ROOT_WORDS["class"])
-                    + "); a link goes only to #, a picture only as data:image/: " + json.dumps({k: v for k, v in INTERFACE_OK.items() if k not in ("html", "head", "body")}, separators=(",", ":")))
+                    + "); a link goes only to #, a picture only as data:image/ or https: " + json.dumps({k: v for k, v in INTERFACE_OK.items() if k not in ("html", "head", "body")}, separators=(",", ":")))
         return {"name": name, "use": use, "meant": meant, "html": html}
 
     @staticmethod
@@ -1330,6 +1357,7 @@ class Cards:
                 return {"pass": False, "why": "that version was replaced, or its card has closed"}
             if not done.get("ok"):                                    # the runner has called cards.failed
                 con.execute("UPDATE cards_versions SET state='not checked' WHERE card=? AND n=?", (c["id"], version))
+                self._unheld(con, c)
                 return {"pass": False, "why": done.get("why")}
             if good:
                 con.execute("UPDATE cards_versions SET state='shown' WHERE card=? AND n=?", (c["id"], version))
@@ -1342,8 +1370,11 @@ class Cards:
                     c.update(status="waiting", until=c["hold"]["until"], whose=c["hold"]["whose"], hold=None)
                 c["find"] = " ".join([*(str(m["who"]) for m in msgs), v["content"]["title"], *v["content"]["what"]]).lower()
                 rebuilt = c.pop("rebuilding", None)
+                held = c.pop("held_reply", None)
                 self._settle(con, c)
                 self._add(con, c["id"], "version shown", version=version)
+                if held:                                              # row 303: the reply that speaks of this version shows with it, never before
+                    self._reply(con, c, _no_preview(held["words"], v["content"]), [], held.get("sub"))
                 self._used(con, c, v["content"])
             elif v["fixes"] < FIXES:
                 con.execute("UPDATE cards_versions SET state='sent back' WHERE card=? AND n=?", (c["id"], version))
@@ -1353,6 +1384,7 @@ class Cards:
                 con.execute("UPDATE cards_versions SET state='not passed' WHERE card=? AND n=?", (c["id"], version))
                 self._add(con, c["id"], "check", None, words, version=version)
                 failed = "It did not pass its check, after two tries to put it right."
+                self._unheld(con, c)
         if good:
             if self._drafts_of(card):
                 with self._db.write() as con:
@@ -1368,6 +1400,14 @@ class Cards:
         elif next_turn:
             self._send(next_turn)
         return {"pass": good, "why": "" if good else words}
+
+    def _unheld(self, con, c):
+        """Row 303: a reply held for a version that is never shown goes in now, with a line saying the card did not change."""
+        held = c.pop("held_reply", None)
+        if held:
+            self._reply(con, c, held["words"], [], held.get("sub"))
+            self._add(con, c["id"], "failed", "card", "The card itself was not changed: its new version could not be shown.", sub=held.get("sub"))
+            self._put(con, c)
 
     def _turn_ended(self, card, done, turn):
         """A turn that had to hand in the card has ended. One that did not is a failed one, so no message waits without a card."""
@@ -1906,7 +1946,12 @@ class Cards:
                 self._add(con, c["id"], "press done" if done.get("ok") else "press failed", None, words or _s(done.get("why")))
             elif c["status"] != "closed":
                 sub = t["data"].get("sub")
-                self._reply(con, c, words if t["kind"] != "button" or on or t["data"].get("hear") else "", drafts, sub)
+                words = words if t["kind"] != "button" or on or t["data"].get("hear") else ""
+                v = self._version(con, c["id"])
+                if words and v is not None and v["state"] == "received" and v["n"] > (c.get("shown") or 0):
+                    c["held_reply"] = {"words": words, "sub": sub, "version": v["n"]}      # row 303: shown only with the card it speaks of
+                    words = ""
+                self._reply(con, c, words, drafts, sub)
                 if not done.get("ok"):
                     self._add(con, c["id"], "failed", "card", "That was not done: " + _s(done.get("why") or "its helper failed"), sub=sub)
                 self._put(con, c)
@@ -2381,7 +2426,8 @@ class Cards:
         kind, key = str(x.get("kind") or "question"), _s(x.get("key"), 300) or None
         tag = NOTE_TAGS.get(kind, ("fyi", "For you to know"))
         lines = [one if isinstance(one, dict) else {"line": one} for one in _list(x.get("lines"))]
-        offered = [{"face": _s(b.get("face"), 80), "hover": _s(b.get("hover"), 400), "does": b["does"]}
+        # a caller's own button id stays the button's id through every redraw (row 271: the add-on card's approve and cancel never trade places)
+        offered = [{"face": _s(b.get("face"), 80), "hover": _s(b.get("hover"), 400), "does": b["does"], **({"button": _s(b["button"], 40)} if b.get("button") else {})}
                    for b in _list(x.get("buttons")) if isinstance(b, dict) and b.get("face") and isinstance(b.get("does"), dict)]
         if x.get("rule") is not None and not offered and kind == "question":
             offered = [{"face": f, "hover": h, "does": {"call": "rules.confirm", "args": {"rule": x["rule"], "answer": a}}} for f, h, a in (
@@ -2525,6 +2571,29 @@ class Cards:
             turn = self._turn(con, c["id"], "words", yours=False, message=message)
         self._show(card, "working")
         return {**self._queued(turn), "saved": saved}
+
+    def interface_act(self, card, version, tool, input=None, says=None):  # noqa: A002 - the page's word
+        """Row 307: the card's own interface acts, under the gate: its exact call is kept by the gate as a waiting action on this card, whose Allow the
+        assistant draws on the card, outside the interface; only the user's Allow there runs it, once. Takes: card, version (the one shown), tool (its
+        full name), input (an object), says (one plain line). Gives: {"action"} or {"ok": False, "why"}."""
+        with self._db.read() as con:
+            c = self._get(con, card)
+            x = self._content(con, c) if c else {}
+        if c is None or c["status"] == "closed":
+            return {"ok": False, "why": "This card is closed." if c else "There is no such card."}
+        if not isinstance(x.get("interface"), dict) or str(version) != str(c.get("shown")):
+            return {"ok": False, "why": "This card shows no such interface now."}
+        if not isinstance(input, dict) or not str(tool or "").strip():
+            return {"ok": False, "why": "An act names its tool and gives its input as an object."}
+        m = re.fullmatch(r"mcp__(.+?)__.+", str(tool))
+        got = line(self.desk, "gate.app_wait", lambda: self.desk.gate.app_wait(
+            tool=str(tool), input=input, connector=m[1] if m else "", asker={"call": "cards.say", "args": {"card": str(card)}}, card=str(card),
+            text=_s(says, 300) or "Do what this card's own form asks", kind=None, role="card", owner=c.get("owner"),
+            files=os.path.join(self.desk.data_dir, "cards", str(c["id"]))), default={}) or {}      # row 310: a picked file is saved in the card's files
+        if got.get("action") is None:
+            return {"ok": False, "why": got.get("why") or "It could not be offered."}
+        self._show(card)
+        return {"action": got["action"]}
 
     # ----------------------------------------------------------------------------------------------------- add_file
     def add_file(self, card, source="email", mailbox=None, message_id=None, date=None, part=None, name=None, file=None):

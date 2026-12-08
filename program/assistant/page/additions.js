@@ -3,14 +3,22 @@
 // origin. It can ask: parent.postMessage({ask: "words"}, "*"); the words go to the main session and the answer shows in the chat. One with a Claude
 // connection also gets that connection's answers back in the page (decision 163): postMessage({use: "what to look up or do", ask: "its own id"}) starts
 // a connector run, answered in the frame as {queued: {ask}} and then {answer: {ask, state, ok, words, at}}; postMessage({last: "id"}) gives the answer
-// kept for that id at once (state null when there is none). Anything that acts waits for your Allow on a card first. It never presses.
+// kept for that id at once (state null when there is none). It may offer one act of its connection with the user's own input:
+// postMessage({act: {tool, input, says}, ask}); the page draws, outside the frame, the button whose real press is the user's OK for exactly that act,
+// once (rows 305, 306); the frame itself never presses it.
+// It keeps its own data in the assistant: postMessage({keep: "key", value}), read back as window.addonKept at its start (row 272); and it runs its own
+// add-on's timed part now: postMessage({run: "now"}), answered {ran: {state: running}} and then {ran: {state: done or failed, words}} (row 274).
 // The frame takes the page's look (its colors and letters) and follows it the moment the look changes: only this page can send it a look.
 "use strict";
 (function () {
-  const A = { was: "", r: null, frames: new Map(), conn: new Map(), timer: null, list: null, lines: null, want: null, faces: null };
+  // hosts: the places a card is shown where it was asked for (row 268), each made once and kept across redraws; stage and boxes: each add-on's
+  // section frame, made once and kept on the page across section switches, so its data stays (row 272)
+  const A = { was: "", r: null, frames: new Map(), conn: new Map(), part: new Map(), timer: null, list: null, lines: null, want: null, faces: null, hosts: new Map(), stage: null, boxes: new Map(), rules: null };
+  const hostFor = (key) => { if (!A.hosts.has(key)) A.hosts.set(key, h("div", { class: "col cardhere", "data-place": key })); return A.hosts.get(key); };
+  const placeCard = (card, host) => (D.cards && D.cards.place ? D.cards.place(card, host) : Promise.resolve(false));
   const door = async (f, tool, args) => { try { return await (await fetch("/door", { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Pass": A.frames.get(f) }, body: JSON.stringify({ tool, args }) })).json(); } catch (x) { return null; } };
   const tell = (f, data) => { if (f.isConnected && f.contentWindow) f.contentWindow.postMessage(data, "*"); };
-  // an ask's answer, looked for until it comes: every 2 s for 5 minutes, then every 15 s for an hour (an Allow may wait for him)
+  // an ask's answer, looked for until it comes, however long (row 292): every 2 s for 5 minutes, then every 15 s (an Allow may wait for the user)
   // one that waits for an Allow is told so (state allow), and followed on until the Allow's run answers
   const following = new Set();
   async function follow(f, ask) {
@@ -20,7 +28,7 @@
     const start = Date.now();
     let told = "";
     try {
-      while (f.isConnected && Date.now() - start < 3600e3) {
+      while (f.isConnected) {
         await new Promise((ok) => setTimeout(ok, Date.now() - start < 300e3 ? 2000 : 15000));
         const r = await door(f, "apptools", { op: "answer", ask });
         if (r && r.state === "answered") { tell(f, { answer: Object.assign({ ask }, r) }); return; }
@@ -29,13 +37,29 @@
       }
     } finally { following.delete(key); }
   }
+  // row 274: a run its section started, followed until it ends, however long (row 292; every 3 s), its end told to the frame
+  async function running(f, name) {
+    const key = A.frames.get(f) + " run " + (name || "");
+    if (following.has(key)) return;
+    following.add(key);
+    try {
+      while (f.isConnected) {
+        await new Promise((ok) => setTimeout(ok, 3000));
+        const r = await door(f, "run", Object.assign({ op: "state" }, name ? { name } : {}));
+        if (!r || r.state !== "running") { tell(f, { ran: r || { state: "failed", ok: false, why: "The assistant did not answer." } }); return; }
+      }
+    } finally { following.delete(key); }
+  }
   const ADDS = "addon:";
-  // no outside address; only the looks' own font files, from the assistant itself
-  const rules = () => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src " + location.origin + "/page/fonts/";
+  // row 292: pictures from anywhere on the web; no connection of its own (the door, this page and the assistant are reached only through the page,
+  // row 275 (3) and (5)); the looks' own font files, from the assistant itself
+  const rules = () => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; media-src data: blob: https:; font-src " + location.origin + "/page/fonts/";
   const VARS = ["--bg", "--surface", "--solid", "--sunk", "--line", "--soft", "--field-line", "--fg", "--fg2", "--fg3", "--accent", "--accent-fg", "--accent-soft",
     "--warn", "--ok", "--r", "--r-sm", "--r-btn"];
   // the frame's first lines: the look, and the one listener that takes a new look, only from this page
   const BOOT = "<script>addEventListener('message',function(e){if(e.source===parent&&e.data&&typeof e.data.look==='string'){var s=document.getElementById('addon-look');if(s)s.textContent=e.data.look;}});<\/script>";
+  // row 272: what the add-on kept in the assistant's store, there before its own script runs, so it draws from it at once: window.addonKept {key: value}
+  const KEPT = (kept) => "<script>window.addonKept=" + JSON.stringify(kept && typeof kept === "object" ? kept : {}).replace(/</g, "\\u003c") + ";<\/script>";
   const title = (a) => a.name.replace(/^as-/i, "").replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
   const paged = (a) => a.on;                            // every add-on that is on has its one section (row 262)
 
@@ -62,17 +86,80 @@
   }
   function frame(p) {
     const f = h("iframe", { class: "addonframe", title: p.name, sandbox: "allow-scripts allow-popups allow-popups-to-escape-sandbox", referrerpolicy: "no-referrer" });
-    f.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + rules() + '"><style id="addon-look">' + look() + "</style>" + BOOT + p.html;
-    A.frames.set(f, p.pass); A.conn.set(f, p.connection || null);
+    f.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + rules() + '"><base target="_blank"><style id="addon-look">' + look() + "</style>" + BOOT + KEPT(p.kept) + p.html;
+    A.frames.set(f, p.pass); A.conn.set(f, p.connection || null); A.part.set(f, p.name);
     return f;
   }
-  // an add-on's one section (row 255): its page part in its frame, or, for one made before it had a page, what it does
+  // rows 305 and 306: an act its frame offers ({act: {tool, input, says}, ask}) is drawn here, outside the frame, as the button whose press is the
+  // user's OK for exactly that act, once. The frame cannot reach this button: only a real press (isTrusted) on it counts; then its answer comes back
+  // to the frame under its ask, as any answer does.
+  async function offer(f, d) {
+    const x = d.act || {}, ask = String(d.ask || "").slice(0, 80) || String(Date.now());
+    const r = await desk.press("addon_offer", { part: A.part.get(f), tool: String(x.tool || ""), input: x.input && typeof x.input === "object" ? x.input : {}, says: String(x.says || ""), ask });
+    if (!r || r.action == null) { tell(f, { answer: { ask, state: "failed", ok: false, words: "It could not be offered: " + D.why(r) } }); return; }
+    const said = h("span", { class: "small grow" }, r.says || "");
+    const box = h("div", { class: "row addonact", "data-action": String(r.action) }, said);
+    const go = h("button", { type: "button", class: "btn main", title: "Does exactly this, once: " + (r.says || "") }, r.face || "OK, do it");
+    go.addEventListener("click", async (e) => {
+      if (!e.isTrusted || go.hidden) return;             // a click made by a script, the frame's or any other, is never the user's OK
+      go.hidden = true;
+      const y = await desk.press("addon_act", { part: A.part.get(f), action: r.action });
+      if (y && y.queued != null) { box.remove(); tell(f, { queued: { ask: r.ask || ask } }); follow(f, r.ask || ask); }
+      else { go.hidden = false; said.textContent = (r.says || "") + " Not done: " + D.why(y); }
+    });
+    box.append(go);
+    f.after(box);
+    tell(f, { answer: { ask: r.ask || ask, state: "allow", ok: true, words: "It waits for your press on the button below." } });
+  }
+  // an add-on's one section (row 255): what it does, its Change (row 269), the place its card opens, the rules made in it that wait (row 270), and
+  // its page part in its frame, kept on the page across switches (row 272); for one made before it had a page, what it does
   function page(el, id) {
     const r = A.r || {}, a = (r.addons || []).find((x) => x.id === id), p = a && a.page ? (r.pieces || []).find((x) => x.name === a.page) : null;
     for (const f of [...A.frames.keys()]) if (!f.isConnected) A.frames.delete(f);
-    if (!a) { el.replaceChildren(D.empty("This add-on is not there any more.")); return; }
-    const body = p ? frame(p) : h("p", {}, a.page ? "Its page could not be read. " + (a.why_off || "") : "It has no view of its own yet.");
-    D.frame(el, a.title, h("div", { class: "col addonpage", style: "gap:12px" }, a.says ? h("p", { class: "small" }, a.says) : null, body));
+    if (!a) { el.replaceChildren(D.empty("This add-on is not there any more.")); shown(null); return; }
+    const here = hostFor("sec:" + id);
+    const change = a.official ? null : D.onceButton("Change", () => changeOne(a, here), { cls: "sm",
+      title: "Opens " + a.title + "'s card right here, with its plan as it is now: say what to change, then Approve it here." });
+    A.rules = { id, box: h("div", { class: "col addonrules" }) };
+    D.frame(el, a.title, h("div", { class: "col addonpage", style: "gap:12px" }, a.says ? h("p", { class: "small" }, a.says) : null, change ? h("div", { class: "row" }, change) : null,
+      here, A.rules.box, p ? null : h("p", {}, a.page ? "Its page could not be read. " + (a.why_off || "") : "It has no view of its own yet.")));
+    drawRules();
+    if (p) stageBox(id, p);
+    shown(ADDS + id);
+  }
+  // row 272: each add-on's frame is made once and stays on the page, hidden while another section is shown, so switching back shows its data as it
+  // was, with nothing read again; it is made anew only when its page part itself changes
+  function stageBox(id, p) {
+    if (!A.stage) A.stage = h("div", { class: "col addonstage" });
+    if (!A.stage.isConnected && D.el.main && D.el.main.parentNode) D.el.main.after(A.stage);
+    let b = A.boxes.get(id);
+    const key = p.name + "\n" + p.pass + "\n" + p.html;
+    if (b && b.key === key) return b;
+    if (b) { b.box.remove(); A.frames.delete(b.frame); }
+    const f = frame(p);
+    b = { key, frame: f, box: h("div", { class: "addonbox", "data-addon": id, hidden: true }, f) };
+    A.boxes.set(id, b); A.stage.append(b.box);
+    return b;
+  }
+  function shown(sec) { for (const [id, b] of A.boxes) b.box.hidden = sec !== ADDS + id; }
+  // row 270: the rules made in this add-on's section that wait for the user, each with its Approve and Cancel, drawn here and on no card
+  async function drawRules() {
+    const x = A.rules; if (!x) return;
+    const r = await desk.data("rules", { book: true });
+    if (x !== A.rules || !x.box.isConnected) return;
+    if (x.box.contains(document.activeElement) && document.activeElement.matches("textarea, input[type=text]")) return;      // the user is typing
+    const mine = ((r && r.rules) || []).filter((q) => q.state === "proposed" && q.place && String(q.place.addon) === String(x.id));
+    x.box.replaceChildren(...mine.map((q) => (D.ruleAsk ? D.ruleAsk(q) : h("p", {}, String(q.when || "")))));
+  }
+  // row 269: a card the assistant opened for the user's words goes where the user is: this add-on's section when it is open, under the card the
+  // words were typed on when that card is in view, else in the chat area
+  function placeAsked(c) {
+    const w = c.where || {};
+    let host = null;
+    if (w.section != null && D.section === ADDS + w.section && A.hosts.has("sec:" + w.section) && A.hosts.get("sec:" + w.section).isConnected) host = A.hosts.get("sec:" + w.section);
+    else if (w.under != null && D.section === "cards" && D.cards && D.cards.under) host = D.cards.under(w.under);
+    if (!host && D.el.chat) { host = hostFor("chat"); if (!D.el.chat.contains(host)) D.el.chat.append(host); }
+    if (host) placeCard(c.card, host);
   }
   // each add-on that is on adds exactly one section button, before Settings, named as the user calls it; its parts never get one (row 255)
   function nav(r) {
@@ -85,7 +172,7 @@
       D.el.nav.insertBefore(h("button", { type: "button", class: "btn" + (D.section === id ? " on" : ""), "data-sec": id, on: { click: () => D.go(id) } }, a.title), before);
     }
     if (A.want && D.sections[A.want]) { D.go(A.want); A.want = null; }
-    else if (D.section && D.section.startsWith(ADDS)) D.go(D.sections[D.section] ? D.section : "cards");      // drawn again as it is now
+    else if (D.section && D.section.startsWith(ADDS) && !D.sections[D.section]) D.go("cards");      // its add-on is gone; one still there stays as it is (rows 268, 272)
   }
 
   async function load() {
@@ -95,6 +182,11 @@
     let css = document.getElementById("mystyle");
     if (!css) { css = h("style", { id: "mystyle" }); document.head.append(css); }
     css.textContent = r.style || "";
+    for (const [id, b] of [...A.boxes]) {                  // row 272: a kept frame is made anew only when its page part changed, and goes with its add-on
+      const a = (r.addons || []).find((x) => x.id === id), p = a && a.on && a.page ? (r.pieces || []).find((x) => x.name === a.page) : null;
+      if (p) stageBox(id, p); else { b.box.remove(); A.frames.delete(b.frame); A.boxes.delete(id); }
+    }
+    shown(D.section);
     nav(r);
     if (A.list && A.list.isConnected) draw(A.list, r);
     if (A.lines && A.lines.isConnected) draw(A.lines, r, true);
@@ -102,24 +194,51 @@
   addEventListener("message", async (e) => {
     const f = [...A.frames.keys()].find((x) => x.contentWindow === e.source), d = e.data || {};
     if (!f) return;
-    if (typeof d.use === "string") {                                             // its connection, answered in the page
-      if (!d.use.trim() || !A.conn.get(f)) { tell(f, { answer: { ask: String(d.ask || ""), state: "failed", ok: false, words: "This add-on has no Claude connection to use." } }); return; }
-      const ask = String(d.ask || "").slice(0, 80) || String(Date.now());
-      const r = await door(f, "apptools", { op: "use", connector: A.conn.get(f), task: d.use.slice(0, 4000), ask });
+    // its connection, answered in the page; row 274: {do: "any job"} hands the assistant any job, run with every tool Claude has (a {use} from a page with
+    // no connection is the same), answered the same way
+    if (d.act && typeof d.act === "object") { offer(f, d); return; }          // rows 305 and 306
+    const job = typeof d.do === "string" ? d.do : typeof d.use === "string" ? d.use : null;
+    if (job !== null) {
+      if (!job.trim()) { tell(f, { answer: { ask: String(d.ask || ""), state: "failed", ok: false, words: "There is nothing to do." } }); return; }
+      // row 294: any connection it names, else its own first one; never a cut of its words (row 292)
+      const own = String(A.conn.get(f) || "").split(",")[0].trim();
+      const ask = String(d.ask || "").slice(0, 80) || String(Date.now()), conn = typeof d.do === "string" ? null : typeof d.connector === "string" && d.connector ? d.connector : own;
+      const r = await door(f, "apptools", Object.assign({ op: "use", task: job, ask }, conn ? { connector: conn } : {}));
       if (r && r.queued != null) { tell(f, { queued: { ask: r.ask } }); follow(f, r.ask); }
       else tell(f, { answer: { ask, state: "failed", ok: false, words: "It could not be asked: " + D.why(r) } });
       return;
     }
-    if (typeof d.last === "string" && A.conn.get(f)) {
+    if (typeof d.last === "string") {
       const r = await door(f, "apptools", { op: "answer", ask: d.last.slice(0, 80) });
       tell(f, { answer: Object.assign({ ask: d.last }, r || { state: null }) });
       if (r && (r.state === "waiting" || r.state === "allow")) follow(f, d.last);
       return;
     }
+    // row 272: the add-on's own store in the assistant: postMessage({keep: "key", value}) saves, postMessage({kept: "key"}) reads; answered as
+    // {kept: {key, value, at, ok}}. It lasts across switches, reloads and restarts, and is given back at the frame's start as window.addonKept.
+    if (typeof d.keep === "string" && d.keep) {
+      const r = await door(f, "keep", { op: "put", key: d.keep.slice(0, 80), value: d.value === undefined ? null : d.value });
+      tell(f, { kept: { key: d.keep, ok: !!(r && r.kept), why: r && r.kept ? undefined : D.why(r) } });
+      return;
+    }
+    if (typeof d.kept === "string" && d.kept) {
+      const r = await door(f, "keep", { op: "get", key: d.kept.slice(0, 80) });
+      tell(f, { kept: Object.assign({ key: d.kept, ok: !!r && r.ok !== false }, r || {}) });
+      return;
+    }
+    // row 274: postMessage({run: "now"}) starts its own add-on's timed part now (or {run: "now", part: its name}); {run: "state"} reads how its last
+    // run went. Answered {ran: {name, state, started, ended, ok, words, why}}: first running, then done or failed when it ends
+    if (d.run === "now" || d.run === "state") {
+      const args = Object.assign({ op: d.run }, typeof d.part === "string" && d.part ? { name: d.part.slice(0, 80) } : {});
+      const r = await door(f, "run", args);
+      tell(f, { ran: r || { state: "failed", ok: false, why: "The assistant did not answer." } });
+      if (r && r.state === "running") running(f, args.name);
+      return;
+    }
     const words = d.ask;
     if (typeof words !== "string" || !words.trim()) return;
     let r;
-    try { r = await (await fetch("/door", { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Pass": A.frames.get(f) }, body: JSON.stringify({ tool: "ask", args: { request: words.slice(0, 4000) } }) })).json(); } catch (x) { r = null; }
+    try { r = await (await fetch("/door", { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Pass": A.frames.get(f) }, body: JSON.stringify({ tool: "ask", args: { request: words } }) })).json(); } catch (x) { r = null; }
     D.note(r && r.asked ? "Your page piece asked. The answer comes in the chat." : "Your page piece could not ask: " + D.why(r), !(r && r.asked));
   });
 
@@ -143,35 +262,39 @@
         return x && (x.undone || x.repeat) ? x : { ok: false, why: D.why(x) };
       }, { cls: "sm", quiet: true, stay: true, title: a.id != null ? "Takes " + name + " off the assistant: its section and everything it does in the background. A copy is kept." :
         "Takes these instructions off the assistant." });
-      // row 267: Change, on each of your own add-ons: opens its card with its plan as built now (or its card already open), where it is changed
-      const c = lines || a.official || a.id == null ? null : D.onceButton("Change", () => changeOne(a), { cls: "sm",
-        title: "Opens " + name + "'s card with its plan as it is now, where you say what to change. Only what changes is built again." });
-      return h("div", { class: "row hideline" }, h("span", { class: "grow" }, name, a.says ? h("p", { class: "small" }, a.says) : null,
+      // row 267: Change, on each of your own add-ons: opens its card with its plan as built now (or its card already open), where it is changed;
+      // row 268: that card opens right here, under this add-on's line, where it is approved
+      const c = lines || a.official || a.id == null ? null : D.onceButton("Change", () => changeOne(a, hostFor("set:" + a.id)), { cls: "sm",
+        title: "Opens " + name + "'s card right here, with its plan as it is now: say what to change, then Approve it here. Only what changes is built again." });
+      const line = h("div", { class: "row hideline" }, h("span", { class: "grow" }, name, a.says ? h("p", { class: "small" }, a.says) : null,
         !a.why_off ? null : h("p", { class: "small" }, (a.on ? "Part of it stopped: " : "Switched off: ") + a.why_off)), h("label", { class: "tick" }, i, "On"), c, b, said);
+      return c ? [line, hostFor("set:" + a.id)] : [line];
     };
     if (lines) {
       const mine = r.list.filter((a) => a.kind === "brief");
       el.hidden = !mine.length;                                // shown apart from the rules, and only while there are any (decision 159)
-      el.replaceChildren(h("h2", {}, "Your added instructions"), h("p", { class: "small" }, "Older instructions added to the assistant before rules could do this. They are not rules: each is on until you remove it."), ...mine.map(one));
+      el.replaceChildren(h("h2", {}, "Your added instructions"), h("p", { class: "small" }, "Older instructions added to the assistant before rules could do this. They are not rules: each is on until you remove it."), ...mine.flatMap(one));
       return;
     }
     const all = Array.isArray(r.addons) ? r.addons : [], ready = all.filter((a) => a.official), own = all.filter((a) => !a.official);
     el.replaceChildren(
-      h("h3", {}, "Ready-made add-ons"), ...(ready.length ? ready.map(one) : [h("p", { class: "small" }, "None yet. They come with updates.")]),
-      h("h3", {}, "Your own add-ons"), ...(own.length ? own.map(one) : [h("p", { class: "small" }, "None yet.")]),
-      h("div", { class: "row" }, D.onceButton("Add an add-on", addOne, { cls: "main", title: "Opens a card for the new add-on, where you and your assistant work out what it should do." })));
+      h("h3", {}, "Ready-made add-ons"), ...(ready.length ? ready.flatMap(one) : [h("p", { class: "small" }, "None yet. They come with updates.")]),
+      h("h3", {}, "Your own add-ons"), ...(own.length ? own.flatMap(one) : [h("p", { class: "small" }, "None yet.")]),
+      h("div", { class: "row" }, D.onceButton("Add an add-on", () => addOne(hostFor("set:new")), { cls: "main", title: "Opens the new add-on's card right here, where you and your assistant work out what it should do and you approve it." })),
+      hostFor("set:new"));
   }
   // the add procedure (row 236): a new add-on card, and all talk about the add-on on it; never in the page chat. Its button is gone while it opens (row 263).
-  async function addOne() {
+  // Row 268: the card opens right here, under the button, never by going to Cards.
+  async function addOne(host) {
     const r = await desk.press("addon_new", {});
-    if (r && r.card != null) { D.openCard(r.card); return r; }
+    if (r && r.card != null) { await placeCard(r.card, host); return r; }
     if (r && r.repeat) return r;
     return { ok: false, why: "The add-on's card could not be opened: " + D.why(r) };
   }
-  // Change (row 267): the add-on's card, one only; the button is gone while it opens
-  async function changeOne(a) {
+  // Change (row 267): the add-on's card, one only, opened in host, where the button is (row 268); the button is gone while it opens
+  async function changeOne(a, host) {
     const r = await desk.press("addon_change", { addon: a.id });
-    if (r && r.card != null) { D.openCard(r.card); return r; }
+    if (r && r.card != null) { await placeCard(r.card, host); return r; }
     if (r && r.repeat) return r;
     return { ok: false, why: "Its card could not be opened: " + D.why(r) };
   }
@@ -180,8 +303,16 @@
       const want = decodeURIComponent((location.hash || "").slice(1));
       if (want.startsWith(ADDS)) A.want = want;           // a reload on an add-on's page comes back to it once its button is there
       load();
-      D.listeners.push((c) => { if (!c.card && !c.again) return; clearTimeout(A.timer); A.timer = setTimeout(load, 1500); });      // a change card was made or undone
+      D.listeners.push((c) => {
+        if (c.show === "place" && c.card != null) placeAsked(c);                         // row 269: a card opened for the user's words, where the user is
+        if ((c.rules || c.again) && A.rules && A.rules.box.isConnected) drawRules();     // row 270
+        const b = c.addon_run && A.boxes.get(String(c.addon));                         // row 274: its timed part ended, also on its own timer
+        if (b) door(b.frame, "run", { op: "state", name: c.addon_run }).then((r) => { if (r) tell(b.frame, { ran: r }); });
+        if (c.addon_run) return;
+        if (!c.card && !c.again) return; clearTimeout(A.timer); A.timer = setTimeout(load, 1500);      // a change card was made or undone
+      });
     },
+    shown,                                                // D.go: only the shown add-on's kept frame is visible (row 272)
     async show(el) { A.list = el; draw(el, await desk.data("additions", {})); },
     lines() { const el = h("section", { class: "glass col" }, D.empty("Reading your added instructions.")); A.lines = el; desk.data("additions", {}).then((r) => draw(el, r, true)); return el; },      // for the Rule book
     // decision 183: an add-on's own view of an item, placed on a card: its page in its frame, as on its own page, told the item with postMessage({item})

@@ -2,6 +2,34 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.40
+- You approve a change where you ask for it. Change next to an add-on in Settings opens its card right there, under the add-on, with its plan, Approve and Cancel; Add an add-on does the same. You never have to go to Cards to find it. It is the same one card: it shows in Cards only if you leave it unfinished.
+- Asking for a change inside an add-on's own section, on a card, or in the chat opens the add-on's card right where you are, to approve there. The chat no longer sends you to Settings.
+- A rule made inside an add-on waits for your Approve or Cancel inside that add-on's section, with no card in Cards. Once approved it works like any other rule.
+- Approve on an add-on's card now disappears the moment you press it and stays gone while the add-on is built, as every other button does.
+- An add-on's section no longer loads everything again each time you switch to it: it stays as it was while you look elsewhere, and each add-on keeps its own data in your assistant, so after a reload or restart it shows what it had at once and refreshes quietly. New and changed add-ons are built this way; to have one you made before draw from its kept data first, press Change next to it and ask for it.
+- An add-on is checked before it is accepted: a button or background step that calls something the app's connection does not have is sent back to be built again, and is not added if it still would not work.
+- An add-on can do anything your assistant can: its section can hand any job to your assistant (find a file, upload it, add a memo), which does it with every tool and shows the result there. A button can run the add-on's own regular job right away, show that it is running, and show what it found when it ends. Anything that sends, deletes or pays still waits for your Allow.
+- Your assistant now has every tool everywhere, and only what really matters waits for you: sending, deleting, paying, and changes outside your computer that cannot be undone. Everything else just runs, in the chat, on cards, in add-ons and in its background work, including sorting and sent mail.
+- The chat and cards can do any work you ask, write, close and park any card, archive mail at any time, and open a new add-on's card right where you are; trash and delete for good still wait for your press. Rules can archive too, since archiving can be undone.
+- Long work is never cut off by a clock: a run stops only if it has printed nothing for 10 minutes. Scheduled tasks use your normal model, can run every minute, and a run that comes due while the last is still open waits and then runs instead of being skipped.
+- Every run has your own skills and your CLAUDE.md, can read files you name with @, and can use Chrome. Your passwords, cookies and Claude sign-ins stay out of reach.
+- Runs get every server your Claude Code has, including ones set up for a project or by your organization.
+- Web pages open freely, on this computer and your home network too, and links in your mail reach your assistant whole; only the assistant's own page never opens. A link that would carry your email address, phone number or name to a site still waits for your Allow.
+- Ids in a task's answer come back whole; only real secrets are hidden. Allow works for a tool of any of your connections, and an old Claude Code gets a plain line saying to update it.
+- Work that does not read mail no longer waits while mail is not linked. A "new tools off" entry in the Claude app that cannot be matched switches nothing off.
+- An add-on can use every tool and several of your connections, do any work, run every minute, keep far more data, read other add-ons' saved data but never change another add-on, and show pictures from the web.
+- A connector add-on lets you work its items directly, in its section or on a card: fill in fields, upload a file or photo, and clear or mark an item done. The button that does it is drawn by your assistant beside the add-on, and only your own press on it does that one thing, once. Photos and files of any normal size arrive whole, from an add-on or from a card's own form.
+- When your words change a card, the reply now comes with the new card, never ahead of it, and it never tells you what the card will say.
+- Documents open full size in a new tab, from cards, mail, texts, the chat and add-ons, instead of a small viewer.
+- A card can show up to twenty views, and a card's own form can do things too, each waiting for your Allow on the card.
+- In the Broadsheet look, your own sent texts read in black.
+- On websites, clicking, typing and filling in forms just run. Only a step that sends, buys, pays, deletes, posts, signs up, books or subscribes waits for your Allow, and so does a click when nothing says what it presses.
+- New connector tools and unfamiliar programs are judged by what they really do, by your usual AI model, which may read a script before deciding. Installing a program just runs.
+- Your assistant can now change its own program files and Claude's skills folder (with a copy kept to undo). It still never touches your browser's passwords and cookies, Claude's sign-ins and settings, or the safety check itself.
+- A very long Allow is shortened to fit instead of being dropped, and an Allow with no card to show it on gets one.
+- Several calendar entries or contacts can be changed at once, and mailbox searches go past 50 results.
+
 ## 0.1.39
 - A button you press disappears at once, so you can see it was pressed and cannot press it twice: on cards, on an add-on's card, Allow, the chat's Send, and the Settings buttons that start work. If the press does not go through, the button comes back with the reason. A double click, or the same button pressed in a second open tab, is done only once.
 - A button that settles a card closes the card the moment you press it. What it does then happens out of sight; if that fails, a new card tells you what was not done and why. Buttons that leave work to show on the card keep it open: only the button you pressed goes while it works, and the card shows what came of it.

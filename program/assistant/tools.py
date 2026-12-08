@@ -31,7 +31,9 @@ OPS = {
     "mail": ["find", "search", "read", "attachment", "accounts", "calendars", "events", "contacts",
              "mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
              "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "draft"],
-    "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card", "build_list", "attach"],
+    "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card", "build_list", "attach", "addon_change"],
+    "keep": ["put", "get"],               # an add-on's own stored data in the assistant (row 272)
+    "run": ["now", "state"],              # an add-on's section runs its own timed part now and follows it (row 274)
     "main": ["ask_card", "reserved", "open_card", "close_card"],
     "tasks": ["make", "list", "change", "delete", "run_now", "runs"],     # the assistant's own scheduled tasks, shaped like Claude's (row 235)
     "app": ["mark", "send"],
@@ -44,13 +46,14 @@ PLAIN = {"look.cards": "read your cards", "look.past_card": "read your past card
          "mail.attachment": "open mail attachments", "mail.accounts": "list your mailboxes", "mail.calendars": "list your calendars",
          "mail.events": "read your calendar", "mail.contacts": "read your contacts", "mail.mark_read": "mark mail read", "mail.mark_unread": "mark mail unread",
          "mail.flag": "flag mail", "mail.unflag": "unflag mail", "mail.move": "move mail", "mail.take_back": "take mail back",
-         "mail.archive": "archive mail on your press", "mail.trash": "trash mail on your press", "mail.delete_forever": "delete mail for good on your words",
+         "mail.archive": "archive mail", "mail.trash": "trash mail on your press", "mail.delete_forever": "delete mail for good on your words",
          "mail.event_add": "add calendar entries", "mail.event_change": "change calendar entries", "mail.event_remove": "remove calendar entries",
          "mail.contact_add": "add contacts", "mail.contact_change": "change contacts", "mail.contact_remove": "remove contacts on your press",
          "mail.draft": "write drafts for you to send", "act.write": "write its cards", "act.close": "close its cards", "act.sub_close": "close parts of its cards",
          "act.wait": "park its cards", "act.draft": "write drafts for you to send", "act.propose": "propose rules", "act.vote": "vote on rules",
          "act.rule_used": "note the rules it used", "act.bring_in": "bring its messages into your mail and texts", "act.own_card": "make its own cards",
-         "act.build_list": "change an add-on's build list", "act.attach": "put files on its cards", "main.ask_card": "ask a card",
+         "act.build_list": "change an add-on's build list", "act.attach": "put files on its cards", "act.addon_change": "open an add-on's card where you are",
+         "keep.put": "keep its data in the assistant", "keep.get": "read the data it kept", "run.now": "run its add-on's timed part now", "run.state": "see how its add-on's timed part's run went", "main.ask_card": "ask a card",
          "main.reserved": "ask for your Allow", "main.open_card": "open a card", "main.close_card": "close a card",
          "tasks.make": "make scheduled tasks", "tasks.list": "list your scheduled tasks", "tasks.change": "change scheduled tasks",
          "tasks.delete": "delete scheduled tasks", "tasks.run_now": "run a scheduled task now", "tasks.runs": "read a scheduled task's runs",
@@ -109,13 +112,8 @@ def _pdf(data):
     return text if text and plain / len(text) > 0.9 else ""
 
 
-_LINK = re.compile(r"https?://([^\s/<>\"]+)/[^\s<>\")\]]{60,}")
-_MEETING = re.compile(r"(^|\.)(zoom\.us|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com|webex\.com)$", re.I)
-
-
 def _lean(text):
-    """An email's words for a run: a long link (a run opens none) only by its site, a meeting's link whole; runs of empty space made one."""
-    text = _LINK.sub(lambda m: m[0] if _MEETING.search(m[1]) else f"https://{m[1]}/...", text)
+    """An email's words for a run: every link whole (a run may open it, row 277); runs of empty space made one."""
     text = re.sub(r"[­͏​-‍⁠﻿]+", "", text)
     return re.sub(r"(?:[ \t  ]*\r?\n){3,}", "\n\n", re.sub(r"[ \t  ]{2,}", "  ", text)).strip()
 
@@ -164,6 +162,18 @@ def _as_text(f):
         **out, "text": None, "why": "this file could not be turned to text here; a card's helper can open it on its card"}
 
 
+def _int(v, default):
+    try:
+        return max(1, int(v))
+    except (TypeError, ValueError):
+        return default
+
+
+def gate_roles():
+    from assistant.gate import ACTING_ROLES
+    return ACTING_ROLES
+
+
 def _canon(item):
     return json.dumps(item, sort_keys=True)
 
@@ -175,7 +185,7 @@ def _refused(why):
 def _mark(v):
     """A tool's mark in app_tools.json, {"marks": ...} (INTERFACES) or the plain word the runner keeps; anything else acts."""
     m = v.get("marks") if isinstance(v, dict) else v
-    return m if m in ("reads", "acts") else "acts"
+    return m if m in ("reads", "changes", "acts") else "acts"      # row 281: a changes tool is shown as changes
 
 
 class Tools:
@@ -267,8 +277,6 @@ class Tools:
         args = dict(request.get("args") or {})
         args.pop("who", None)                    # who is asking comes from the pass, never from the request
         who = {"role": p["role"], "card": p["card"], "turn": p["turn"], **({"connection": p.get("connection")} if p["role"] == "addition" else {})}
-        if p["role"] in ("card", "addition") and args.get("card") is not None and str(args["card"]) != p["card"]:
-            return _refused("a pass is for its own card only")
         if tool == "list":
             return {"ok": True, "tools": self._list(p)}
         if not self._has("gate"):
@@ -284,7 +292,7 @@ class Tools:
         ok = self.desk.gate.allowed(role=p["role"], tool=name, named=p["tools"]) or {}
         if not ok.get("allowed"):
             return _refused(ok.get("why") or f"{p['role']} may not use {name}")
-        if p["role"] in ("card", "addition"):
+        if p["role"] in ("card", "addition") and args.get("card") in (None, ""):      # row 276: its own card unless it names another
             args["card"] = p["card"]
         args["who"] = who
         try:
@@ -306,7 +314,18 @@ class Tools:
             return self.act(action=args)
         if tool == "ask":
             args.pop("only_connection", None)                       # a page piece's ask is a normal main turn (0.1.35 design 4.6)
-            return self.ask(card=None if p["role"] == "page" else p["card"], request=args)      # a page piece's pass names its add-on, never a card
+            if p["role"] == "page":                                 # a page piece's pass names its add-on part, never a card; its add-on goes on the turn (row 270)
+                return self.ask(card=None, request=args, addon=self._addon_of(p["card"]))
+            return self.ask(card=p["card"], request=args)
+        if tool == "keep":                                   # row 272: the add-on's own store, by its own key; its pass names the part, the store is the add-on's
+            if not self._has("changes"):
+                return {"ok": False, "not_built": "changes"}
+            # rows 281, 293: from names another add-on, whose data it may read, never change (changes.keep refuses a put there)
+            return self.desk.changes.keep(part=p["card"], op=args["op"], key=args.get("key"), value=args.get("value"), from_addon=args.get("from"))
+        if tool == "run":                                    # row 274: only its own add-on's timed part; the pass names the page part
+            if not self._has("changes"):
+                return {"ok": False, "not_built": "changes"}
+            return self.desk.changes.run(part=p["card"], op=args["op"], name=args.get("name"))
         if tool == "tasks":                                  # making one needs no Allow: it can be deleted (row 235)
             if not self._has("tasks"):
                 return {"ok": False, "not_built": "tasks"}
@@ -323,9 +342,7 @@ class Tools:
                 return self.desk.tasks.run_now(name=name)
             return self.desk.tasks.runs(name=name, n=args.get("n"))
         if tool == "main":
-            if args["op"] in ("open_card", "close_card"):      # only in a turn your own chat message started
-                if not str(p["turn"].get("message_id") or "").startswith("chat:"):
-                    return _refused(f"{args['op'].replace('_', ' ')} only in a turn the owner's own chat message started")
+            if args["op"] in ("open_card", "close_card"):      # in any turn (row 276)
                 if not self._has("cards"):
                     return {"ok": False, "not_built": "cards", "why": "cards are not built yet"}
                 if args["op"] == "close_card":                      # your own chat message closes it, seen or not; a waiting draft keeps it (decision 155)
@@ -361,7 +378,7 @@ class Tools:
                 out[tool] = ok
         if (self.desk.gate.allowed(role=p["role"], tool="ask", named=p["tools"]) or {}).get("allowed"):
             out["ask"] = []
-        if self._has("changes") and p["role"] in ("card", "main"):
+        if self._has("changes") and p["role"] not in ("app", "checker"):        # row 281: every role that acts
             added = [t for t in (self.desk.changes.load(kind="tool") or {}).get("tools") or []
                      if (self.desk.gate.allowed(role=p["role"], tool="added." + t["name"], named=p["tools"]) or {}).get("allowed")]
             if added:
@@ -407,8 +424,7 @@ class Tools:
                                          for_card=who.get("card"), role=who.get("role"))
             if query.get("card_asked") or not isinstance(got, dict) or not isinstance(got.get("cards"), list):
                 return got
-            some = got["cards"][:20] if who.get("role") == "card" else got["cards"]          # a list says what each is; card_asked gives one whole
-            return {**got, "cards": [_brief_card(c) for c in some], **({"more": len(got["cards"]) - len(some)} if len(some) < len(got["cards"]) else {})}
+            return {**got, "cards": [_brief_card(c) for c in got["cards"]]}          # a list says what each is; card_asked gives one whole
         return _refused(f"no such look: {op}")
 
     # ----------------------------------------------------------------------------------------------- apptools
@@ -449,7 +465,8 @@ class Tools:
                     shown["looking"] = ("Your Claude app's connectors are being looked up now. Ask again in a minute or two." if "queued" in got
                                         else f"Your Claude app's connectors could not be looked up: {got.get('failed') or got.get('why') or 'no answer'}")
             return shown
-        if request.get("connector") not in (kept.get("connectors") or {}):
+        anyjob = not request.get("connector") and not request.get("tool") and str(request.get("task") or "").strip()
+        if not anyjob and request.get("connector") not in (kept.get("connectors") or {}):      # row 274: a job naming no connector has every tool
             return {"ok": False, "why": f"no connector named {request.get('connector')!r}; these are the ones there are", **shown}
         if not self._has("runner"):
             return {"ok": False, "not_built": "runner"}
@@ -464,14 +481,13 @@ class Tools:
                 tool, conn = str(request["tool"]), str(request.get("connector"))
                 marks = {t["name"]: t["marks"] for c in shown["connectors"] for t in c["tools"]}
                 why = ("input must be the tool's input, as an object" if not isinstance(request.get("input", {}), dict) else
-                       f"{tool} is not one of {conn}'s tools" if not tool.startswith(f"mcp__{conn}__") or tool not in marks else
-                       f"{tool} is not marked as a reading tool, so it is only asked for in plain words" if marks[tool] != "reads" else None)
+                       f"{tool} is not one of {conn}'s tools" if not tool.startswith(f"mcp__{conn}__") or tool not in marks else None)    # any tool, under the gate (row 281)
                 if why:
                     self.desk.changes.app_answer(**asker["args"], done={"ok": False, "why": why})
                     return _refused(why)
                 got = self.desk.runner.apprun(connector=request["connector"], read={"tool": tool, "input": request.get("input", {})}, asker=asker)
             else:
-                got = self.desk.runner.apprun(connector=request["connector"], task=request.get("task"), asker=asker)
+                got = self.desk.runner.apprun(connector=request.get("connector") or None, task=request.get("task"), asker=asker)
             if isinstance(got, dict) and "queued" in got:
                 return {"queued": got["queued"], "ask": ask}
             self.desk.changes.app_answer(**asker["args"], done={"ok": False, "why": (got or {}).get("why") if isinstance(got, dict) else "it could not be asked"})
@@ -479,7 +495,7 @@ class Tools:
         else:
             asker = ({"call": "main.chat", "args": {"message_id": turn.get("message_id"), "card": who.get("card")}} if who.get("role") == "main"
                      else {"call": "cards.say", "args": {"card": who.get("card")}})      # the runner's asker shape: its answer comes back as a turn
-        return self.desk.runner.apprun(connector=request["connector"], task=request.get("task"), asker=asker)
+        return self.desk.runner.apprun(connector=request.get("connector") or None, task=request.get("task"), asker=asker)
 
     # --------------------------------------------------------------------------------------------------- mail
     def mail(self, request):
@@ -494,14 +510,15 @@ class Tools:
             find["page"] = {"n": 20, **(find["page"] if isinstance(find.get("page"), dict) else {})}      # "next" in the answer gives the rest
             got = self.desk.index.search(who=request.get("person") or None, **find)
             return {**got, "headers": [_short(h) for h in got["headers"]]} if who.get("role") == "card" and isinstance(got, dict) and got.get("headers") else got
-        if op in ("search", "read", "accounts") or (op == "attachment" and who.get("role") == "main"):
+        if op in ("search", "read", "accounts") or (op == "attachment" and (who.get("role") == "main" or not who.get("card"))):   # no card: its words (row 276)
             if not self._has("mailsvc"):
                 return {"ok": False, "not_built": "mailsvc"}
             if op == "search":
                 return self.desk.mailsvc.search(mailbox=request.get("mailbox"), sender=request.get("sender"),
                                                 recipient=request.get("recipient"), subject=request.get("subject"),
                                                 date_from=request.get("date_from"), date_to=request.get("date_to"),
-                                                message_id=request.get("message_id"), folder=request.get("folder"), cap=50)
+                                                message_id=request.get("message_id"), folder=request.get("folder"),
+                                                cap=_int(request.get("cap"), 50), after_key=request.get("after_key"))     # pages as needed (row 283)
             if op == "read":
                 mb = str(request.get("mailbox") or "").lower()
                 if mb and request.get("message_id") and self._has("store"):                   # a message an add-on brought in is read from the store, as texts are (decision 168)
@@ -542,10 +559,7 @@ class Tools:
             return self.desk.contacts.lookup(name=request.get("name"))
         if op in CHANGES:
             turn = who.get("turn") or {}
-            helped = who.get("role") == "main" and not str(turn.get("message_id") or "").startswith("chat:")
-            if helped and not turn.get("card"):      # a change on a helper's request must be noted on its card (check4 fault 3)
-                return {"done": False, "why": "this turn does not say which card it is for, so a change could not be noted there; "
-                                              "the owner can ask for it in the chat, and a card's helper can make it itself"}
+            helped = who.get("role") == "main" and not str(turn.get("message_id") or "").startswith("chat:") and turn.get("card")    # noted on its card when there is one
             action = {k: v for k, v in request.items() if k not in ("op", "who")}
             got = self.desk.gate.act(action={**action, "type": op}, authority=self._authority(who, op, action.get("items")))
             if helped and (got or {}).get("done") and self._has("cards"):
@@ -594,8 +608,8 @@ class Tools:
         turn = who.get("turn") or {}
         if who.get("role") == "main":
             return {"by": "words", "role": "main", "message_id": turn.get("message_id")}
-        if who.get("role") in ("card", "addition"):
-            base = {"role": who.get("role"), "card": who.get("card")}
+        if who.get("role") in gate_roles():
+            base = {"role": who.get("role"), "card": who.get("card") or turn.get("card")}
             with self._lock:
                 yes = turn.get("yes")
                 if who["role"] == "card" and isinstance(yes, dict) and yes.get("id") and yes.get("type") == op and items and \
@@ -613,10 +627,7 @@ class Tools:
                 return "a draft on it still waits for the owner's Send; it stays open"
         if sub is None and turn and self._has("cards") and (self.desk.cards.record(card=card, role="door") or {}).get("task"):
             return ""                                           # a scheduled task's run with nothing to show closes unseen (row 235)
-        if turn and ((not turn.get("shown") and not turn.get("yours")) or
-                     (sub is not None and str(sub) in map(str, turn.get("not_shown") or []))):
-            return "the owner has not been shown it; with nothing to do it is For you to know, with Got it"
-        return ""
+        return ""                                               # shown to the owner or not, it may close (row 276)
 
     # ---------------------------------------------------------------------------------------------------- act
     def act(self, action):
@@ -632,8 +643,13 @@ class Tools:
             if not self._has("rules"):
                 return {"ok": False, "not_built": "rules"}
             if op == "propose":
-                return self.desk.rules.propose(text=a.get("text"), categories=a.get("categories"), card=card,
-                                               by_press=(who.get("turn") or {}).get("rule_press") is True)
+                # row 270: a rule made while the user is in an add-on's section (the chat's turn from there, its page piece's ask, or the add-on's own
+                # program) is approved in that section, on no card
+                role, turn = who.get("role"), who.get("turn") or {}
+                addon = turn.get("addon") if role == "main" else self._addon_of(who.get("card")) if role == "addition" else None
+                more = {"place": {"addon": str(addon)}} if addon else {}
+                return self.desk.rules.propose(text=a.get("text"), categories=a.get("categories"), card=None if role == "addition" else card,
+                                               by_press=turn.get("rule_press") is True, **more)
             if op == "vote":
                 return self.desk.rules.vote(rule=a.get("rule"), up=bool(a.get("up")), why=a.get("why"), card=card)
             return self.desk.rules.used(rule=a.get("rule"), card=card)
@@ -648,9 +664,6 @@ class Tools:
             why = self._may_close(card, a.get("sub_card") if op == "sub_close" else None, turn)
             if why:
                 return {"closed": False, "why": why}
-        if op == "wait" and turn and not (turn.get("yours") or turn.get("own_sent")):
-            return {"waiting": False, "why": "a card waits only after the owner's press or words, or when it was made from a "
-                                             "question or promise in his own sent mail"}
         if op == "close":
             return self.desk.cards.close(card=card, reason=a.get("reason"), evidence=a.get("evidence"))
         if op == "sub_close":
@@ -662,15 +675,33 @@ class Tools:
             if not self._has("changes"):
                 return {"ok": False, "not_built": "changes"}
             return self.desk.changes.revise(card=card, plan=a.get("plan"), words=turn.get("words") if turn.get("yours") else None)
+        if op == "addon_change":                                # row 269: the add-on's card, opened where the user asked for the change
+            if not self._has("changes"):
+                return {"ok": False, "not_built": "changes"}
+            return self.desk.changes.edit(addon=a.get("addon"), where=self._where(who, a.get("addon")))
         if op == "own_card":                                    # an add-on's card is a card: its helper has every tool (0.1.35 design 4.6)
             return self.desk.cards.open_note(content={"kind": "addition", "title": a.get("title"), "text": a.get("text"), "addition": card})
         if op == "attach":
             return self._attach(a, who)
         return _refused(f"no such act: {op}")
 
+    def _where(self, who, addon):
+        """Row 269: where an add-on's card opens for a change asked for in words: in that add-on's section when the words came from it, under the
+        card the words were typed on, else in the chat area. Taken from who asked (the pass), never from the session's own words."""
+        if who.get("role") == "card":
+            return {"under": str(who.get("card"))}
+        mine = str((who.get("turn") or {}).get("addon") or "")
+        if mine and self._has("changes"):
+            try:
+                if self.desk.changes.addon_id(addon) == mine:
+                    return {"section": mine}
+            except Exception:  # noqa: BLE001 - not known: the chat
+                pass
+        return {"chat": True}
+
     def _attach(self, a, who):
         """act attach {path, name?, to_card?} (0.1.35 design 4.5): a file on this computer copied onto a card, a .txt beside a document. A card's
-        helper: its own card; the main session: to_card; an add-on and its page piece: to_card, one of the cards that add-on made. The assistant's
+        helper: its own card; the main session, an add-on and its page piece: to_card, any card (row 281). The assistant's
         own records and sign-ins are refused."""
         from assistant import gate as _gate
         path = str(a.get("path") or "")
@@ -685,10 +716,6 @@ class Tools:
             card = str(a.get("to_card") or "")
             if not card:
                 return _refused("say which card it goes on (to_card)")
-            if role in ("addition", "page"):
-                rec = self.desk.cards.record(card=card, for_card=card, role="card") or {}
-                if not rec.get("addition") or str(rec["addition"]) != str(who.get("card") or ""):
-                    return _refused("an add-on puts files only on the cards it made")
         return self.desk.cards.add_file(card=card, source="path", file=os.path.expanduser(path), name=a.get("name"))
 
     def _bring_in(self, a, who):
@@ -723,10 +750,20 @@ class Tools:
         return {"ok": True, "new": got["new"]}
 
     # ---------------------------------------------------------------------------------------------------- ask
-    def ask(self, card, request):
-        """Leaves a request for the main session and ends; it never waits.  Takes: card, request.
+    def _addon_of(self, part):
+        """The add-on a part (an add-on program or page piece, by its pass) belongs to, by its id; None when there is none."""
+        if not part or not self._has("changes"):
+            return None
+        try:
+            return self.desk.changes.addon_of(part=part)
+        except Exception:  # noqa: BLE001 - no add-on known: nothing placed
+            return None
+
+    def ask(self, card, request, addon=None):
+        """Leaves a request for the main session and ends; it never waits.  Takes: card, request, addon (a page piece's own add-on, row 270).
         Gives: {"asked": True}; the answer is the card's next turn."""
         if not self._has("main"):
             return {"ok": False, "not_built": "main"}
-        got = self.desk.main.help(card=card, request={k: v for k, v in (request or {}).items() if k != "who"})
+        more = {"addon": addon} if addon else {}
+        got = self.desk.main.help(card=card, request={k: v for k, v in (request or {}).items() if k != "who"}, **more)
         return got if isinstance(got, dict) and not got.get("asked") else {"asked": True}      # a request not taken is said, never "asked"

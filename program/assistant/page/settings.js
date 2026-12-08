@@ -223,7 +223,7 @@
       };
       const on = h("input", { type: "checkbox" }); on.checked = !!t.on;
       on.onchange = async () => { const want = on.checked; if (!(await put({ on: want }, want ? "On." : "Off."))) on.checked = !want; };
-      const run = D.onceButton("Run now", async () => { const x = await desk.press("task_run", { name: t.name }); if (x && x.repeat) return x; said.textContent = x && x.card != null ? "Started. Its card comes in when it is written." : "Not started: " + D.why(x); past(runs, t.name); return x && x.card != null ? x : { ok: false, why: D.why(x) }; }, { cls: "sm", quiet: true });
+      const run = D.onceButton("Run now", async () => { const x = await desk.press("task_run", { name: t.name }); if (x && x.repeat) return x; said.textContent = x && x.card != null ? "Started. Its card comes in when it is written." : x && x.waits ? "It waits for its last run to end, then runs by itself." : "Not started: " + D.why(x); past(runs, t.name); return x && (x.card != null || x.waits) ? x : { ok: false, why: D.why(x) }; }, { cls: "sm", quiet: true });
       const del = D.onceButton("Delete", async () => { const x = await desk.press("task_delete", { name: t.name }); if (x && x.deleted) tasks(el); else if (!(x && x.repeat)) said.textContent = "Not deleted: " + D.why(x); return x && (x.deleted || x.repeat) ? x : { ok: false, why: D.why(x) }; }, { cls: "sm", quiet: true, stay: true, title: "It runs no more. Cards it made stay." });
       nextIs(t.on && t.next); past(runs, t.name);
       return h("div", { class: "col hideline", "data-task": t.name }, text("Name", t.title, false, "title"), text("What it does", t.prompt, true, "prompt"), text("When", t.says, false, "when"), next,
@@ -235,7 +235,7 @@
     if (D.bad(r) || !Array.isArray(r.runs)) { el.replaceChildren(h("p", { class: "small" }, "Its runs could not be read. " + D.why(r))); return; }
     if (!r.runs.length) { el.replaceChildren(h("p", { class: "small" }, "It has not run yet.")); return; }
     el.replaceChildren(...r.runs.map((x) => h("div", { class: "row" }, h("span", { class: "grow small" }, String(x.at).replace("T", " at ") + (x.by === "you" ? ", run by you: " : ": ") +
-      (x.state === "failed" ? "it did not start. " + (x.why || "") : x.state === "skipped" ? "skipped: " + (x.why || "") + "." : x.card_state === "closed" ? "its card is closed." : "its card is open.")),
+      (x.state === "failed" ? "it did not start. " + (x.why || "") : x.state === "skipped" ? "skipped: " + (x.why || "") + "." : x.state === "waiting" ? "waited: " + (x.why || "") + "." : x.card_state === "closed" ? "its card is closed." : "its card is open.")),
       x.card != null && x.state !== "failed" ? D.button("Open its card", () => D.openCard(x.card), "sm") : null)));
   }
 
