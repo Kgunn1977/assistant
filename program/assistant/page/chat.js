@@ -1,7 +1,7 @@
 // The top chat: what you type and the answers, what was done with its Undo, drafts waiting for your Send, and lists that wait for one press.
 "use strict";
 (function () {
-  const C = { lines: [], more: false, extra: [], lists: new Map(), open: false, busy: false, rules: null, answered: new Set() };
+  const C = { lines: [], more: false, extra: [], lists: new Map(), open: false, busy: false, rules: null, answered: new Set(), queue: Promise.resolve() };
   const SHOWN = innerWidth <= 600 ? 1 : 4;                              // lines in view until you ask for earlier ones
 
   async function load(before) {
@@ -33,24 +33,35 @@
     return b;
   }
 
-  // row 317: the last line's questions, one button per lettered answer, at the bottom of the chat; a press sends "<n><k>" (like 1a) as the user's
-  // message and its question's buttons are gone at once. Only the last line's, and only while nothing was said after it.
+  // row 317: questions, one button per lettered answer, at the bottom of the chat; a press sends "<n><k>" (like 1a) as the user's message.
+  // row 348: the buttons are the newest assistant line's that has questions; a newer line with questions replaces them, a line without leaves
+  // them. Each question's buttons stay until that question is answered: its own press, or a later user line (not one that failed) made only of
+  // number-letter answers like "1c", "1 c" or "1c, 2a", where the letter is one of that question's answers. A press takes away only that
+  // question's buttons; presses go out one after another in the order pressed, also while another is sending; a failed send puts its buttons back.
+  const PAIRS = /^\s*(?:\d+\s?[a-z](?![a-z0-9])[\s,;.]*)+$/i;
+  function typed(lines, at) {
+    const got = new Set();
+    for (const l of lines.slice(at + 1)) {
+      if (l.who !== "you" || l.failed || !PAIRS.test(String(l.words || ""))) continue;
+      for (const m of String(l.words).matchAll(/(\d+)\s?([a-z])/gi)) got.add(m[1] + ":" + m[2].toLowerCase());
+    }
+    return got;
+  }
   function asks() {
-    const last = C.lines[C.lines.length - 1];
-    if (!last || last.who === "you" || !Array.isArray(last.asks) || !last.asks.length) return null;
-    const open = last.asks.filter((q) => !C.answered.has(last.line + ":" + q.n));
+    let at = C.lines.length - 1;
+    while (at >= 0 && !(C.lines[at].who !== "you" && Array.isArray(C.lines[at].asks) && C.lines[at].asks.length)) at--;
+    if (at < 0) return null;
+    const last = C.lines[at], typedIn = typed(C.lines, at);
+    const open = last.asks.filter((q) => !C.answered.has(last.line + ":" + q.n) && !(q.answers || []).some((a) => typedIn.has(q.n + ":" + String(a.k).toLowerCase())));
     if (!open.length) return null;
     return h("div", { class: "col chatasks", "data-line": String(last.line) }, open.map((q) => {
       const row = h("div", { class: "row", "data-ask": String(q.n) }, h("span", { class: "small grow" }, q.n + ". " + String(q.q || "")));
       for (const a of q.answers || []) {
         const said = String(q.n) + String(a.k);
-        row.append(h("button", { type: "button", class: "btn sm", title: "Sends " + said + " as your answer", on: { click: async (e) => {
-          if (C.busy) return;
-          C.answered.add(last.line + ":" + q.n); row.remove();                                  // gone at once (row 263)
-          C.busy = true;
-          const ok = await send(said, D.section === "cards" ? D.cards.current() : null);
-          C.busy = false;
-          if (!ok) { C.answered.delete(last.line + ":" + q.n); draw(); }
+        row.append(h("button", { type: "button", class: "btn sm", title: "Sends " + said + " as your answer", on: { click: () => {
+          const key = last.line + ":" + q.n, card = D.section === "cards" ? D.cards.current() : null;
+          C.answered.add(key); row.remove();                                                 // only this question's buttons go (rows 263, 348)
+          C.queue = C.queue.then(() => send(said, card)).then((ok) => { if (!ok) { C.answered.delete(key); draw(); } }, () => { C.answered.delete(key); draw(); });
         } } }, said + ". " + String(a.say || "")));
       }
       return row;

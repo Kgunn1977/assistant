@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.42
+- The answer buttons in the chat stay up until each question is answered. Pressing one answer takes away only that question's buttons, and you can press the next one straight away.
+
 ## 0.1.41
 - Add-ons are built and changed only from Settings, under Add-ons: Add an add-on opens a new, empty add-on in its own section, and Change next to an add-on opens that add-on's section. There is no add-on card any more. Asked anywhere else, the assistant says where those buttons are.
 - In that section you talk the add-on over in the chat at its top, with the builder, and the add-on grows in front of you after each answer. The whole talk is kept word for word, also across restarts, and the builder sees all of it each time.
