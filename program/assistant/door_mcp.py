@@ -30,9 +30,8 @@ HELP = {
            "draft an email or text; propose (text, categories), vote on (rule, up, why) or note the use of a rule (rule_used: rule); for an "
            "addition, bring_in (message) and own_card (title, text); attach (path: a file on this computer, name: what to call it, to_card: the card, "
            "for the main session and an add-on) puts the file on the card, where a file view shows it (views: {kind: file, source: {card_file: its name}}); "
-           "on an add-on's change card, after the user's words there change what it builds (also after a build that was not made), "
-           "build_list (plan: the whole new plan, every part; it answers with the add-on's true state); addon_change (addon: its name or id, or \"new\" for a new add-on) opens "
-           "an add-on's own card right where the user asked, to talk it over and approve it there.",
+           "build_list (plan: the whole plan of the add-on being built, every part) is only for the builder of an add-on in building mode, "
+           "started from its button in Settings: each part is taken in at once and its folder made.",
     "keep": "An add-on's own stored data in the assistant, by its own key: put (key, value: any JSON) keeps it, get (key) gives it back; get (from: another add-on's name, key) reads that add-on's data, never changes it; "
             "it survives switching, reloads and restarts.",
     "run": "An add-on's section runs its own add-on's timed part now: now (name: the part; none: its one timed part) starts it, or follows the "
@@ -69,7 +68,7 @@ FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops i
              **dict.fromkeys(("contact_add", "contact_change", "contact_remove"), "items contact"), "draft": _DRAFT},
     "act": {"write": "content", "close": "reason evidence", "sub_close": "sub_card reason evidence", "wait": "sub_card until whose", "draft": _DRAFT,
             "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text", "build_list": "plan",
-            "attach": "path name to_card", "addon_change": "addon"},
+            "attach": "path name to_card"},
     "keep": {"put": "key value", "get": "key from"},
     "run": {"now": "name", "state": "name"},
     "main": {"ask_card": "card_asked question", "reserved": "tool input why", "open_card": _MSG + " channel thread", "close_card": "card_asked"},

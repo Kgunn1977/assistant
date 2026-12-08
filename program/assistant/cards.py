@@ -23,7 +23,7 @@ import uuid
 from html.parser import HTMLParser
 
 from assistant import dbx
-from assistant.changes import code_words
+from assistant.changes import ONLY_SETTINGS, code_words
 from assistant.index import line
 
 NOTE = "#note:"             # a message a rule gives its own card: the card's thread is the conversation, this, and the message's id
@@ -122,40 +122,6 @@ TAGS = {"need": "Needs your OK", "q": "Question", "fyi": "For you to know"}
 NOTE_TAGS = {"question": ("q", "Question"), "junk": ("q", "Question"), "problem": ("need", "Problem"), "summary": ("fyi", "Summary"), "change": ("need", "Change"),
              "allow": ("need", "Needs your OK"), "app_send": ("need", "Needs your OK")}
 CARD_FORMAT = 1                      # raise by one when a change in this program changes how a card is written or shown
-ADDON_CARD = ("This card is one add-on. What an add-on is (row 262): 1. one extra section of the assistant, alongside Cards, Mail, Texts, Calendar and "
-              "Contacts, exactly one, never none and never more; 2. made only on this card, which the Add an add-on button in Settings opened, and "
-              "changed only on this same card, which opens right where the user asks for the change (in Settings, in its own section, under a card, "
-              "or in the chat) and is approved there: regular "
-              "work and repeated tasks (like a daily report) are not add-ons, the user asks the assistant for those; 3. its section is where the user "
-              "uses it (for a chat app, a regular message view); 4. whatever it needs to work (bringing messages in, sending replies, background work) "
-              "lives inside it and never shows as its own thing, and cards it makes go into the normal Cards section, like mail and texts; 5. it follows "
-              "the user's rules like anything else, and the user takes it off with one Remove. "
-              "The assistant draws this card itself from the plan: never write it, and never give it buttons. Its top line asks what the user would like "
-              "to do, its bullets are the plan, and its State line says where it stands: not built yet, being built, built, or not made and why. "
-              "Every reply in which the user says anything about what the add-on should do, from the very first, calls act build_list first with the "
-              "whole plan as it stands, every part, so the bullets show it at once; a part the user's words did not change is repeated word for word, "
-              "since a part that reads differently is built again; then answer in a few plain words. Also while it is being built: "
-              "build_list takes the changed plan in and the changed or added part is built when the build before it ends; never say the plan cannot "
-              "change. Say the add-on's state only as the State line or build_list's answer says it, never from memory. Never change the plan without "
-              "the user's words. Work out with the user, one short question at a time, what the add-on should do. An add-on has every tool Claude has, "
-              "as any card's helper does (row 274): its section and its parts hand any job to the assistant (find a file, upload it with a "
-              "connector, add a memo, run its own timed part now), which runs it with every tool and gives the result back, so never plan or say "
-              "that an add-on has no way to do what Claude can do; what sends, deletes or pays waits for the user's press. When it works in an app, it uses a connection the "
-              "user has already hooked up to Claude (apptools list shows them): ask which. If none fits, say to connect it to Claude first (in the "
-              "Claude app, under its connectors), then come back, and stop there. The plan: a title that is the add-on's name as the user would say it, "
-              "one to three words (like Slack); what the add-on does as a whole; and the fewest parts that do the job, each with what it does, its "
-              "kind, a name of small letters, digits and dashes that never starts with as-, and connection set to the connectors it works in (as many as "
-              "it needs). Exactly one part is kind page: its one section, which draws the app's own items itself and can use every tool, reads freely and "
-              "acts only after the user's press. A connector add-on lets the user work each item it shows directly, wherever the connection has a tool "
-              "for it (row 305): fill in the item's fields, upload a file or photo to it, and clear it or mark it done, from its section and from the "
-              "cards it makes; the page part's acts lists each such tool by its full name, and the user's press on the button the assistant draws "
-              "beside the section is the OK for that one act. Its section keeps what it shows in the assistant's database (row 272): it draws at once from what it kept, then refreshes in "
-              "the background and keeps the new data, so it is never blank and never fetches everything again each time it is opened. "
-              "When its app carries messages between people, one way in brings every message in and out into the assistant's messages: one "
-              "part, kind timed job on the same connection, as often as the user wants (every minute or more); never a second part that also brings them in. Cards for those messages "
-              "come from the assistant's normal sorting into the Cards section, never from a part of their own. No two parts do the same job. "
-              "Something the user wants done on a schedule is a scheduled task (tasks make), never an add-on. Never ask whether to keep a part the "
-              "add-on needs; its pass comes with its connection, so never ask about passes.")
 CARD_BRIEFS = ("card.md", "card_check.md", "card_edit.md", "writing.md")    # the briefs that write a card; a change in any of them rebuilds the cards
 STD = {"got": ("Got it", "Closes this card. Nothing is sent."),
        "hide": ("Hide these", "No more cards for mail like this. It still arrives in your mailbox."),
@@ -582,9 +548,6 @@ class Cards:
         if n not in self._mine:
             again = "The assistant stopped while this was being asked, so it may have been asked before. Look first at what is already done."
             message = {"note": again, "of": message}
-        if str(c.get("note_key") or "").startswith("change-"):         # an add-on's card carries its own instruction, never the card brief (decision 181)
-            built = c.get("helper_note")                                # a built add-on's Change card: its plan as built now (row 267)
-            message = {"note": ADDON_CARD + ("\n\n" + built if built else ""), "of": message}      # a note around the user's words (decision 204)
         call = {"button": "cards.press", "closing": "cards.press", "words": "cards.say", "main_question": "cards.say"}.get(r["kind"], "cards.judge")
         return self.desk.runner.helper(card=str(r["card"]), message=message, kind="button" if r["kind"] == "closing" else r["kind"], sub_card=d.get("sub"), messages=d.get("messages") or [],
                                        yes=d.get("yes"), yours=bool(d.get("yours")), own_sent=bool(c.get("own_sent")), date=d.get("date"),
@@ -943,7 +906,7 @@ class Cards:
         if c is None or c["status"] == "closed":
             return {"received": False, "why": "this card is closed" if c else "no such card"}
         if str(c.get("note_key") or "").startswith("change-") and c.get("as_is"):     # row 257: an add-on's card is drawn by the assistant
-            return {"received": False, "why": "the assistant draws this add-on's card from its plan; change the plan with build_list and answer in words"}
+            return {"received": False, "why": "the assistant draws this card itself; answer in words. " + ONLY_SETTINGS}
         clean = self._clean(content, c, msgs)
         if isinstance(clean, str):
             return {"received": False, "why": clean}

@@ -3,8 +3,8 @@
     "tbtestkit4@local.test": {
       "updates": [
         {
-          "version": "0.1.40",
-          "update_link": "https://raw.githubusercontent.com/Kgunn1977/assistant/main/addon/assistant-for-thunderbird-0.1.40.xpi"
+          "version": "0.1.41",
+          "update_link": "https://raw.githubusercontent.com/Kgunn1977/assistant/main/addon/assistant-for-thunderbird-0.1.41.xpi"
         }
       ]
     }

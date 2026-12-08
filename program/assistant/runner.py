@@ -240,6 +240,8 @@ def _key(job):
     """What may have only one turn at a time: a card (its helper, its edit and its check), the main session."""
     if job["role"] == "main":
         return "main"
+    if job.get("session"):                                     # a building's builder session (row 316)
+        return job["session"]
     return "card:" + job["card"] if job["card"] and (job["role"] == "card" or job["brief"] in CARD_JOBS) else None
 
 
@@ -360,11 +362,28 @@ class Runner:
         return {"shown": False, "not_shown": [str(s.get("sub_card")) for s in subs if isinstance(s, dict)]}
 
     # --------------------------------------------------------------------------------------------------------- once
-    def once(self, brief=None, input=None, asker=None, yours=False, card=None, messages=None, folder=None, job=None):  # noqa: A002 - the map's word
+    def once(self, brief=None, input=None, asker=None, yours=False, card=None, messages=None, folder=None, job=None, addon=None):  # noqa: A002 - the map's word
         """A single run with no memory.  Takes: brief (card_edit, card_check, sorting, sent, rule_check, style, area_name, builder), input (words, or anything JSON-able),
         asker {"call", "args"}, yours (the check of a turn your press or words started, or your Approve), card, messages (what it reads: store
-        numbers; for sorting {id, mailbox, message_id, date, channel, thread} each), folder (builder: its additions folder, a full path).
+        numbers; for sorting {id, mailbox, message_id, date, channel, thread} each), folder (builder: its additions folder, a full path),
+        addon (builder in building mode, row 316: "<add-on id>:<its building's number>": the run keeps one session for that building, resumed
+        each turn, and its pass says which add-on it builds).
         Gives: {"queued": job}; its answer goes to the asker.  Internal: job, as in helper."""
+        if job is None and addon is not None:
+            if brief != "builder":
+                raise ValueError("only a builder run keeps a building's session")
+            aid = str(addon).rsplit(":", 1)[0]
+            made = self._job(ONCE[brief], brief, message=input, yours=yours, asker=asker, folder=folder,
+                             turn={"yours": bool(yours), "addon": aid, "building": True})
+            if not (folder and os.path.isabs(folder) and os.path.isdir(folder)):
+                raise ValueError("a builder run names its additions folder")
+            made["session"] = "build:" + str(addon)
+            made["owner"] = "build-" + str(addon)      # row 259: what its turns raise waiting for an Allow closes when its building ends
+            return self.take_turn(job=made)
+        if job is not None and job.get("session"):
+            fill = {"first name": self.desk.settings.get("first_name"), "areas": self.desk.settings.get("areas")}
+            out = self.take_turn(job=job, fill=fill)
+            return self.take_turn(job=job, fill=fill, new=True) if out.get("gone") else out      # its input holds the whole talk, so a new one loses nothing
         if job is None:
             if brief not in ONCE:
                 raise ValueError(f"no such brief for a single run: {brief}")
@@ -403,7 +422,7 @@ class Runner:
 
     # ------------------------------------------------------------------------------------------- apprun (note 49)
     def apprun(self, connector=None, task=None, asker=None, action=None, press=None, job=None, read=None):
-        """A task run (0.1.35 design 4.6): every tool under the gate, with the connector it names first, on the assistant's own normal sign-in in
+        """A task run (0.1.35 design 4.6): every tool under the gate, with the connectors it names first (one, or several split by commas, row 314), on the assistant's own normal sign-in in
         %USERPROFILE%\\.assistant-app; what sends, deletes or pays waits for the user's Allow on the asking card.
         Takes: connector (its server name, as in its tools' names; none for a job that names none, row 274), task (what to look up or do, in plain words), asker {"call", "args"} (the asking
         card's cards.say, main.chat or an add-on's changes.app_answer); or read {tool, input} instead of task: an exact read, one reading tool called once with that input, its own
@@ -1022,6 +1041,8 @@ class Runner:
             self._told(job, "failed", "cards.failed", lambda: self.desk.cards.failed(card=card, why=why))
         elif job["brief"] == "sorting":
             self._open_each(job)
+        elif job["brief"] == "builder" and job.get("session"):
+            self._chat_failed(job, why)                         # a building's turn (row 316): the chat says so and offers the words again
         elif job["brief"] == "builder":
             self._told(job, "undo", "changes.undo", lambda: self.desk.changes.undo(change=args.get("change")))
         elif job["brief"] in ("rule_check", "style"):
@@ -1059,9 +1080,12 @@ class Runner:
 
     def _chat_failed(self, job, why):
         """The chat says a main session turn did not go through, and offers your own message to send again."""
-        own = job["turn"].get("message_id")
+        own, said = job["turn"].get("message_id"), job["message"]
+        if job.get("session"):                                  # a building's builder turn: the user's own words, never the run's whole input
+            args = (job.get("asker") or {}).get("args") or {}
+            own, said = args.get("message_id") or None, args.get("words")
         self._told(job, "chat", "web.refresh", lambda: self.desk.web.refresh(change={
-            "chat": {"failed": why, "message_id": own, "send_again": job["message"] if own else None}}))
+            "chat": {"failed": why, "message_id": own, "send_again": said if own else None}}))
 
     def _answer(self, job, done, untold=False):
         """Saved before it is handed on. untold: what the failure's kind asks (_failed) is still to do."""
@@ -1162,7 +1186,7 @@ class Runner:
             if self._app_signin_check():
                 return {"held": "signin", "first": self._hold("signin", "")}
         token = None
-        key = _key(job) if job["role"] in ("card", "main") else None
+        key = _key(job) if job["role"] in ("card", "main") or job.get("session") else None
         sid = None if new or not key else self._session(key)
         resume = sid is not None
         sid = sid or str(uuid.uuid4())
@@ -1208,8 +1232,8 @@ class Runner:
                 live.update(proc=proc, box=box)
                 live["pass"] = given
             began = time.monotonic()
-            named = str((job.get("app") or {}).get("connector") or "") if app else ""
-            need = [named] if named.startswith("claude_ai_") else [] if app and (named or job["app"].get("look")) else \
+            named = [n.strip() for n in str((job.get("app") or {}).get("connector") or "").split(",") if n.strip()] if app else []   # row 314: one or several
+            need = [n for n in named if n.startswith("claude_ai_")] if app and (named or job["app"].get("look")) else \
                 self._app_needs(message)      # fault 9: any run that needs a claude.ai connector, whatever its role; row 274: a job naming none too
             if need and APP_ATTACH_S and (app or not self._app_attached or job.get("tries")):     # held until it attached; a first empty line goes at
                 try:                                            # once, since Claude Code stops waiting for its input after 3 s with none (decision 161)
@@ -1232,9 +1256,9 @@ class Runner:
                 self._app_attached = True                       # warm: the claude.ai connectors attach at a run's start from now on
             if app:
                 got["offered_any"] = bool(got.get("offered"))   # a look-up run (_looked) is judged by what it was offered, not by the list kept
-                conn = (job.get("app") or {}).get("connector")
-                if conn and got.get("ok") and got.get("offered") is not None and not any(t.startswith(f"mcp__{conn}__") for t in got["offered"]):
-                    got = {**got, "ok": False, "words": None, "why": f"{conn} had not attached when the run began, so it was given none of its tools"}   # tried once more, longer
+                late_ = [n for n in named if got.get("ok") and got.get("offered") is not None and not any(t.startswith(f"mcp__{n}__") for t in got["offered"])]
+                if late_:                                       # row 314: every connection it names must have attached
+                    got = {**got, "ok": False, "words": None, "why": f"{', '.join(late_)} had not attached when the run began, so it was given none of its tools"}   # tried once more, longer
             elif need and got.get("ok") and got.get("offered") is not None and not job.get("final") and \
                     not any(t.startswith(f"mcp__{c}__") for c in need for t in got["offered"]):
                 got = {**got, "ok": False, "words": None, "why": "the connector it needs had not attached when the run began"}   # tried once more, longer
@@ -1559,7 +1583,7 @@ class Runner:
     # ------------------------------------------------------------------------------------ addition, limit, count, end
     def addition(self, addition=None, start=True, request=None, message=None):
         """Starts an added connector, timed job, check or tool as its own hidden process, or stops it.  Takes: addition {name, kind, pass, folder, file,
-        connection (its one Claude connection, put on its pass)}
+        connection (every Claude connection its add-on uses, split by commas, put on its pass; row 314)}
         (changes), start (False: stop it), request (a check's or tool's, as JSON on its standard input); or message {addition, to, body, files,
         conversation, id}: the gate's send on a connector's own channel, after your Send.
         Gives: {"running": bool, "why"} for a connector or timed job (it is never waited for; what went wrong with a timed job is said at its next start);

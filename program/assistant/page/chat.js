@@ -1,7 +1,7 @@
 // The top chat: what you type and the answers, what was done with its Undo, drafts waiting for your Send, and lists that wait for one press.
 "use strict";
 (function () {
-  const C = { lines: [], more: false, extra: [], lists: new Map(), open: false, busy: false };
+  const C = { lines: [], more: false, extra: [], lists: new Map(), open: false, busy: false, rules: null, answered: new Set() };
   const SHOWN = innerWidth <= 600 ? 1 : 4;                              // lines in view until you ask for earlier ones
 
   async function load(before) {
@@ -20,7 +20,7 @@
   function lineView(l) {
     const you = l.who === "you", out = [h("div", { class: you ? "say-me" : "say-it", title: D.when(l.time, true) }, you ? String(l.words || "") : D.fold(l.words))];      // row 252: code folded away
     if (l.undo != null) out[0].append(" ", undo(l.undo));
-    if (l.working) out.push(h("div", { class: "say-it small" }, "Working on it."));
+    if (l.working) out.push(h("div", { class: "say-it small working", role: "status" }, l.builder ? "The builder is working on it." : "Working on it."));      // row 316
     if (l.failed) out.push(h("div", { class: "say-it" }, "This got no answer" + (l.why ? ": " + l.why : ".") + " ", D.onceButton("Send it again", async () => ((await send(l.words, l.card)) ? { ok: true } : { ok: false, why: C.said.textContent }), { cls: "sm", quiet: true, stay: true })));
     return out;
   }
@@ -33,14 +33,47 @@
     return b;
   }
 
+  // row 317: the last line's questions, one button per lettered answer, at the bottom of the chat; a press sends "<n><k>" (like 1a) as the user's
+  // message and its question's buttons are gone at once. Only the last line's, and only while nothing was said after it.
+  function asks() {
+    const last = C.lines[C.lines.length - 1];
+    if (!last || last.who === "you" || !Array.isArray(last.asks) || !last.asks.length) return null;
+    const open = last.asks.filter((q) => !C.answered.has(last.line + ":" + q.n));
+    if (!open.length) return null;
+    return h("div", { class: "col chatasks", "data-line": String(last.line) }, open.map((q) => {
+      const row = h("div", { class: "row", "data-ask": String(q.n) }, h("span", { class: "small grow" }, q.n + ". " + String(q.q || "")));
+      for (const a of q.answers || []) {
+        const said = String(q.n) + String(a.k);
+        row.append(h("button", { type: "button", class: "btn sm", title: "Sends " + said + " as your answer", on: { click: async (e) => {
+          if (C.busy) return;
+          C.answered.add(last.line + ":" + q.n); row.remove();                                  // gone at once (row 263)
+          C.busy = true;
+          const ok = await send(said, D.section === "cards" ? D.cards.current() : null);
+          C.busy = false;
+          if (!ok) { C.answered.delete(last.line + ":" + q.n); draw(); }
+        } } }, said + ". " + String(a.say || "")));
+      }
+      return row;
+    }));
+  }
+
   function draw() {
     const stay = C.box.scrollHeight - C.box.scrollTop - C.box.clientHeight < 30;
     const shown = C.open ? C.lines : C.lines.slice(-SHOWN), earlier = C.open ? C.more : C.lines.length > SHOWN || C.more;
     C.box.replaceChildren(...[
       earlier ? D.button("Earlier", () => { if (!C.open) { C.open = true; draw(); } else load(C.lines[0].line); }, "quiet sm") : null,
-      ...shown.flatMap(lineView), ...C.extra, ...C.lists.values()].filter(Boolean));
+      ...shown.flatMap(lineView), ...C.extra, ...C.lists.values(), C.rules, asks()].filter(Boolean));
     C.box.hidden = !C.box.children.length;
     if (stay) C.box.scrollTop = C.box.scrollHeight;
+  }
+
+  // row 319: a rule the chat proposed is written out here and approved here, with its Approve and Cancel at the bottom of the chat; no card is made
+  async function rules() {
+    const r = await desk.data("rules", { book: true });
+    if (D.bad(r)) return;
+    const mine = ((r && r.rules) || []).filter((q) => q.state === "proposed" && q.place && q.place.chat);
+    C.rules = mine.length ? h("div", { class: "col chatrules" }, mine.map((q) => (D.ruleAsk ? D.ruleAsk(q) : h("p", {}, String(q.when || ""))))) : null;
+    draw();
   }
 
   // decision 250: what is open on the page, in a few plain words, goes with each message, so the chat always knows what you are looking at
@@ -71,7 +104,7 @@
   function args(words, card) {
     let v = "";
     try { v = view(); } catch (e) { v = "Tab: " + String(D.section || ""); }          // never keeps a message back
-    // row 269: the add-on whose section is open, so a change asked here opens its card here, and a rule made here is approved here (row 270)
+    // the add-on whose section is open: in building mode its builder gets the words (row 316)
     const addon = String(D.section || "").startsWith("addon:") ? String(D.section).slice(6) : null;
     return Object.assign(card != null && card !== "" ? { words, card, view: v } : { words, view: v }, addon ? { addon } : {});
   }
@@ -79,7 +112,7 @@
   async function send(words, card) {
     C.said.textContent = "";
     const r = await desk.press("chat", args(words, card));
-    if (r && r.queued != null) { C.extra = []; await load(); return true; }
+    if (r && (r.queued != null || r.said)) { C.extra = []; await load(); return true; }      // said: answered at once (a building's start answers)
     const lost = !r || /^The (?:desk|assistant) (did not answer|gave an answer)/.test(r.why || "");
     const read = await load();
     if (lost && read && C.lines.some((l) => l.who === "you" && l.words === words && l.working)) return true;
@@ -125,8 +158,9 @@
   }
 
   function heard(ch) {
-    if (ch.again) { load(); drafts(); return; }
+    if (ch.again) { load(); drafts(); rules(); return; }
     if (ch.chat) load();
+    if (ch.rules) rules();                          // row 319
     if (ch.needs_press) askList(ch.needs_press);
     if (ch.draft !== undefined) {
       drafts().then(() => {                        // the draft the chat just made shows right here
@@ -161,7 +195,7 @@
       } } }, h("label", { class: "grow" }, h("span", { class: "vh" }, "Talk to your assistant"), inp), go);
       el.append(h("h2", { class: "chat-h" }, "Talk to your assistant"), C.box, form, C.said, C.drafts);
       D.listeners.push(heard);
-      load(); drafts();
+      load(); drafts(); rules();
     },
     args,                                             // what a message carries: the words, the open card, and what is open (decision 250)
   };

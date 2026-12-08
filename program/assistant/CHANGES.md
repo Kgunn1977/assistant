@@ -2,6 +2,19 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.41
+- Add-ons are built and changed only from Settings, under Add-ons: Add an add-on opens a new, empty add-on in its own section, and Change next to an add-on opens that add-on's section. There is no add-on card any more. Asked anywhere else, the assistant says where those buttons are.
+- In that section you talk the add-on over in the chat at its top, with the builder, and the add-on grows in front of you after each answer. The whole talk is kept word for word, also across restarts, and the builder sees all of it each time.
+- The builder asks and guides without pushing toward one kind of add-on, quotes your own words, says up front what your connections can and cannot do, tries each part on your real data without changing anything, and says what passed and what waits for your OK.
+- When you say it is done, your assistant checks it first, then an independent check judges it against everything you said. What the check finds goes back to the builder to fix, at most twice; anything still left is told to you in the chat.
+- Nothing of a new or changed add-on runs on its own until you say yes to that part in the chat. Cancel while building takes off what was built, or puts a changed add-on back as it was.
+- When the assistant asks you something in the chat, each answer is a button at the bottom of the chat, so you can press instead of typing.
+- A rule proposed in the chat is approved right there in the chat, with Approve and Cancel; no card is made for it.
+- Every add-on in Settings has three buttons: Change, its own Settings, and Remove. Settings is greyed out when the add-on has no settings of its own, and Change and Remove on a ready-made add-on.
+- An add-on can use any number of your connections, or none, and every part of it reaches all of them.
+- Every add-on gets a small set of ready-made page pieces (lists with buttons on each row, an upload box, plain waiting, empty and failed states) that follow your chosen look.
+- An add-on card left open from before this version closes at the update, with a line saying to use the buttons in Settings. An add-on you are building is left alone when add-ons are fitted to a new version.
+
 ## 0.1.40
 - You approve a change where you ask for it. Change next to an add-on in Settings opens its card right there, under the add-on, with its plan, Approve and Cancel; Add an add-on does the same. You never have to go to Cards to find it. It is the same one card: it shows in Cards only if you leave it unfinished.
 - Asking for a change inside an add-on's own section, on a card, or in the chat opens the add-on's card right where you are, to approve there. The chat no longer sends you to Settings.

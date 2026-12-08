@@ -91,16 +91,16 @@ KEEP = {"keep.put", "keep.get"}                      # an add-on's own stored da
 RUN = {"run.now", "run.state"}                       # an add-on's section runs its own timed part now (row 274)
 DESTROY = {"mail.archive", "mail.trash", "mail.delete_forever"}     # archive runs (it can be undone); trash and delete for good stay gate items
 # row 276: every acting role has every door op; the gate alone decides what waits (sends, deletes, money, changes outside that cannot be undone)
-EVERY = CARD_TOOLS | DESTROY | APP_TOOLS | CHECK | {"look.hide_list", "act.attach", "act.addon_change", "main.reserved", "main.ask_card",
+EVERY = CARD_TOOLS | DESTROY | APP_TOOLS | CHECK | {"look.hide_list", "act.attach", "main.reserved", "main.ask_card",
                                                     "main.open_card", "main.close_card"}
 MAIN_TOOLS = EVERY - {"ask"}                        # the main session does not ask itself
 ROLE_TOOLS = {
-    "card": EVERY | {"act.build_list"},  # build_list: an add-on's card only (decision 181)
+    "card": EVERY,
     "sorting": EVERY,
     "checker": READS | CHECK,            # reads everything, never acts (design 4.8)
     "main": MAIN_TOOLS,
     "apprun": EVERY,                     # a task run: its own answer goes back to whoever asked
-    "builder": EVERY,
+    "builder": EVERY | {"act.build_list"},  # build_list: the builder of an add-on in building mode only (row 316; tools.act checks the mode)
     "addition": EVERY | {"act.bring_in", "act.own_card", "apptools.answer"} | KEEP,
     "page": EVERY | {"apptools.answer"} | KEEP | RUN,
     "app": {"app.mark", "app.send"},     # the Claude app connector
@@ -2576,6 +2576,13 @@ class Gate:
             out.append(os.path.join(data, "cards", str(p["card"])))
         if p.get("folder"):
             out.append(os.path.realpath(p["folder"]))
+        building = (p.get("turn") or {}).get("addon") if p.get("role") == "builder" and (p.get("turn") or {}).get("building") is True else None
+        if building and self._has("changes"):                   # row 316: a building's builder writes in every part of the add-on it builds
+            mods = os.path.join(data, "Mods")
+            try:
+                out += [os.path.join(mods, n) for n in os.listdir(mods) if self.desk.changes.addon_of(part=n) == str(building)]
+            except Exception:  # noqa: BLE001 - not known: only its own folder is free
+                pass
         return [os.path.normcase(x) for x in out]
 
     def _real(self, p, path):

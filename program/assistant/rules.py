@@ -3,7 +3,8 @@
 A rule: {rule (number), channel ("email", "text", "addition:<name>"), when, do, because, unless, categories {senders, domains, subjects [{name, words}]},
 does {type, folder; for a send also what, to, subject, words} or None, name (his own short name for it, "" until given), state (proposed, in_use, off
 (switched off by him: kept, never used), refused), level, permission, up, down, events,
-yes_row, good, offered, offer_card, uses, check, change, question, asked_on, drop_kept, rev, place ({"addon": id} or None: row 270)}.
+yes_row, good, offered, offer_card, uses, check, change, question, asked_on, drop_kept, rev, place ({"addon": id}: row 270; {"chat": True}: row 319;
+or None)}.
 does.type: mark_read, mark_unread, flag, unflag, move, trash, send, event_add, contact_add, unsubscribe, hide, spam, remind, wait, draft, close.
 permission: {"kind": "trash"} or {"kind": "send", "what" (email, reply, reply_all, forward, text, event), "to" [addresses, or a text's conversation],
 "subject", "words" (the exact words), "event" (what = event)}.
@@ -393,7 +394,8 @@ class Rules:
         Takes: text {when, do, because, unless, does {type, folder; for a send also what, to, subject, words, all needed: decision 108}}, categories {channel, senders, domains, subjects [{name, words}]}, card,
         by_press (your own Make a rule press asked: in use at level 1, said on its card), kind_press (your Hide these, This kind press: in use at level 2;
         it never writes on its proposing card; a clash or a failed check comes on a card of its own at the top; note 27, decision 104), place
-        ({"addon": id}: made while the user was in that add-on's section; row 270: its Approve and Cancel are drawn there, and no card is made for it).
+        ({"addon": id}: made by an add-on's own part; row 270: its Approve and Cancel are drawn in that add-on's section, and no card is made for it;
+        {"chat": True}: made by the chat, row 319: written out and approved in the chat, and no card is made for it).
         Gives: {"received": True, "rule": n} / {"received": False, "why"}.
         Internal: rule and done (the check's answer): {"waiting_for_you": rule}, or rules.resolve's answer."""
         if done is not None:
@@ -408,7 +410,8 @@ class Rules:
         r.update(state="in_use" if mine else "proposed", permission=None, up=0, down=0, events=[], yes_row=0, good=0, offered=None, offer_card=None, uses=[],
                  change=None, question=None, asked_on=[], drop_kept=False, rev=1, card=card, kind_press=bool(kind_press), by_press=bool(by_press),
                  check={"for": "propose", "state": "waiting", "at": _now(), "job": None, "why": "", "pressed": bool(by_press)},
-                 place={"addon": str(place["addon"])} if isinstance(place, dict) and place.get("addon") else None)
+                 place={"addon": str(place["addon"])} if isinstance(place, dict) and place.get("addon") else
+                 {"chat": True} if isinstance(place, dict) and place.get("chat") is True else None)
         r["level"] = _press_level(r) if mine else 1
         with self._lock, self._db.write() as con:
             rule = con.execute("INSERT INTO rules(doc) VALUES(?)", (dbx.safe(json.dumps(r)),)).lastrowid
@@ -531,7 +534,8 @@ class Rules:
         return {"waiting_for_you": rule}
 
     def _here(self, place):
-        """Row 270: the add-on section a rule is asked in is drawn again (its Approve and Cancel, a clash, or a failed check's Try again)."""
+        """Rows 270, 319: the add-on section or the chat a rule is asked in is drawn again (its Approve and Cancel, a clash, or a failed check's Try
+        again)."""
         line(self.desk, "web.refresh", lambda: self.desk.web.refresh(change={"rules": True, "addon": str((place or {}).get("addon") or "")}))
 
     @staticmethod

@@ -31,7 +31,7 @@ OPS = {
     "mail": ["find", "search", "read", "attachment", "accounts", "calendars", "events", "contacts",
              "mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
              "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "draft"],
-    "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card", "build_list", "attach", "addon_change"],
+    "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card", "build_list", "attach"],
     "keep": ["put", "get"],               # an add-on's own stored data in the assistant (row 272)
     "run": ["now", "state"],              # an add-on's section runs its own timed part now and follows it (row 274)
     "main": ["ask_card", "reserved", "open_card", "close_card"],
@@ -52,7 +52,7 @@ PLAIN = {"look.cards": "read your cards", "look.past_card": "read your past card
          "mail.draft": "write drafts for you to send", "act.write": "write its cards", "act.close": "close its cards", "act.sub_close": "close parts of its cards",
          "act.wait": "park its cards", "act.draft": "write drafts for you to send", "act.propose": "propose rules", "act.vote": "vote on rules",
          "act.rule_used": "note the rules it used", "act.bring_in": "bring its messages into your mail and texts", "act.own_card": "make its own cards",
-         "act.build_list": "change an add-on's build list", "act.attach": "put files on its cards", "act.addon_change": "open an add-on's card where you are",
+         "act.build_list": "set the plan of the add-on it is building", "act.attach": "put files on its cards",
          "keep.put": "keep its data in the assistant", "keep.get": "read the data it kept", "run.now": "run its add-on's timed part now", "run.state": "see how its add-on's timed part's run went", "main.ask_card": "ask a card",
          "main.reserved": "ask for your Allow", "main.open_card": "open a card", "main.close_card": "close a card",
          "tasks.make": "make scheduled tasks", "tasks.list": "list your scheduled tasks", "tasks.change": "change scheduled tasks",
@@ -429,7 +429,7 @@ class Tools:
 
     # ----------------------------------------------------------------------------------------------- apptools
     def apptools(self, request, run=None):
-        """Every tool his Claude app has (note 49).  Takes: request {op: list | use (connector, task) | check (tool, input, event, result)}; run
+        """Every tool his Claude app has (note 49).  Takes: request {op: list | use (connector: one name or several, row 314; task) | check (tool, input, event, result)}; run
         (the pass: list and use for card helpers, the main session, add-ons and page pieces, every connection (0.1.35 design 4.6); check for any
         Claude run's own hook, for that run's job: the one gate check in front of every call).  Gives: list {"connectors": [{name, tools: [{name,
         marks}]}], "left_out"}; use {"queued": job} (a task run, every tool under the gate), or for a name not on the list the list; check {"allow":
@@ -465,9 +465,13 @@ class Tools:
                     shown["looking"] = ("Your Claude app's connectors are being looked up now. Ask again in a minute or two." if "queued" in got
                                         else f"Your Claude app's connectors could not be looked up: {got.get('failed') or got.get('why') or 'no answer'}")
             return shown
-        anyjob = not request.get("connector") and not request.get("tool") and str(request.get("task") or "").strip()
-        if not anyjob and request.get("connector") not in (kept.get("connectors") or {}):      # row 274: a job naming no connector has every tool
-            return {"ok": False, "why": f"no connector named {request.get('connector')!r}; these are the ones there are", **shown}
+        given = request.get("connector")                        # row 314: one connector's name, or several (a list, or names split by commas)
+        names = list(dict.fromkeys(str(n).strip() for n in (given if isinstance(given, list) else str(given or "").split(",")) if str(n).strip()))
+        request = {**request, "connector": ", ".join(names)}
+        anyjob = not names and not request.get("tool") and str(request.get("task") or "").strip()
+        gone = [n for n in names if n not in (kept.get("connectors") or {})] or ([] if names or anyjob else [""])
+        if gone:                                                # row 274: a job naming no connector has every tool
+            return {"ok": False, "why": f"no connector named {', '.join(gone)!r}; these are the ones there are", **shown}
         if not self._has("runner"):
             return {"ok": False, "not_built": "runner"}
         turn = who.get("turn") or {}
@@ -478,14 +482,15 @@ class Tools:
             self.desk.changes.app_asked(addition=run.get("card"), ask=ask, token=token)          # kept first, so no answer comes before it
             asker = {"call": "changes.app_answer", "args": {"addition": run.get("card"), "ask": ask, "token": token}}
             if request.get("tool"):                             # an exact read: one reading tool of that connection, its own result back (decision 167)
-                tool, conn = str(request["tool"]), str(request.get("connector"))
+                tool = str(request["tool"])
+                conn = next((n for n in names if tool.startswith(f"mcp__{n}__")), request["connector"])     # row 314: whichever named connection has it
                 marks = {t["name"]: t["marks"] for c in shown["connectors"] for t in c["tools"]}
                 why = ("input must be the tool's input, as an object" if not isinstance(request.get("input", {}), dict) else
                        f"{tool} is not one of {conn}'s tools" if not tool.startswith(f"mcp__{conn}__") or tool not in marks else None)    # any tool, under the gate (row 281)
                 if why:
                     self.desk.changes.app_answer(**asker["args"], done={"ok": False, "why": why})
                     return _refused(why)
-                got = self.desk.runner.apprun(connector=request["connector"], read={"tool": tool, "input": request.get("input", {})}, asker=asker)
+                got = self.desk.runner.apprun(connector=conn, read={"tool": tool, "input": request.get("input", {})}, asker=asker)
             else:
                 got = self.desk.runner.apprun(connector=request.get("connector") or None, task=request.get("task"), asker=asker)
             if isinstance(got, dict) and "queued" in got:
@@ -643,11 +648,12 @@ class Tools:
             if not self._has("rules"):
                 return {"ok": False, "not_built": "rules"}
             if op == "propose":
-                # row 270: a rule made while the user is in an add-on's section (the chat's turn from there, its page piece's ask, or the add-on's own
-                # program) is approved in that section, on no card
+                # row 319: a rule the chat proposes (the main session's, or an add-on's builder in building mode) is written out and approved in the
+                # chat, wherever the user is, on no card; row 270: one an add-on's own program offers is approved in its section, on no card
                 role, turn = who.get("role"), who.get("turn") or {}
                 addon = turn.get("addon") if role == "main" else self._addon_of(who.get("card")) if role == "addition" else None
-                more = {"place": {"addon": str(addon)}} if addon else {}
+                chat = role == "main" and bool(turn.get("message_id")) or role == "builder" and turn.get("building") is True
+                more = {"place": {"chat": True}} if chat else {"place": {"addon": str(addon)}} if addon else {}
                 return self.desk.rules.propose(text=a.get("text"), categories=a.get("categories"), card=None if role == "addition" else card,
                                                by_press=turn.get("rule_press") is True, **more)
             if op == "vote":
@@ -671,33 +677,19 @@ class Tools:
                                              evidence=a.get("evidence"))
         if op == "wait":
             return self.desk.cards.wait(card=card, sub_card=a.get("sub_card"), until=a.get("until"), whose=a.get("whose"))
-        if op == "build_list":                                  # the user's words on an add-on's card change its build list (decisions 181, 204)
+        if op == "build_list":                                  # row 316: only the builder run of an add-on in building mode changes its plan
             if not self._has("changes"):
                 return {"ok": False, "not_built": "changes"}
-            return self.desk.changes.revise(card=card, plan=a.get("plan"), words=turn.get("words") if turn.get("yours") else None)
-        if op == "addon_change":                                # row 269: the add-on's card, opened where the user asked for the change
-            if not self._has("changes"):
-                return {"ok": False, "not_built": "changes"}
-            return self.desk.changes.edit(addon=a.get("addon"), where=self._where(who, a.get("addon")))
+            building = who.get("role") == "builder" and turn.get("building") is True and turn.get("addon")
+            if not building:                                    # row 318: never from a card, the chat or anything else
+                from assistant.changes import ONLY_SETTINGS     # here, not at the top: changes reads this module
+                return _refused(ONLY_SETTINGS)
+            return self.desk.changes.revise(plan=a.get("plan"), addon=str(turn["addon"]))
         if op == "own_card":                                    # an add-on's card is a card: its helper has every tool (0.1.35 design 4.6)
             return self.desk.cards.open_note(content={"kind": "addition", "title": a.get("title"), "text": a.get("text"), "addition": card})
         if op == "attach":
             return self._attach(a, who)
         return _refused(f"no such act: {op}")
-
-    def _where(self, who, addon):
-        """Row 269: where an add-on's card opens for a change asked for in words: in that add-on's section when the words came from it, under the
-        card the words were typed on, else in the chat area. Taken from who asked (the pass), never from the session's own words."""
-        if who.get("role") == "card":
-            return {"under": str(who.get("card"))}
-        mine = str((who.get("turn") or {}).get("addon") or "")
-        if mine and self._has("changes"):
-            try:
-                if self.desk.changes.addon_id(addon) == mine:
-                    return {"section": mine}
-            except Exception:  # noqa: BLE001 - not known: the chat
-                pass
-        return {"chat": True}
 
     def _attach(self, a, who):
         """act attach {path, name?, to_card?} (0.1.35 design 4.5): a file on this computer copied onto a card, a .txt beside a document. A card's

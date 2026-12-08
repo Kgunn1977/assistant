@@ -213,8 +213,9 @@ class Web:
             "addon_switch": ("changes", lambda a, p: d.changes.load(switch={"name": a.get("name"), "on": a.get("on"),
                                                                              **({"addon": a["addon"]} if a.get("addon") is not None else {})})),
             "addon_remove": ("changes", lambda a, p: d.changes.undo(addon=str(a.get("addon") or ""))),      # Settings' Remove: the whole add-on (row 260)
-            "addon_new": ("changes", lambda a, p: d.changes.begin()),            # Settings' Add an add-on: its own card (row 236)
-            "addon_change": ("changes", lambda a, p: d.changes.edit(addon=str(a.get("addon") or ""))),    # Settings' Change: the add-on's card (row 267)
+            # rows 316, 318: the only two ways into building mode, each the user's own press on its button in Settings
+            "addon_new": ("changes", lambda a, p: d.changes.begin()),            # Settings' Add an add-on: a new add-on's section, building
+            "addon_change": ("changes", lambda a, p: d.changes.edit(addon=str(a.get("addon") or ""))),    # Settings' Change: its section, building
             # rows 305 and 306: an act an add-on's frame offers, drawn by the page outside the frame; the user's press there is its OK, once
             "addon_offer": ("changes", lambda a, p: d.changes.act_offer(part=a.get("part"), tool=a.get("tool"), input=a.get("input"), says=a.get("says"), ask=a.get("ask"))),
             "addon_act": ("changes", lambda a, p: d.changes.act_press(part=a.get("part"), action=a.get("action"), press=p)),
