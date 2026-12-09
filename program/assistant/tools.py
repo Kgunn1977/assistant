@@ -445,9 +445,10 @@ class Tools:
                 kept = json.load(f)
         except (OSError, ValueError):
             kept = {}
+        has = {name: c for name, c in (kept.get("connectors") or {}).items() if (c or {}).get("works") is not False}   # not one that needs connecting (row 353)
         shown = {"connectors": [{"name": name, "tools": [{"name": t, "marks": _mark(v)}
                                                           for t, v in ((c or {}).get("tools") or {}).items()]}
-                                for name, c in (kept.get("connectors") or {}).items()], "left_out": kept.get("left_out") or []}
+                                for name, c in has.items()], "left_out": kept.get("left_out") or []}
         run = run or {}
         own = run.get("role") in ("addition", "page")                  # an add-on's program or its page: its answers come back to it
         if op == "answer":                                      # an add-on's own ask, by its id: waiting, or its answer (decision 163)
@@ -469,7 +470,7 @@ class Tools:
         names = list(dict.fromkeys(str(n).strip() for n in (given if isinstance(given, list) else str(given or "").split(",")) if str(n).strip()))
         request = {**request, "connector": ", ".join(names)}
         anyjob = not names and not request.get("tool") and str(request.get("task") or "").strip()
-        gone = [n for n in names if n not in (kept.get("connectors") or {})] or ([] if names or anyjob else [""])
+        gone = [n for n in names if n not in has] or ([] if names or anyjob else [""])
         if gone:                                                # row 274: a job naming no connector has every tool
             return {"ok": False, "why": f"no connector named {', '.join(gone)!r}; these are the ones there are", **shown}
         if not self._has("runner"):

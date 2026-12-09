@@ -2,6 +2,8 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.43
+- Cards, their checks and the chat no longer fail with "the connector it needs had not attached" because the name of a Claude app connection (Gmail, say) stands in the mail or in what you wrote. A connection that says it needs to be connected is left off your list until it works again.
 ## 0.1.42
 - The answer buttons in the chat stay up until each question is answered. Pressing one answer takes away only that question's buttons, and you can press the next one straight away.
 

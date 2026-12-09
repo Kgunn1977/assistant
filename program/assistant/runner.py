@@ -70,7 +70,8 @@ KINDS = {"write": "Write this card.", "new_message": "A new message arrived.", "
 # normal sign-in (the owner's answer 1)
 APP_HOME = ".assistant-app"                     # in his Windows user folder: every run's own Claude folder and sign-in
 APP_ATTACH_S = 5                                # a task run's prompt is held this long, so its connector has attached (P6; 5 s since decision 163)
-APP_LEAST = (2, 1, 295)                         # the Claude Code that knows a hook's "onFailure": "block"
+_UNLINKED = re.compile(r'MCP server "claude\.ai [^"]*" needs to be connected')     # a claude.ai connector's own answer when it is not (row 353)
+APP_LEAST = (2, 1, 295)                        # the Claude Code that knows a hook's "onFailure": "block"
 HOOK_S = 600                                    # the hook's own time limit, well past the gate's judge (JUDGE_S, 240 s), so a judged call is never cut off
 LOOK_WORDS = ("Call no tool. For every tool you have whose name starts with mcp__, write one line: its full name, then \" :: \", then its "
               "description exactly as you were given it, on one line. Write nothing else.")      # the look-up run: each tool and what it does
@@ -531,11 +532,27 @@ class Runner:
         j.update(app={"connector": kept.get("connector") or "", "tool": kept["tool"], "action": action, "card": kept.get("card")}, final=True)
         return self.take_turn(job=j)
 
-    def _app_needs(self, message):
-        """The claude.ai connectors a run's message names (fault 9): each known one whose name ("Ramp" for claude_ai_Ramp) stands in it as a word."""
-        text = str(message or "")
-        return [s for s in self._app_known() if s.startswith("claude_ai_") and
+    def _app_needs(self, words):
+        """The claude.ai connectors these words ask for (fault 9, row 353): each working one (a run has been offered its tools, and it has not
+        since said it needs to be connected) whose name ("Ramp" for claude_ai_Ramp) stands in them as a word, outside any mail or web address.
+        words: the user's own, or a task run's task; never the mail or the card a run reads."""
+        text = re.sub(r"\S+@\S+|https?://\S+|www\.\S+", " ", str(words or ""))
+        return [s for s, c in self._app_known().items() if s.startswith("claude_ai_") and c.get("works") is True and
                 re.search(r"(?<![\w])" + re.escape(s[len("claude_ai_"):].replace("_", " ")) + r"(?![\w])", text, re.I)]
+
+    def _app_unlinked(self, results):
+        """A claude.ai connector that answered that it needs to be connected is not one the user has, until a run is offered its tools again
+        (row 353). Its kept marks stay, so nothing switched off comes back on. results: a run's tool results [{tool, text, error}]."""
+        gone = {_tool_parts(r["tool"])[0] for r in results or [] if r.get("error") and _UNLINKED.search(r.get("text") or "")}
+        if not gone:
+            return
+        with self._app_lock:
+            known = self._app_known()
+            hit = [s for s in gone if s.startswith("claude_ai_") and s in known]
+            for s in hit:
+                known[s]["works"] = False
+            if hit:
+                self._app_keep(known)
 
     def _site_task(self, kept, press, asker):
         """The user's Allow on a step inside a website (fault 4): the card's own helper (or the main chat, when it asked) goes on with that task in
@@ -686,8 +703,9 @@ class Runner:
 
     def _app_known(self):
         """app_tools.json as INTERFACES (batch 0) gives it: {"connectors": {server: {"first_listed", "tools": {tool: {"marks": reads or acts,
-        "evidence"}}, "later": [tools first seen after the server was first listed]}}, "left_out": [{name, why}]}. A tool not yet judged acts.
-        Gives: {server: {"first_listed", "tools": {tool: mark}, "evidence": {tool: evidence}, "later"}}."""
+        "evidence"}}, "later": [tools first seen after the server was first listed], "works": a claude.ai connector's only: true once a run was
+        offered its tools, false once it said it needs to be connected (row 353)}}, "left_out": [{name, why}]}. A tool not yet judged acts.
+        Gives: {server: {"first_listed", "tools": {tool: mark}, "evidence": {tool: evidence}, "later", "works"}}."""
         data = _json_file(self._app_file())
         conns = data.get("connectors") if isinstance(data, dict) else None
         out = {}
@@ -695,15 +713,15 @@ class Runner:
             if isinstance(c, dict):
                 tools = {str(t): v if isinstance(v, dict) else {} for t, v in (c.get("tools") or {}).items()}
                 out[str(s)] = {"first_listed": c.get("first_listed"), "tools": {t: v.get("marks") if v.get("marks") in ("reads", "changes") else "acts" for t, v in tools.items()},
-                               "evidence": {t: v["evidence"] for t, v in tools.items() if v.get("evidence")}, "later": list(c.get("later") or []),
+                               "evidence": {t: v["evidence"] for t, v in tools.items() if v.get("evidence")}, "later": list(c.get("later") or []), "works": c.get("works"),
                                "descriptions": {t: str(v["description"]) for t, v in tools.items() if v.get("description")}}
         return out
 
     def _app_keep(self, known):
         """Writes app_tools.json in its INTERFACES shape, with left_out: every tool he switched off in the Claude app, read now."""
         off = self._app_off(known)
-        conns = {s: {"first_listed": c.get("first_listed"), "later": c.get("later") or [],
-                     "tools": {t: {"marks": m, **({"evidence": c["evidence"][t]} if (c.get("evidence") or {}).get(t) else {}),
+        conns = {s: {"first_listed": c.get("first_listed"), "later": c.get("later") or [], **({"works": c["works"]} if c.get("works") is not None else {}),
+"tools": {t: {"marks": m, **({"evidence": c["evidence"][t]} if (c.get("evidence") or {}).get(t) else {}),
                                    **({"description": c["descriptions"][t]} if (c.get("descriptions") or {}).get(t) else {})}
                                for t, m in c["tools"].items()}} for s, c in known.items()}
         part = self._app_file() + ".part"
@@ -723,6 +741,8 @@ class Runner:
                 if not server:
                     continue
                 c = known.setdefault(server, {"first_listed": dt.datetime.now().isoformat(timespec="seconds"), "tools": {}, "evidence": {}, "later": []})
+                if server.startswith("claude_ai_"):
+                    c["works"] = True                            # offered to a run: connected (row 353)
                 if tool in c["tools"]:
                     if (c["evidence"].get(tool) or {}).get("judged") != 3 and server not in OWN_SERVERS and tool not in self._judging:
                         judge.append(tool)
@@ -770,7 +790,7 @@ class Runner:
                 self.desk.log.info("the server %s is left out of connector runs: every tool of it is switched off in the Claude app", name)
                 continue
             servers[name] = cfg
-        present = connector in known if str(connector).startswith("claude_ai_") else connector in servers
+        present = connector in known and known[connector].get("works") is not False if str(connector).startswith("claude_ai_") else connector in servers
         return {"servers": servers, "disallowed": sorted(set(off)), "off": off, "marks": marks, "present": present}
 
     def _plugin_dirs(self):
@@ -1234,7 +1254,7 @@ class Runner:
             began = time.monotonic()
             named = [n.strip() for n in str((job.get("app") or {}).get("connector") or "").split(",") if n.strip()] if app else []   # row 314: one or several
             need = [n for n in named if n.startswith("claude_ai_")] if app and (named or job["app"].get("look")) else \
-                self._app_needs(message)      # fault 9: any run that needs a claude.ai connector, whatever its role; row 274: a job naming none too
+                self._app_needs(message if app else job["turn"].get("words"))    # fault 9; row 274: a job naming none too; row 353: else only the user's own words
             if need and APP_ATTACH_S and (app or not self._app_attached or job.get("tries")):     # held until it attached; a first empty line goes at
                 try:                                            # once, since Claude Code stops waiting for its input after 3 s with none (decision 161)
                     proc.stdin.write(b"\n")
@@ -1252,6 +1272,7 @@ class Runner:
             if got.get("why"):
                 got["why"] = got["why"][-300:]
             self._app_learn(got.get("offered"))                 # every run's offered tools are learned, whatever its role (fault 5)
+            self._app_unlinked(got.get("results"))
             if any(str(t).startswith("mcp__claude_ai_") for t in got.get("offered") or []):
                 self._app_attached = True                       # warm: the claude.ai connectors attach at a run's start from now on
             if app:
@@ -1259,7 +1280,7 @@ class Runner:
                 late_ = [n for n in named if got.get("ok") and got.get("offered") is not None and not any(t.startswith(f"mcp__{n}__") for t in got["offered"])]
                 if late_:                                       # row 314: every connection it names must have attached
                     got = {**got, "ok": False, "words": None, "why": f"{', '.join(late_)} had not attached when the run began, so it was given none of its tools"}   # tried once more, longer
-            elif need and got.get("ok") and got.get("offered") is not None and not job.get("final") and \
+            elif need and got.get("ok") and got.get("offered") is not None and not job.get("final") and not job.get("tries") and \
                     not any(t.startswith(f"mcp__{c}__") for c in need for t in got["offered"]):
                 got = {**got, "ok": False, "words": None, "why": "the connector it needs had not attached when the run began"}   # tried once more, longer
             if got.get("long") and resume and not job.get("anew"):
