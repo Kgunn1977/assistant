@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.43.6
+- Saving an email as a draft works again: it was refused with "this mailbox has no Drafts folder" even when the mailbox had one. If a mailbox really has no Drafts folder, the message now says where it looked.
+
 ## 0.1.43.5
 - The assistant can save an email you have finished as a draft in a mail account's Drafts folder, attachments included, so you can read it there and send it yourself. It never sends it, and nothing is typed or clicked on your screen.
 

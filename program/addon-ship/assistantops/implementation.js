@@ -113,6 +113,20 @@ this.deskops = (() => {
     return { from: from[0], to, cc, bcc, messageId: mid };
   }
   // What to do with a Thunderbird prompt that came up during our own send: only an OK-only alert is closed (deskaud dialogPlan with ours = false).
+  // Where a draft is filed (Decisions log row 369), in Thunderbird's order: the address's own Drafts setting (nsIMsgIdentity.draftsFolderURI), then
+  // the folder its account's server marks as Drafts, then a top folder named Drafts. Each step is tried alone; what each gave is said back.
+  function draftsFolderFor(ident, acct, byURL, draftsFlag) {
+    const tried = [];
+    const step = (what, fn) => { let f = null; try { f = fn() || null; tried.push(what + (f ? ": found" : ": not found")); } catch (e) { tried.push(what + ": could not be read"); } return f; };
+    let root = null;
+    try { root = acct && acct.incomingServer ? acct.incomingServer.rootFolder : null; } catch (e) { root = null; }
+    const uri = (() => { try { return String((ident && ident.draftsFolderURI) || ""); } catch (e) { return ""; } })();
+    const folder = (uri ? step("the Drafts folder set for this address", () => byURL(uri)) : (tried.push("the Drafts folder set for this address: none set"), null))
+      || (root ? step("a folder marked Drafts", () => root.getFolderWithFlags(draftsFlag)) : (tried.push("a folder marked Drafts: no account folders"), null))
+      || (root ? step("a folder named Drafts", () => Array.from(root.subFolders || []).find((x) => /^drafts$/i.test(String(x.name || "")))) : (tried.push("a folder named Drafts: no account folders"), null));
+    return { folder, tried };
+  }
+
   function dialogPlan(type) { return /^alert(Check)?$/.test(type) ? "close" : "leave"; }
   // His own answer on every VEVENT of the event text (a series and its moved dates), PARTSTAT only. deskacts setPartstat, for one or more VEVENTs.
   function setPartstatAll(ics, me, status) {
@@ -263,20 +277,16 @@ this.deskops = (() => {
   async function saveDraft(a) {
     const t0 = Date.now(), out = { ok: false, saved: false };
     const refuse = (why) => Object.assign(out, { refused: why, ms: Date.now() - t0 });
-    const want = String(a.identity || "").toLowerCase(); let ident = null;
-    for (const x of MailServices.accounts.accounts) for (const i of x.identities) if (!ident && String(i.email || "").toLowerCase() === want) ident = i;
+    const want = String(a.identity || "").toLowerCase(); let acct = null, ident = null;
+    for (const x of MailServices.accounts.accounts) for (const i of x.identities) if (!ident && String(i.email || "").toLowerCase() === want) { acct = x; ident = i; }
     if (!ident) return refuse("no such mailbox in Thunderbird");
     const path = String(a.path || "");
     if (!/\.eml$/i.test(path)) return refuse("not an .eml file");
     let file = null;
     try { file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile); file.initWithPath(path); } catch (e) { return refuse("the file path is not usable"); }
     try { if (!file.exists() || !file.isFile()) return refuse("the file is not there"); } catch (e) { return refuse("the file could not be looked at"); }
-    let folder = null;
-    try { if (ident.draftFolder) folder = MailServices.folderLookup.getFolderForURL(ident.draftFolder); } catch (e) { folder = null; }
-    if (!folder) {
-      try { const root = ident.rootFolder || (ident.incomingServer && ident.incomingServer.rootFolder); if (root) folder = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts); } catch (e) { folder = null; }
-    }
-    if (!folder) return refuse("this mailbox has no Drafts folder");
+    const found = draftsFolderFor(ident, acct, (u) => MailServices.folderLookup.getFolderForURL(u), Ci.nsMsgFolderFlags.Drafts), folder = found.folder;
+    if (!folder) return refuse("this mailbox has no Drafts folder (looked for " + found.tried.join("; ") + ")");
     const done = new Promise((resolve) => {
       let over = false, timer = null;
       const end = (x) => { if (over) return; over = true; clearTimeout(timer); resolve(x); };
@@ -713,6 +723,6 @@ this.deskops = (() => {
     getAPI(context) { context.callOnClose({ close: () => closeDoor("unload") }); return { deskops: Object.assign(safe({ sendRaw, saveDraft }), safe(mail(context)), safe(calendar), safe(books), safe(door)) }; }
     onShutdown() { closeDoor("unload"); }
   };
-  cls.offlineParts = { markOver, guestList, guestsOf, setGuests, setGuestsAll, cut, deskRawCheck, decodeWords, addrList, dialogPlan, setPartstatAll, doorCheck };   // for the offline tests only
+  cls.offlineParts = { markOver, guestList, guestsOf, setGuests, setGuestsAll, cut, deskRawCheck, decodeWords, addrList, dialogPlan, draftsFolderFor, setPartstatAll, doorCheck };   // for the offline tests only
   return cls;
 })();
