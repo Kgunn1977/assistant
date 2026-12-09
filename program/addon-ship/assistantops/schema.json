@@ -3,6 +3,7 @@
   "namespace": "deskops",
   "functions": [
    { "name": "sendRaw", "type": "function", "async": true, "parameters": [ { "name": "a", "type": "any" } ] },
+   { "name": "saveDraft", "type": "function", "async": true, "parameters": [ { "name": "a", "type": "any" } ] },
    { "name": "mark", "type": "function", "async": true, "parameters": [ { "name": "a", "type": "any" } ] },
    { "name": "calList", "type": "function", "async": true, "parameters": [] },
    { "name": "calEvents", "type": "function", "async": true, "parameters": [ { "name": "a", "type": "any" } ] },

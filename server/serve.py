@@ -3,6 +3,7 @@ per line (the wire format of assistant\\door_mcp.py). Standard library only. The
 
 Reading works with the assistant off: mail_search opens the assistant's search index file read-only, mail_list asks the add-on's door for mail newer
 than the index and for Drafts, Junk or Trash by date, mail_open and mail_attachment open a message or a file through the same door.
+mail_save_draft puts a finished .eml file in a Drafts folder through the same door and sends nothing.
 mail_send goes only to the assistant's tool door, with the connector's pass, after the app's own question was answered yes (the hook in
 hooks\\ask.py asked first and left the one-time mark). With no matching mark, a mode that skips permissions, or the assistant off, it is
 refused and says why; the assistant turns a markless send into a draft on a card.
@@ -46,6 +47,11 @@ TOOLS = [
                                                       "subject": {"type": "string"}, "body": {"type": "string"},
                                                       "files": {"type": "array", "items": {"type": "object"}}},
                      "required": ["mailbox", "to", "subject", "body"], "additionalProperties": False}},
+    {"name": "mail_save_draft", "description": "Save one finished email file (.eml, attachments inside it) as a DRAFT in a mailbox's Drafts folder through the "
+     "assistant, with no window and no screen control. It never sends: the owner reviews and sends it from Thunderbird. Needs the assistant "
+     "and Thunderbird running. mailbox: the address of the account; path: the full path of the .eml file on this computer.",
+     "inputSchema": {"type": "object", "properties": {"mailbox": {"type": "string"}, "path": {"type": "string"}},
+                     "required": ["mailbox", "path"], "additionalProperties": False}},
 ]
 
 
@@ -110,6 +116,11 @@ def run(name, a, cfg=None):
         if r.get("kept_as_draft"):
             why = (why + " " if why else "") + "It was kept as a draft on a card, with a Send button, for the owner."
         return {"sent": False, "why": why, **{k: r[k] for k in ("kept_as_draft", "draft") if k in r}}, True
+    if name == "mail_save_draft":
+        r = dm.desk_door({"tool": "app", "args": {"op": "save_draft", "mailbox": a.get("mailbox"), "path": a.get("path")}}, cfg, timeout=150)
+        if r.get("done") is True:
+            return r, False
+        return {"done": False, "why": r.get("why") or "The assistant did not save the draft."}, True
     return {"ok": False, "why": "no such tool: %s" % name}, True
 
 

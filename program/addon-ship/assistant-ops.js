@@ -431,6 +431,16 @@
         if (/unknown|without a delivery status/.test(r.error || "")) return Object.assign({ ending: "not known", why: r.error }, info);
         return Object.assign({ ending: "not sent", why: r.error || "not delivered" }, info);
       },
+      // One finished .eml file into the mailbox's Drafts folder (deskops.saveDraft). Never sends. Gives {saved, folder} or {saved: false, why}.
+      async save_draft(job) {
+        const a = job.args || {};
+        let r;
+        try { r = await T(messenger.deskops.saveDraft({ identity: String(job.a || "").toLowerCase(), path: a.path }), 120000); }
+        catch (e) { return { saved: false, why: "no answer from Thunderbird's copy service: " + safeErr(e) }; }
+        if (r.refused) return { saved: false, why: "refused: " + r.refused };
+        if (!r.saved) return { saved: false, why: r.error || "not saved" };
+        return { saved: true, folder: r.folder, ms: r.ms };
+      },
       // Marks, flags, archives, moves, trash, take back, delete for good; in batches, then checks where each one ended and asks again only for the
       // missing ones (P24). On Google, take back from Archive or Trash and moves to a named folder copy, and the leftover goes once the copy is seen (P10).
       async change(job) {
@@ -632,7 +642,7 @@
       // a send's own ending stands; anything else cancelled is reported as cancelled
       if (job.op !== "send_raw" && cancelled.has(job.id)) { res.ok = false; res.error = "Error: cancelled"; delete res.value; }
       res.ms = Date.now() - t;
-      await upGate[job.lane === "bg" ? "bg" : "page"](() => giveAnswer(res, ["send_raw", "cal_change", "change", "contacts_write"].includes(job.op)));
+      await upGate[job.lane === "bg" ? "bg" : "page"](() => giveAnswer(res, ["send_raw", "cal_change", "change", "contacts_write", "save_draft"].includes(job.op)));
       jobs.delete(job.id); cancelled.delete(job.id);
     }
     queues = makeQueues(CAP, runJob);

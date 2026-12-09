@@ -181,7 +181,7 @@ class Mailsvc:
     """The only way the desk reaches mail, calendars and contacts: requests over the link to its own Thunderbird add-on."""
 
     TIMEOUTS = {"accounts": 45, "fetch_new": 300, "refresh": 900, "fetch_range": 900, "search": 90, "read": 90, "attachment": 150, "change": 900,
-                "cal_calendars": 45, "cal_events": 150, "cal_change": 200, "contacts_all": 150, "contacts_search": 45, "contacts_write": 60, "version": 30}
+                "cal_calendars": 45, "cal_events": 150, "cal_change": 200, "contacts_all": 150, "contacts_search": 45, "contacts_write": 60, "save_draft": 120, "version": 30}
 
     def __init__(self, desk):
         self.desk = desk

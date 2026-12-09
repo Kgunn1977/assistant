@@ -1225,7 +1225,7 @@ class Cards:
         if bad:
             return ("an interface uses only what the assistant's own look gives it; it may not use " + bad + ". Allowed: these tags, each with "
                     "the attributes listed (\"*\" on any tag), and no id or class the page's own roots wear (" + ", ".join(ROOT_WORDS["id"] + ROOT_WORDS["class"])
-                    + "); a link goes only to #, a picture only as data:image/ or https: " + json.dumps({k: v for k, v in INTERFACE_OK.items() if k not in ("html", "head", "body")}, separators=(",", ":")))
+                    + "); a link goes only to # (#file:NAME, with ?page=N after the name for a page, opens a file on this card, and #mail: then the encoded JSON {mailbox, message_id, date} opens a source email, each on the user's click), a picture only as data:image/ or https: " + json.dumps({k: v for k, v in INTERFACE_OK.items() if k not in ("html", "head", "body")}, separators=(",", ":")))
         return {"name": name, "use": use, "meant": meant, "html": html}
 
     @staticmethod

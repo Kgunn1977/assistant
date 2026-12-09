@@ -30,13 +30,13 @@ OPS = {
     "look": ["cards", "past_card", "rules", "texts", "text_file", "text_link", "hide_list", "formats"],
     "mail": ["find", "search", "read", "attachment", "accounts", "calendars", "events", "contacts",
              "mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
-             "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "draft"],
+             "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "draft", "save_draft"],
     "act": ["write", "close", "sub_close", "wait", "draft", "propose", "vote", "rule_used", "bring_in", "own_card", "build_list", "attach"],
     "keep": ["put", "get"],               # an add-on's own stored data in the assistant (row 272)
     "run": ["now", "state"],              # an add-on's section runs its own timed part now and follows it (row 274)
     "main": ["ask_card", "reserved", "open_card", "close_card"],
     "tasks": ["make", "list", "change", "delete", "run_now", "runs"],     # the assistant's own scheduled tasks, shaped like Claude's (row 235)
-    "app": ["mark", "send"],
+    "app": ["mark", "send", "save_draft"],
     "apptools": ["list", "use", "check", "answer"],
 }
 # Every door op in plain words, for every place that shows a pass, a tool or a mark to the user (0.1.35 design 4.11); never the op's own name.
@@ -49,7 +49,7 @@ PLAIN = {"look.cards": "read your cards", "look.past_card": "read your past card
          "mail.archive": "archive mail", "mail.trash": "trash mail on your press", "mail.delete_forever": "delete mail for good on your words",
          "mail.event_add": "add calendar entries", "mail.event_change": "change calendar entries", "mail.event_remove": "remove calendar entries",
          "mail.contact_add": "add contacts", "mail.contact_change": "change contacts", "mail.contact_remove": "remove contacts on your press",
-         "mail.draft": "write drafts for you to send", "act.write": "write its cards", "act.close": "close its cards", "act.sub_close": "close parts of its cards",
+         "mail.draft": "write drafts for you to send", "mail.save_draft": "save a finished email in a Drafts folder", "act.write": "write its cards", "act.close": "close its cards", "act.sub_close": "close parts of its cards",
          "act.wait": "park its cards", "act.draft": "write drafts for you to send", "act.propose": "propose rules", "act.vote": "vote on rules",
          "act.rule_used": "note the rules it used", "act.bring_in": "bring its messages into your mail and texts", "act.own_card": "make its own cards",
          "act.build_list": "set the plan of the add-on it is building", "act.attach": "put files on its cards",
@@ -57,7 +57,7 @@ PLAIN = {"look.cards": "read your cards", "look.past_card": "read your past card
          "main.reserved": "ask for your Allow", "main.open_card": "open a card", "main.close_card": "close a card",
          "tasks.make": "make scheduled tasks", "tasks.list": "list your scheduled tasks", "tasks.change": "change scheduled tasks",
          "tasks.delete": "delete scheduled tasks", "tasks.run_now": "run a scheduled task now", "tasks.runs": "read a scheduled task's runs",
-         "app.mark": "mark the Claude app's sends", "app.send": "send from the Claude app", "apptools.list": "list your connections",
+         "app.mark": "mark the Claude app's sends", "app.send": "send from the Claude app", "app.save_draft": "save a draft from the Claude app", "apptools.list": "list your connections",
          "apptools.use": "use your connections", "apptools.check": "check each step with the assistant's gate", "apptools.answer": "read its own answers",
          "ask": "ask the main chat"}
 
@@ -70,7 +70,7 @@ def plain(op, connection=None):
 
 
 CHANGES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever",
-           "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove"}
+           "event_add", "event_change", "event_remove", "contact_add", "contact_change", "contact_remove", "save_draft"}
 APP_STALE_S = 86400   # the connector list is looked up again after a day (decision 157)
 ROLES = ("card", "sorting", "checker", "main", "builder", "addition", "page", "app", "apprun", "interface")
 
@@ -366,6 +366,8 @@ class Tools:
         if args["op"] == "mark":                 # app
             return self.desk.gate.app_mark(mark={"session": args.get("session"), "mode": args.get("mode"),
                                                  "email": args.get("email"), "fingerprint": args.get("fingerprint")})
+        if args["op"] == "save_draft":           # the Claude app: a finished .eml into a Drafts folder, never a send (row 367)
+            return self.mail(request={"op": "save_draft", "mailbox": args.get("mailbox"), "path": args.get("path"), "who": who})
         return self.mail(request={**args, "op": "send"})
 
     def _list(self, p):
@@ -612,6 +614,8 @@ class Tools:
         """Whose say it is, from the pass only. A card helper's change of exactly the type and items of the turn's one-use
         yes is your press, once."""
         turn = who.get("turn") or {}
+        if who.get("role") == "app" and op == "save_draft":          # the connector's own pass, for this one op (row 367)
+            return {"by": "app", "role": "app"}
         if who.get("role") == "main":
             return {"by": "words", "role": "main", "message_id": turn.get("message_id")}
         if who.get("role") in gate_roles():

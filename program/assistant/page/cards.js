@@ -417,6 +417,20 @@ var DeskCards = (function () {
       clean(D.documentElement);
       // each real press in the frame, told to the page before the form's own handler runs
       apply(listen, W, ["click", function (e) { if (e.isTrusted) P.postMessage({ facePress: word }, "*"); }, true]);
+      // decision 363 (the user's request 12/9, "make the date a hyperlink that opens the document that evidences that"): a link to #file:NAME (a file on this
+      // card; "?page=N" after the name opens that page) or #mail:SOURCE (a source email) is told to the page on the user's real click, which opens it
+      // there; the frame itself opens nothing
+      var evTarget = getter(Event, "target"), evStop = Event.prototype.preventDefault, getA = Element.prototype.getAttribute;
+      apply(listen, W, ["click", function (e) {
+        if (!e.isTrusted) return;
+        var n = apply(evTarget, e, []);
+        for (var i = 0; n && i < 12; i++, n = apply(upOf, n, [])) {
+          if (!isNode(n) || apply(nodeType, n, []) !== 1 || apply(tagOf, n, []) !== "a") continue;
+          var h = apply(getA, n, ["href"]);
+          if (typeof h === "string" && test(/^#(file|mail):./, h)) { apply(evStop, e, []); P.postMessage({ openSource: h.slice(0, 2000) }, "*"); }
+          return;
+        }
+      }, true]);
       // only the page's own messages: a request to measure, and a new look (the roots' look and the sheet for that look alone)
       function ownOf(o, k) { var d = gd(o, k); return d ? d.value : undefined; }
       apply(listen, W, ["message", function (e) {
@@ -574,6 +588,21 @@ var DeskCards = (function () {
         f.pressed = 0;
         const r = await press("interface_act", { card: f.card, version: f.version, tool: str(d.act.tool), input: d.act.input && typeof d.act.input === "object" ? d.act.input : {}, says: str(d.act.says) });
         answer(bad(r) ? { ok: false, why: why(r) } : { ok: true, waits: true });
+        return;
+      }
+      // decision 363: a link in the frame to a file on this card or a source email opens it, from the user's own click inside this frame, as a hand-back does
+      if (typeof d.openSource === "string" && view) {
+        const ua = navigator.userActivation, real = f.pressed > 0 && performance.now() - f.pressed < 3000 && !!ua && ua.isActive && document.activeElement === fr;
+        if (!real) return;
+        f.pressed = 0;
+        const m = /^#(file|mail):(.+)$/.exec(d.openSource);
+        let src = null, page = 0;
+        try {
+          if (m && m[1] === "mail") { const x = JSON.parse(decodeURIComponent(m[2])); if (x && x.mailbox && x.message_id) src = { mailbox: str(x.mailbox), message_id: str(x.message_id), date: x.date }; }
+          else if (m) { let nm = decodeURIComponent(m[2]); const pg = /\?page=(\d{1,5})$/.exec(nm); if (pg) { page = Number(pg[1]); nm = nm.slice(0, pg.index); } if (nm && nm === nm.split(/[\/]/).pop()) src = { card_file: nm, card: f.card }; }
+        } catch (x) { src = null; }
+        if (!src) { f.said.textContent = "That link does not go anywhere."; return; }
+        if (src.card_file) { f.said.textContent = ""; openCardFile(src, page, f.said); } else openReader(fr, view, [src]);
         return;
       }
       if (d.read && typeof d.read === "object") {
@@ -821,6 +850,17 @@ var DeskCards = (function () {
       if (!SHOWABLE.test(type) && !/^(application\/(msword|vnd\.)|text\/)/i.test(type)) link.setAttribute("download", name);     // the browser cannot show it: it is saved to open
       box.append(/^image/i.test(type) ? el("img", { class: "rd-file", src: url, alt: name }) : null, el("p", {}, link));
       return box;
+    }
+    // decision 363: a document opens full size in a tab of its own (as showFile's link does), straight from the user's click: the tab is opened at once,
+    // while the click counts, and given the file when it is read; a page number goes after the file's address
+    async function openCardFile(s, page, said) {
+      const w = window.open("", "_blank");
+      const r = await read("card_file", { card: s.card, name: s.card_file });
+      const type = str(r && r.type).split(";")[0].trim() || "application/octet-stream";
+      if (bad(r) || !r.base64) { if (w) w.close(); said.textContent = s.card_file + " could not be opened. " + why(r); return; }
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0))], { type }));
+      if (!w) { said.textContent = "Your browser kept the new tab from opening. Allow tabs from this page and press the date again."; return; }
+      w.opener = null; w.location.href = url + (page && /pdf/i.test(type) ? "#page=" + page : "");
     }
     async function openReader(a, view, sources) {
       const ss = list(sources).filter(Boolean); if (!ss.length) return;

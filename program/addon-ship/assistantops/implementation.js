@@ -258,6 +258,44 @@ this.deskops = (() => {
     return out;
   }
 
+  // One finished .eml file into the account's Drafts folder through Thunderbird's own copy (Decisions log row 367). It never sends: no nsIMsgSend,
+  // no delivery mode, no transport is used here; the copy service only files the message. Always resolves.
+  async function saveDraft(a) {
+    const t0 = Date.now(), out = { ok: false, saved: false };
+    const refuse = (why) => Object.assign(out, { refused: why, ms: Date.now() - t0 });
+    const want = String(a.identity || "").toLowerCase(); let ident = null;
+    for (const x of MailServices.accounts.accounts) for (const i of x.identities) if (!ident && String(i.email || "").toLowerCase() === want) ident = i;
+    if (!ident) return refuse("no such mailbox in Thunderbird");
+    const path = String(a.path || "");
+    if (!/\.eml$/i.test(path)) return refuse("not an .eml file");
+    let file = null;
+    try { file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile); file.initWithPath(path); } catch (e) { return refuse("the file path is not usable"); }
+    try { if (!file.exists() || !file.isFile()) return refuse("the file is not there"); } catch (e) { return refuse("the file could not be looked at"); }
+    let folder = null;
+    try { if (ident.draftFolder) folder = MailServices.folderLookup.getFolderForURL(ident.draftFolder); } catch (e) { folder = null; }
+    if (!folder) {
+      try { const root = ident.rootFolder || (ident.incomingServer && ident.incomingServer.rootFolder); if (root) folder = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts); } catch (e) { folder = null; }
+    }
+    if (!folder) return refuse("this mailbox has no Drafts folder");
+    const done = new Promise((resolve) => {
+      let over = false, timer = null;
+      const end = (x) => { if (over) return; over = true; clearTimeout(timer); resolve(x); };
+      timer = setTimeout(() => end({ error: "no answer in 100 s, whether it was saved is unknown" }), 100000);
+      const listener = {
+        QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+        onStartCopy() {}, onProgress() {}, setMessageKey() {}, getMessageId() { return ""; },
+        onStopCopy(code) { end(Components.isSuccessCode(code) ? { code } : { error: "copy " + codeOf(code) }); },
+      };
+      try { MailServices.copy.copyFileMessage(file, folder, null, true, Ci.nsMsgMessageFlags.Read, "", listener, null); }
+      catch (e) { end({ error: "copy " + codeOf(e) }); }
+    });
+    const r = await done;
+    out.saved = !r.error; out.ok = out.saved; if (r.error) out.error = r.error;
+    out.folder = String(folder.URI || "");
+    out.ms = Date.now() - t0;
+    return out;
+  }
+
   // ---------- marks (deskacts.mark with the desk's guard) ----------
   const mail = (context) => ({
     async mark(a) {
@@ -672,7 +710,7 @@ this.deskops = (() => {
   // Plain errors from an Experiment reach the add-on without their text, so every answer is { error } or the result.
   const safe = (o) => Object.fromEntries(Object.entries(o).map(([k, fn]) => [k, async (...a) => { try { return await fn(...a); } catch (e) { return { error: codeOf(e) }; } }]));
   const cls = class extends ExtensionCommon.ExtensionAPI {
-    getAPI(context) { context.callOnClose({ close: () => closeDoor("unload") }); return { deskops: Object.assign(safe({ sendRaw }), safe(mail(context)), safe(calendar), safe(books), safe(door)) }; }
+    getAPI(context) { context.callOnClose({ close: () => closeDoor("unload") }); return { deskops: Object.assign(safe({ sendRaw, saveDraft }), safe(mail(context)), safe(calendar), safe(books), safe(door)) }; }
     onShutdown() { closeDoor("unload"); }
   };
   cls.offlineParts = { markOver, guestList, guestsOf, setGuests, setGuestsAll, cut, deskRawCheck, decodeWords, addrList, dialogPlan, setPartstatAll, doorCheck };   // for the offline tests only

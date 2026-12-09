@@ -25,7 +25,8 @@ HELP = {
             "answers, answer, event, calendar, conversation) go through the safety gate. event_add, event_change, event_remove: items [the "
             "event's id; several at once for a change or remove], event, event_id, base (the version shown), calendar, occurrence (one date of a series), ics (event_add, only by the "
             "owner's press: the invite's calendar text; items then names its UID). contact_add, contact_change, contact_remove: items [the "
-            "contact's id; several at once for a change or remove], contact {vcard, book_id, id}.",
+            "contact's id; several at once for a change or remove], contact {vcard, book_id, id}. save_draft (mailbox, path: the full path of a finished .eml file) "
+            "puts that email in the mailbox's Drafts folder with its attachments; it sends nothing.",
     "act": "Write (content), close (reason, evidence), sub_close (sub_card, reason, evidence) or park (wait: sub_card, until, whose) your card, or another card named by card (its number); "
            "draft an email or text; propose (text, categories), vote on (rule, up, why) or note the use of a rule (rule_used: rule); for an "
            "addition, bring_in (message) and own_card (title, text); attach (path: a file on this computer, name: what to call it, to_card: the card, "
@@ -47,7 +48,7 @@ HELP = {
              "interval \"every 60 minutes\" (1 or more), or one time \"once 2026-12-10 15:00\"), list, change (name and only what changes: "
              "title, prompt, description, when, on), delete (name), run_now (name), runs (name, n: its past runs, newest first). Making one "
              "needs no Allow; say what you made. Each run is a card's turn with every tool, and its result shows as a card.",
-    "app": "The Claude app connector: leave the one-time mark (mark), or send (send).",
+    "app": "The Claude app connector: leave the one-time mark (mark), send (send), or save a finished .eml file in a mailbox's Drafts folder without sending it (save_draft: mailbox, path).",
     "apptools": "Every connector and server the owner's Claude app has (Ramp, Drive, Slack and the like): list (each one and its tools, "
                 "marked reads, changes or acts). Your own run already has them all as tools of its own; use (connector, task: what to look up or "
                 "do, in plain words) is for an add-on's program or page piece: a task run with every tool, whose answer comes back by answer (ask): "
@@ -65,7 +66,7 @@ FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops i
              "accounts": "", "calendars": "", "events": "date_from date_to calendars", "contacts": "name",
              **dict.fromkeys(("mark_read", "mark_unread", "flag", "unflag", "take_back", "archive", "trash", "delete_forever"), "items"), "move": "items folder",
              "event_add": _EVENT + " ics", "event_change": _EVENT, "event_remove": _EVENT,
-             **dict.fromkeys(("contact_add", "contact_change", "contact_remove"), "items contact"), "draft": _DRAFT},
+             **dict.fromkeys(("contact_add", "contact_change", "contact_remove"), "items contact"), "draft": _DRAFT, "save_draft": "mailbox path"},
     "act": {"write": "content", "close": "reason evidence", "sub_close": "sub_card reason evidence", "wait": "sub_card until whose", "draft": _DRAFT,
             "propose": "text categories", "vote": "rule up why", "rule_used": "rule", "bring_in": "message", "own_card": "title text", "build_list": "plan",
             "attach": "path name to_card"},
@@ -74,7 +75,7 @@ FIELDS = {tool: {op: names.split() for op, names in ops.items()} for tool, ops i
     "main": {"ask_card": "card_asked question", "reserved": "tool input why", "open_card": _MSG + " channel thread", "close_card": "card_asked"},
     "tasks": {"make": "name title prompt description when", "list": "", "change": "name title prompt description when on", "delete": "name",
               "run_now": "name", "runs": "name n"},
-    "app": {"mark": "session mode email fingerprint", "send": "email"},
+    "app": {"mark": "session mode email fingerprint", "send": "email", "save_draft": "mailbox path"},
     "apptools": {"list": "", "use": "connector task ask tool input", "check": "tool input job event result", "answer": "ask"},
 }.items()}
 FIELDS["ask"] = {None: ["request"]}
@@ -91,7 +92,7 @@ CARD = ("write: the whole card, as an object, never as text: {tag: \"need\" (Nee
         "sub_cards: [{sub_card: its id if it exists, name, question, buttons: [as above], event, open_again: {message, why}}], timing, alert: true or false, "
         "event: {title, start, end, all_day, place, repeat}, covers: [message ids in this version], "
         "views: [{kind: rule (rule), thread (channel text and conversation, or channel email and messages: [source]), contact (name), file (source with part "
-        "or name, or {card_file: a file you put on this card}), day or week (date YYYY-MM-DD), item (what: order, invoice or job; source), addon (addon, item), updates}], at most 6, "
+        "or name, or {card_file: a file you put on this card}), day or week (date YYYY-MM-DD), item (what: order, invoice or job; source), addon (addon, item), updates}], at most 20, "
         "interface: {name, use (one line: how the user is meant to use it), meant (the name its hand-back gives that use), html (the assistant's own classes, "
         "no formatting of its own, its hand-back sent from a button's click)} or {format: a saved one's name}, rules_applied: [{rule, how (how it changed the card), why}]}. A source is {mailbox, "
         "message_id, date}, with part and name too for an attached file, {channel, message_id} for a text, or a list of them.")

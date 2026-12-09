@@ -2,6 +2,9 @@
 
 Each version's changes, newest first. After an update, a card shows the lines for every version since the one you had.
 
+## 0.1.43.5
+- The assistant can save an email you have finished as a draft in a mail account's Drafts folder, attachments included, so you can read it there and send it yourself. It never sends it, and nothing is typed or clicked on your screen.
+
 ## 0.1.43
 - Cards, their checks and the chat no longer fail with "the connector it needs had not attached" because the name of a Claude app connection (Gmail, say) stands in the mail or in what you wrote. A connection that says it needs to be connected is left off your list until it works again.
 ## 0.1.42

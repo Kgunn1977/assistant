@@ -80,7 +80,7 @@ MAIL_READ = {"mail.find", "mail.search", "mail.read", "mail.attachment", "mail.a
              "mail.events", "mail.contacts"}
 NO_YES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "event_add", "event_change",
           "event_remove", "contact_add", "contact_change"}
-MAIL_CHANGE = {"mail." + t for t in NO_YES} | {"mail.contact_remove", "mail.draft"}
+MAIL_CHANGE = {"mail." + t for t in NO_YES} | {"mail.contact_remove", "mail.draft", "mail.save_draft"}
 ACT = {"act.write", "act.close", "act.sub_close", "act.wait", "act.draft", "act.propose", "act.vote", "act.rule_used"}
 TASKS = {"tasks.make", "tasks.list", "tasks.change", "tasks.delete", "tasks.run_now", "tasks.runs"}      # scheduled tasks: page chat and card helpers (row 235)
 CARD_TOOLS = LOOK | MAIL_READ | MAIL_CHANGE | ACT | TASKS | {"ask"}
@@ -103,12 +103,12 @@ ROLE_TOOLS = {
     "builder": EVERY | {"act.build_list"},  # build_list: the builder of an add-on in building mode only (row 316; tools.act checks the mode)
     "addition": EVERY | {"act.bring_in", "act.own_card", "apptools.answer"} | KEEP,
     "page": EVERY | {"apptools.answer"} | KEEP | RUN,
-    "app": {"app.mark", "app.send"},     # the Claude app connector
+    "app": {"app.mark", "app.send", "app.save_draft"},     # the Claude app connector
     "interface": EVERY,                  # a card's own interface (decision 183), under the gate like its card
 }
 ACTING_ROLES = ("card", "addition", "sorting", "apprun", "builder", "page", "interface")    # their door changes go as a helper's (row 276)
 
-TYPES = NO_YES | {"archive", "trash", "delete_forever", "contact_remove", "hide"}   # hide: a rule's, or your press; never in NO_YES (note 35)
+TYPES = NO_YES | {"archive", "trash", "delete_forever", "contact_remove", "hide", "save_draft"}   # hide: a rule's, or your press; never in NO_YES (note 35)
 MAIL_TYPES = {"mark_read", "mark_unread", "flag", "unflag", "move", "take_back", "archive", "trash", "delete_forever"}
 EVENT_TYPES = {"event_add", "event_change", "event_remove"}
 CONTACT_TYPES = {"contact_add", "contact_change", "contact_remove"}
@@ -1912,6 +1912,8 @@ class Gate:
         items = list(action.get("items") or [])
         if t not in TYPES:
             return {"done": False, "why": f"no such action: {t}"}
+        if t == "save_draft":                        # Decisions log row 367: a finished .eml put in a mailbox's Drafts folder, never sent
+            return self._save_draft(action, authority)
         if t in ("event_add", "event_change") and (action.get("event") or {}).get("guests"):
             return {"done": False, "why": "an event with guests goes to a draft", "draft": True}
         if t in (EVENT_TYPES | CONTACT_TYPES) - {"event_add", "contact_add"} and len(items) > 1:
@@ -1989,6 +1991,48 @@ class Gate:
         return {"done": True, "line": line, "undo": log_id,
                 **({"event_id": res.get("event_id"), "base": res.get("base")} if t in EVENT_TYPES else {}),
                 **({"contact_id": undo.get("contact_id")} if t == "contact_add" and undo else {})}     # the new contact's id (note 47)
+
+    def _save_draft(self, action, authority):
+        """Decisions log row 367: puts one finished email file (.eml) into a mailbox's Drafts folder through Thunderbird's own copy; it is never sent
+        and nothing is read from the file here. Any acting role, the main session and the Claude app may; a rule, a program and a press may not.
+        Takes: action {mailbox, path (a full path to an .eml file)}. Gives: {"done": True, "line", "undo": None} or {"done": False, "why"}."""
+        by = authority.get("by")
+        if by not in ("words", "helper", "app") or (by == "words" and authority.get("role") != "main"):
+            return {"done": False, "why": "saving a draft is for the main session, a card's helper or the Claude app"}
+        mailbox = str(action.get("mailbox") or "").strip().lower()
+        path = os.path.expanduser(str(action.get("path") or ""))
+        why = ""
+        if not mailbox or not path:
+            why = "say the mailbox and the full path of the .eml file (mailbox, path)"
+        elif not os.path.isabs(path) or not path.lower().endswith(".eml"):
+            why = "the file must be an .eml file, named by its full path"
+        elif protected_path(self.desk.data_dir, path, False):
+            why = "that is the assistant's own record or sign-in; it is never put in a mailbox"
+        elif not os.path.isfile(path):
+            why = "that file is not there"
+        elif os.path.getsize(path) > 50_000_000:
+            why = "that file is larger than 50 MB"
+        elif not self._has("mailsvc"):
+            why = "mail is not built yet"
+        elif mailbox not in self._own_addresses():
+            why = "that is not one of your mailboxes"
+        if why:
+            self.log(entry={"what": "refused:save_draft", "items": [mailbox], "by": self._by(authority), "card": authority.get("card"), "detail": {"why": why}})
+            return {"done": False, "why": why}
+        try:
+            r = self.desk.mailsvc.listen(op="save_draft", args={"path": path}, lane="page", mailbox=mailbox, _key=self._key) or {}
+        except Exception as e:  # noqa: BLE001 - the add-on is not linked, or did not answer
+            r = {"saved": False, "why": str(e) or type(e).__name__}
+        if not r.get("saved"):
+            why = str(r.get("why") or "the add-on did not save it")[:200]
+            self.log(entry={"what": "failed:save_draft", "items": [mailbox], "by": self._by(authority), "card": authority.get("card"), "detail": {"why": why}})
+            return {"done": False, "why": why}
+        line = f"Saved a draft in the Drafts folder of {mailbox}: {os.path.basename(path)}"
+        self.log(entry={"what": "save_draft", "items": [mailbox], "by": self._by(authority), "card": authority.get("card"),
+                        "detail": {"file": os.path.basename(path), "folder": r.get("folder")}})
+        if authority.get("role") in ACTING_ROLES and authority.get("card") and self._has("cards"):
+            self.desk.cards.note(card=authority["card"], line=line, undo=None)
+        return {"done": True, "line": line, "undo": None, "folder": r.get("folder")}
 
     def _each(self, t, items, action, authority):
         """Row 276: several events or contacts named at once, each changed by itself under the same rule: a press must list exactly these, and
